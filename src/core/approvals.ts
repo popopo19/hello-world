@@ -23,7 +23,7 @@ export class Approvals extends EventEmitter<{
         request,
         settle: (decision, cancelled) => {
           signal?.removeEventListener('abort', onAbort);
-          this.store.resolveApproval(request.id, cancelled ? 'cancelled' : decision.approved ? 'approved' : 'denied', decision);
+          this.store.resolveApproval(request.id, cancelled ? 'cancelled' : decision.approved ? (decision.scope === 'queue' ? 'queued' : 'approved') : 'denied', decision);
           this.emit('resolved', request, decision);
           done(decision);
         },

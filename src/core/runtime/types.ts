@@ -1,4 +1,4 @@
-import type { RuntimeEvent } from '../../shared/types';
+import type { PermissionSet, RuntimeEvent, RuntimeInfo } from '../../shared/types';
 
 export type { RuntimeEvent };
 
@@ -12,9 +12,19 @@ export interface RuntimeContext {
   stateDir: string;
   /** Uses the runtime's own login when absent. */
   apiKey?: string;
+  provider: string;
+  /** For servers the user added. */
+  baseUrl?: string;
+  permissions: PermissionSet;
+  /** Stop before spending more than this. */
+  maxCostUsd?: number;
+  toolPaths: string[];
 }
 
-export interface RuntimeCapabilities { mcp: boolean; resume: boolean; reportsUsage: boolean; reportsCost: boolean }
+export interface RuntimeCapabilities extends Omit<RuntimeInfo, 'id'> {
+  /** True if it has no file tools of its own and uses ours. */
+  needsFileTools: boolean;
+}
 
 /** One object per run. */
 export interface RuntimeAdapter {

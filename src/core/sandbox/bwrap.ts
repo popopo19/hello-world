@@ -21,6 +21,13 @@ function base(network: boolean): string[] {
   return args;
 }
 
+/** Extra read-only folders the user chose, for toolchains outside /usr. Their bin folders join PATH. */
+export function toolPathArgs(paths: string[] = []): string[] {
+  const found = paths.filter((p) => path.isAbsolute(p) && fs.existsSync(p));
+  const bins = found.flatMap((p) => [path.basename(p) === 'bin' ? p : path.join(p, 'bin')]).filter((p) => fs.existsSync(p));
+  return [...found.flatMap((p) => ['--ro-bind', p, p]), '--setenv', 'PATH', [...bins, '/usr/bin'].join(':')];
+}
+
 function worktreeArgs(worktree: string, writable: boolean): string[] {
   const dotGit = path.join(worktree, '.git');
   return [writable ? '--bind' : '--ro-bind', worktree, worktree, '--ro-bind', dotGit, dotGit, '--chdir', worktree];
@@ -32,11 +39,12 @@ export interface CommandSandbox {
   network: boolean;
   /** The repo's .git folder, if the agent may read history. Mounted read-only. */
   gitCommonDir?: string;
+  toolPaths?: string[];
 }
 
 export function commandSandboxArgs(s: CommandSandbox, command: string): string[] {
   return [
-    ...base(s.network),
+    ...base(s.network), ...toolPathArgs(s.toolPaths),
     ...(s.gitCommonDir ? ['--ro-bind', s.gitCommonDir, s.gitCommonDir, '--setenv', 'GIT_OPTIONAL_LOCKS', '0'] : []),
     ...worktreeArgs(s.worktree, s.writable),
     '/usr/bin/bash', '-c', command,
@@ -44,7 +52,10 @@ export function commandSandboxArgs(s: CommandSandbox, command: string): string[]
 }
 
 export interface RuntimeSandbox {
-  worktree: string;
+  /** Left out for a process that needs no project files. */
+  worktree?: string;
+  readOnly?: boolean;
+  toolPaths?: string[];
   env: Record<string, string>;
   roBinds: [from: string, to: string][];
   binds: [from: string, to: string][];
@@ -59,7 +70,8 @@ export function runtimeSandboxArgs(s: RuntimeSandbox, argv: string[]): string[] 
     ...s.files.flatMap(([fd, to]) => ['--perms', '0600', '--file', String(fd), to]),
     ...s.binds.flatMap(([from, to]) => ['--bind', from, to]),
     ...s.roBinds.flatMap(([from, to]) => ['--ro-bind', from, to]),
-    ...worktreeArgs(s.worktree, true),
+    ...(s.toolPaths?.length ? toolPathArgs(s.toolPaths) : []),
+    ...(s.worktree ? worktreeArgs(s.worktree, !s.readOnly) : ['--chdir', '/tmp']),
     ...Object.entries(s.env).flatMap(([k, v]) => ['--setenv', k, v]),
     ...argv,
   ];

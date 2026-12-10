@@ -34,9 +34,7 @@ export async function startApp(opts: { runtimes?: Record<string, RuntimeFactory>
   const send = (e: AppEvent) => { if (!win.isDestroyed()) win.webContents.send('event', e); };
   const changed = () => send({ type: 'changed' });
   core.on('event', (runId, stored) => send({ type: 'run-event', runId, stored }));
-  core.on('status', changed);
-  core.approvals.on('requested', changed);
-  core.approvals.on('resolved', changed);
+  core.on('changed', changed);
 
   const handlers = createHandlers(core, {
     changed,

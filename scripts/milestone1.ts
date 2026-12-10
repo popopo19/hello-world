@@ -90,7 +90,7 @@ console.log('\n=== Audit log ===');
 for (const e of audit) console.log(`  ${e.outcome.padEnd(8)} ${e.action.slice(0, 110)}`);
 console.log('\n=== Branch diff ===\n' + await app.workspaces.diff(project, agent));
 const usage = runs.flatMap((r) => app.store.runUsage(r.id));
-console.log(`Usage: ${usage.reduce((n, u) => n + u.inputTokens + u.cachedTokens, 0)} tokens in, ${usage.reduce((n, u) => n + u.outputTokens, 0)} out, about $${usage.reduce((n, u) => n + u.costUsd, 0).toFixed(4)}`);
+console.log(`Usage: ${usage.reduce((n, u) => n + u.inputTokens + u.cachedTokens, 0)} tokens in, ${usage.reduce((n, u) => n + u.outputTokens, 0)} out, about $${usage.reduce((n, u) => n + (u.costUsd ?? 0), 0).toFixed(4)}`);
 
 let failed = false;
 if (!interactive) {

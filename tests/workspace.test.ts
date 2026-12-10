@@ -3,7 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runCommand } from '../src/core/sandbox/bwrap';
-import { uniqueSlug } from '../src/core/workspace/git';
+import { agentIdentity, uniqueSlug } from '../src/core/workspace/git';
 import { setup, sh } from './helpers';
 
 describe('worktrees', () => {
@@ -11,7 +11,7 @@ describe('worktrees', () => {
     const { app, project, agent, repo } = await setup();
     expect(agent.branch).toBe('agents/demo/worker');
     fs.writeFileSync(path.join(agent.worktreePath, 'a.txt'), 'changed\n');
-    await app.workspaces.commit(agent, 'Worker <x>', 'Change a');
+    await app.workspaces.commit(agent, agentIdentity('Worker <x>'), 'Change a');
     expect(sh(repo, 'show', 'main:a.txt')).toBe('original\n');
     expect(sh(repo, 'show', `${agent.branch}:a.txt`)).toBe('changed\n');
     expect(sh(repo, 'log', '-1', '--format=%an', agent.branch).trim()).toBe('Worker x');
@@ -21,7 +21,7 @@ describe('worktrees', () => {
     const { app, agent, repo, dir } = await setup();
     fs.writeFileSync(path.join(repo, '.git/hooks/post-commit'), `#!/bin/sh\ntouch ${dir}/pwned\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(agent.worktreePath, 'b.txt'), 'b');
-    await app.workspaces.commit(agent, 'W', 'b');
+    await app.workspaces.commit(agent, agentIdentity('W'), 'b');
     expect(fs.existsSync(path.join(dir, 'pwned'))).toBe(false);
   });
   it('refuses to commit a nested repository', async () => {
@@ -29,11 +29,11 @@ describe('worktrees', () => {
     const nested = path.join(agent.worktreePath, 'nested');
     fs.mkdirSync(nested);
     sh(nested, 'init', '-q');
-    await expect(app.workspaces.commit(agent, 'W', 'x')).rejects.toThrow(/nested git/);
+    await expect(app.workspaces.commit(agent, agentIdentity('W'), 'x')).rejects.toThrow(/nested git/);
   });
   it('says so when there is nothing to commit', async () => {
     const { app, agent } = await setup();
-    await expect(app.workspaces.commit(agent, 'W', 'x')).rejects.toThrow('Nothing to commit');
+    await expect(app.workspaces.commit(agent, agentIdentity('W'), 'x')).rejects.toThrow('Nothing to commit');
   });
   it('keeps uncommitted work unless told to discard it, and keeps the branch', async () => {
     const { app, project, t, agent, repo } = await setup();

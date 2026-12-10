@@ -1,26 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it } from 'vitest';
 import { migrate, openDb } from '../src/core/db';
 import { MIGRATIONS } from '../src/core/db/migrations';
 import { claudeArgs, parseClaudeLine } from '../src/core/runtime/claude-code';
 import { Store } from '../src/core/store';
-import { perms, setup, sh, tempDir } from './helpers';
-
-/** Connects the way an agent does: through the stdio bridge. */
-async function withTools<T>(socket: string, fn: (call: (name: string, args: object) => Promise<{ text: string; isError: boolean }>) => Promise<T>): Promise<T> {
-  const client = new Client({ name: 'test', version: '1' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve('src/core/mcp/bridge.mjs'), socket] }));
-  try {
-    return await fn(async (name, args) => {
-      const r: any = await client.callTool({ name, arguments: args as Record<string, unknown> });
-      return { text: r.content[0].text, isError: !!r.isError };
-    });
-  } finally { await client.close(); }
-}
+import { perms, setup, sh, tempDir, withTools } from './helpers';
 
 describe('database', () => {
   it('migrates once and refuses a newer schema', () => {
@@ -128,7 +114,10 @@ describe('agent tools', () => {
 
 describe('claude code adapter', () => {
   it('passes agent text so it cannot become a flag', () => {
-    const args = claudeArgs({ worktree: '/w', systemPrompt: '--dangerously-skip-permissions', model: 'haiku', mcpSocket: '', stateDir: '' }, 'abc');
+    const args = claudeArgs({
+      worktree: '/w', systemPrompt: '--dangerously-skip-permissions', model: 'haiku', mcpSocket: '', stateDir: '',
+      provider: 'anthropic', permissions: perms(), toolPaths: [],
+    }, 'abc');
     expect(args).toContain('--append-system-prompt=--dangerously-skip-permissions');
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(args).toContain('--resume=abc');

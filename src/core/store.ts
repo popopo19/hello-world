@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  AgentInstance, AgentTemplate, ApprovalRequest, ApprovalStatus, AuditEntry, InstanceStatus,
+  AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
@@ -67,16 +67,16 @@ export class Store {
   listProjects(): Project[] {
     return this.all('SELECT id FROM projects ORDER BY name').map((r) => this.getProject(r.id));
   }
-  createProject(p: Omit<Project, 'id'>): Project {
+  createProject(p: Omit<Project, 'id' | 'budgetUsd'>): Project {
     const id = randomUUID();
     this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
       id, p.name, p.slug, p.repoPath, p.defaultBranch, Date.now());
-    return { ...p, id };
+    return { ...p, id, budgetUsd: null };
   }
   getProject(id: string): Project {
     const r = this.one('SELECT * FROM projects WHERE id = ?', id);
     if (!r) throw new Error(`No such project: ${id}`);
-    return { id, name: r.name, slug: r.slug, repoPath: r.repo_path, defaultBranch: r.default_branch };
+    return { id, name: r.name, slug: r.slug, repoPath: r.repo_path, defaultBranch: r.default_branch, budgetUsd: JSON.parse(r.budget).usd ?? null };
   }
   projectSlugs(): string[] {
     return this.all('SELECT slug FROM projects').map((r) => r.slug);
@@ -119,12 +119,12 @@ export class Store {
   }
 
   // Runs
-  createRun(instanceId: string, template: AgentTemplate, input: string): Run {
+  createRun(instanceId: string, template: AgentTemplate, input: string, expectedDurationMs = template.expectedDurationMs): Run {
     const id = randomUUID();
     this.exec(
       `INSERT INTO runs (id, instance_id, template_id, template_version, input, status, expected_duration_ms, started_at)
        VALUES (?,?,?,?,?,'running',?,?)`,
-      id, instanceId, template.id, template.version, input, template.expectedDurationMs, Date.now());
+      id, instanceId, template.id, template.version, input, expectedDurationMs, Date.now());
     return this.getRun(id);
   }
   getRun(id: string): Run {
@@ -154,7 +154,7 @@ export class Store {
   listRunEvents(runId: string): StoredEvent[] {
     return this.all('SELECT id, event FROM run_events WHERE run_id = ? ORDER BY id', runId).map((r) => ({ id: r.id, event: JSON.parse(r.event) }));
   }
-  addUsage(runId: string, u: Usage): void {
+  addUsage(runId: string, u: Usage & { costUsd: number }): void {
     this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)',
       randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now());
   }
@@ -162,6 +162,134 @@ export class Store {
     return this.all('SELECT * FROM usage_records WHERE run_id = ?', runId).map((r) => ({
       model: r.model, inputTokens: r.input_tokens, outputTokens: r.output_tokens, cachedTokens: r.cached_tokens, costUsd: r.cost_usd,
     }));
+  }
+
+  runCost(runId: string): number {
+    return this.one('SELECT COALESCE(SUM(cost_usd), 0) n FROM usage_records WHERE run_id = ?', runId)!.n;
+  }
+  /** Tokens actually processed; re-read cached tokens would swamp the count. */
+  runTokens(runId: string): number {
+    return this.one('SELECT COALESCE(SUM(input_tokens + output_tokens), 0) n FROM usage_records WHERE run_id = ?', runId)!.n;
+  }
+  projectCost(projectId: string): number {
+    return this.one(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
+      JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ?`, projectId)!.n;
+  }
+  usageRows(): UsageRow[] {
+    return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model,
+        date(u.created_at / 1000, 'unixepoch', 'localtime') day, SUM(u.input_tokens) input, SUM(u.output_tokens) output,
+        SUM(u.cached_tokens) cached, SUM(u.cost_usd) cost
+      FROM usage_records u JOIN runs r ON r.id = u.run_id JOIN agent_instances i ON i.id = r.instance_id
+      GROUP BY i.id, u.model, day ORDER BY day DESC`).map((r) => ({
+      projectId: r.project_id, agentId: r.agent_id, agent: r.agent, day: r.day, model: r.model,
+      inputTokens: r.input, outputTokens: r.output, cachedTokens: r.cached, costUsd: r.cost,
+    }));
+  }
+
+  // Calls
+  createCall(c: Pick<Call, 'projectId' | 'callerId' | 'calleeId' | 'kind' | 'message' | 'reason' | 'depth' | 'parentCallId' | 'callerRunId'>): Call {
+    const id = randomUUID();
+    this.exec(`INSERT INTO calls (id, project_id, caller_id, callee_id, kind, message, reason, depth, parent_call_id, caller_run_id, status, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'waiting',?)`,
+      id, c.projectId, c.callerId, c.calleeId, c.kind, c.message, c.reason, c.depth, c.parentCallId, c.callerRunId, Date.now());
+    return this.getCall(id)!;
+  }
+  updateCall(id: string, p: Partial<Pick<Call, 'status' | 'runId' | 'reply' | 'error' | 'tokens' | 'endedAt'>>): void {
+    const col = { status: 'status', runId: 'run_id', reply: 'reply', error: 'error', tokens: 'tokens', endedAt: 'ended_at' } as const;
+    for (const [k, v] of Object.entries(p)) this.exec(`UPDATE calls SET ${col[k as keyof typeof col]} = ? WHERE id = ?`, v, id);
+  }
+  private toCall = (r: Row): Call => ({
+    id: r.id, projectId: r.project_id, callerId: r.caller_id, calleeId: r.callee_id, kind: r.kind, message: r.message,
+    reason: r.reason, reply: r.reply, error: r.error, depth: r.depth, tokens: r.tokens, status: r.status,
+    parentCallId: r.parent_call_id, callerRunId: r.caller_run_id, runId: r.run_id, createdAt: r.created_at, endedAt: r.ended_at,
+  });
+  getCall(id: string): Call | undefined {
+    const r = this.one('SELECT * FROM calls WHERE id = ?', id);
+    return r && this.toCall(r);
+  }
+  /** The call this run is answering, if any. */
+  callForRun(runId: string): Call | undefined {
+    const r = this.one('SELECT * FROM calls WHERE run_id = ?', runId);
+    return r && this.toCall(r);
+  }
+  listCalls(projectId: string, limit = 200): Call[] {
+    return this.all('SELECT * FROM calls WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', projectId, limit).map(this.toCall);
+  }
+  /** Messages an agent sent or received, and their tokens. */
+  commTotals(instanceId: string, since: number): { messages: number; tokens: number } {
+    const r = this.one(`SELECT COUNT(*) messages, COALESCE(SUM(tokens), 0) tokens FROM calls
+      WHERE (caller_id = ? OR callee_id = ?) AND created_at > ?`, instanceId, instanceId, since)!;
+    return { messages: r.messages, tokens: r.tokens };
+  }
+
+  // Memory
+  addMemory(instanceId: string, type: MemoryEntry['type'], text: string): MemoryEntry {
+    const id = randomUUID(), now = Date.now();
+    this.exec('INSERT INTO memory_entries VALUES (?,?,?,?,?,?)', id, instanceId, type, text, now, now);
+    return { id, instanceId, type, text, createdAt: now, updatedAt: now };
+  }
+  /** Oldest first. */
+  listMemory(instanceId: string): MemoryEntry[] {
+    return this.all('SELECT * FROM memory_entries WHERE instance_id = ? ORDER BY created_at, rowid', instanceId).map((r) => ({
+      id: r.id, instanceId: r.instance_id, type: r.type, text: r.text, createdAt: r.created_at, updatedAt: r.updated_at,
+    }));
+  }
+  /** Scoped to one agent, so an id from elsewhere does nothing. Returns whether it existed. */
+  updateMemory(instanceId: string, id: string, text: string): boolean {
+    return this.db.prepare('UPDATE memory_entries SET text = ?, updated_at = ? WHERE id = ? AND instance_id = ?').run(text, Date.now(), id, instanceId).changes > 0;
+  }
+  deleteMemory(instanceId: string, id: string): boolean {
+    return this.db.prepare('DELETE FROM memory_entries WHERE id = ? AND instance_id = ?').run(id, instanceId).changes > 0;
+  }
+  /** Dated just before the first entry, so the result still sorts as oldest. */
+  replaceMemory(instanceId: string, old: MemoryEntry[], text: string): void {
+    this.db.transaction(() => {
+      for (const e of old) this.deleteMemory(instanceId, e.id);
+      this.exec('INSERT INTO memory_entries VALUES (?,?,?,?,?,?)', randomUUID(), instanceId, 'compacted', text, old[0]!.createdAt - 1, Date.now());
+    })();
+  }
+
+  // Message board and project doc
+  addPost(projectId: string, instanceId: string | null, text: string, tags: string[] = []): void {
+    this.exec('INSERT INTO board_posts VALUES (?,?,?,?,?,?)', randomUUID(), projectId, instanceId, text, JSON.stringify(tags), Date.now());
+  }
+  /** Newest posts after a time, oldest first. */
+  listPosts(projectId: string, since = 0, limit = 200): BoardPost[] {
+    return this.all(`SELECT p.*, i.name FROM board_posts p LEFT JOIN agent_instances i ON i.id = p.instance_id
+      WHERE p.project_id = ? AND p.created_at > ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`, projectId, since, limit).map((r) => ({
+      id: r.id, projectId, instanceId: r.instance_id, author: r.name ?? 'User', text: r.text, tags: JSON.parse(r.tags), createdAt: r.created_at,
+    })).reverse();
+  }
+  boardCheckedAt(instanceId: string): number {
+    return this.one('SELECT board_checked_at n FROM agent_instances WHERE id = ?', instanceId)!.n;
+  }
+  setBoardChecked(instanceId: string, at: number): void {
+    this.exec('UPDATE agent_instances SET board_checked_at = ? WHERE id = ?', at, instanceId);
+  }
+  getDoc(projectId: string): string {
+    return this.one('SELECT doc FROM projects WHERE id = ?', projectId)!.doc;
+  }
+  setDoc(projectId: string, content: string, author: string, reason: string): void {
+    this.db.transaction(() => {
+      this.exec('UPDATE projects SET doc = ? WHERE id = ?', content, projectId);
+      this.exec('INSERT INTO project_doc_revisions VALUES (?,?,?,?,?,?)', randomUUID(), projectId, author, reason, content, Date.now());
+    })();
+  }
+  docRevisions(projectId: string): DocRevision[] {
+    return this.all('SELECT * FROM project_doc_revisions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50', projectId)
+      .map((r) => ({ id: r.id, author: r.author, reason: r.reason, content: r.content, createdAt: r.created_at }));
+  }
+  setProjectBudget(projectId: string, usd: number | null): void {
+    this.exec('UPDATE projects SET budget = ? WHERE id = ?', JSON.stringify(usd === null ? {} : { usd }), projectId);
+  }
+
+  // Settings
+  getSetting(key: string): unknown {
+    const r = this.one('SELECT value FROM settings WHERE key = ?', key);
+    return r ? JSON.parse(r.value) : undefined;
+  }
+  setSetting(key: string, value: unknown): void {
+    this.exec('INSERT INTO settings VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
   }
 
   // Approvals
@@ -199,6 +327,7 @@ export class Store {
     this.db.transaction(() => {
       this.exec(`UPDATE runs SET status = 'cancelled', error = 'The app closed during this run.', ended_at = ? WHERE status = 'running'`, now);
       this.exec(`UPDATE approval_requests SET status = 'cancelled', resolved_at = ? WHERE status = 'pending'`, now);
+      this.exec(`UPDATE calls SET status = 'failed', error = 'The app closed during this call.', ended_at = ? WHERE status IN ('waiting','queued','running')`, now);
       this.exec(`UPDATE agent_instances SET status = 'idle' WHERE status IN ('running','waiting-for-approval')`);
     })();
   }

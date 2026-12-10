@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
@@ -17,6 +17,11 @@ export function uniqueSlug(base: string, taken: (s: string) => boolean): string 
  * hooks and fsmonitor are off, user/system config is ignored, and the repository is always named
  * explicitly instead of being discovered from the worktree.
  */
+/** Why git failed, with what it printed. */
+export class GitError extends Error {
+  constructor(message: string, readonly code: number | null, readonly stdout: string) { super(message); }
+}
+
 export function git(args: string[], opts: { cwd: string; input?: string; env?: Record<string, string> }): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn('git', [
@@ -33,11 +38,26 @@ export function git(args: string[], opts: { cwd: string; input?: string; env?: R
     child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
     child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
     child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve(out) : reject(new Error(`git ${args.find((a) => !a.startsWith('-'))} failed: ${(err || out).trim()}`)));
+    child.on('close', (code) => code === 0 ? resolve(out) : reject(new GitError(`git ${args.find((a) => !a.startsWith('-'))} failed: ${(err || out).trim()}`, code, out)));
     child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
 }
+
+export interface Identity { name: string; email: string }
+
+export const agentIdentity = (name: string): Identity =>
+  ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}@friendship.invalid` });
+
+/** The user's own git name, for things they do themselves. Only these two values are read from their config. */
+export function userIdentity(repoPath: string): Identity {
+  const get = (key: string) => {
+    try { return execFileSync('git', ['config', '--get', key], { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+  };
+  return { name: get('user.name') || 'friendship', email: get('user.email') || 'user@friendship.invalid' };
+}
+
+const identityEnv = (i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
 type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
@@ -99,7 +119,7 @@ export class Workspaces {
   }
 
   /** Commits everything in the worktree to the agent's own branch. Returns the commit id. */
-  async commit(t: Tree, author: string, message: string): Promise<string> {
+  async commit(t: Tree, author: Identity, message: string): Promise<string> {
     if (!message.trim()) throw new Error('A commit message is required.');
     const nested = findNestedGit(t.worktreePath);
     if (nested) throw new Error(`Cannot commit: ${nested} is a nested git repository. Remove it first.`);
@@ -107,11 +127,9 @@ export class Workspaces {
     if (head !== `refs/heads/${t.branch}`) throw new Error(`Cannot commit: the worktree is on ${head}, not ${t.branch}.`);
     await inTree(t, ['add', '-A']);
     if (!(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
-    const name = author.replace(/[<>\r\n]/g, '').trim() || 'agent';
-    const email = `${slugify(author)}@friendship.invalid`;
     await inTree(t, ['commit', '--quiet', '--no-verify', '-F', '-'], {
       input: message,
-      env: { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email },
+      env: identityEnv(author),
     });
     return (await inTree(t, ['rev-parse', '--short', 'HEAD'])).trim();
   }
@@ -120,6 +138,61 @@ export class Workspaces {
   diff(project: Project, t: Tree): Promise<string> {
     return git(['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=all',
       `refs/heads/${project.defaultBranch}...refs/heads/${t.branch}`], { cwd: project.repoPath });
+  }
+
+  /** How far the agent's branch is ahead, and whether there is uncommitted work. */
+  async progress(project: Project, t: Tree): Promise<{ ahead: number; dirty: boolean }> {
+    const n = await git(['rev-list', '--count', `refs/heads/${project.defaultBranch}..refs/heads/${t.branch}`], { cwd: project.repoPath });
+    return { ahead: Number(n), dirty: !!(await this.status(t)).trim() };
+  }
+
+  /**
+   * Merges an agent's branch into the default branch. The merge is worked out without touching any
+   * files, so a conflict changes nothing.
+   */
+  async merge(project: Project, branch: string, author: Identity): Promise<string> {
+    const inRepo = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => git(args, { cwd: project.repoPath, ...o });
+    const target = `refs/heads/${project.defaultBranch}`;
+    const base = (await inRepo(['rev-parse', target])).trim();
+    const tip = (await inRepo(['rev-parse', `refs/heads/${branch}`])).trim();
+    if ((await inRepo(['rev-list', '--count', `${base}..${tip}`])).trim() === '0') throw new Error(`${branch} has nothing to merge.`);
+    let tree: string;
+    try {
+      tree = (await inRepo(['merge-tree', '--write-tree', '--name-only', base, tip])).split('\n')[0]!;
+    } catch (e) {
+      if (!(e instanceof GitError) || e.code !== 1) throw e;
+      const files = e.stdout.split('\n\n')[0]!.split('\n').slice(1).filter(Boolean);
+      throw new Error(`${branch} conflicts with ${project.defaultBranch} in: ${files.join(', ')}. Nothing was changed. ` +
+        `Resolve it by running "git merge ${branch}" in ${project.repoPath}, or ask the agent to fix it after updating from ${project.defaultBranch}.`);
+    }
+    const commit = (await inRepo(['commit-tree', tree, '-p', base, '-p', tip, '-F', '-'], {
+      input: `Merge branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
+    })).trim();
+    // A branch that is checked out must be moved by updating those files too.
+    const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
+      .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
+    if (checkout) {
+      if ((await git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all'], { cwd: checkout })).trim()) {
+        throw new Error(`${checkout} has uncommitted changes. Commit or stash them, then merge.`);
+      }
+      await git(['merge', '--ff-only', '--quiet', commit], { cwd: checkout });
+    } else {
+      await inRepo(['update-ref', target, commit, base]);
+    }
+    return commit.slice(0, 8);
+  }
+
+  /** Replays the agent's work on top of the latest default branch. A conflict changes nothing. */
+  async rebase(project: Project, t: Tree, author: Identity): Promise<void> {
+    if ((await this.status(t)).trim()) throw new Error('This agent has uncommitted changes. Commit them first.');
+    const nested = findNestedGit(t.worktreePath);
+    if (nested) throw new Error(`${nested} is a nested git repository. Remove it first.`);
+    try {
+      await inTree(t, ['rebase', '--quiet', '--no-autostash', `refs/heads/${project.defaultBranch}`], { env: identityEnv(author) });
+    } catch (e) {
+      await inTree(t, ['rebase', '--abort']).catch(() => {});
+      throw new Error(`Could not update from ${project.defaultBranch}; nothing was changed. ${(e as Error).message}`);
+    }
   }
 
   /** Removes the worktree and keeps the branch. Refuses to lose uncommitted work unless told to. */

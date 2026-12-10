@@ -37,6 +37,7 @@ export interface AgentTemplate extends TemplateConfig { id: string; version: num
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
 
 export interface Project {
+  budgetUsd: number | null;
   id: string; name: string; slug: string; repoPath: string; defaultBranch: string;
 }
 
@@ -66,7 +67,8 @@ export interface ApprovalRequest {
 }
 /** once = this action only. always = also save it as a grant on this agent. */
 export type ApprovalDecision =
-  | { approved: true; scope: 'once' | 'always' }
+  /** queue is only for interrupts: deliver when the other agent is free. */
+  | { approved: true; scope: 'once' | 'always' | 'queue' }
   | { approved: false; message?: string };
 
 /** What an agent reports while it works. */
@@ -79,13 +81,54 @@ export type RuntimeEvent =
   | { type: 'refused'; id: string; tool: string; input: unknown }
   | { type: 'usage'; usage: Usage }
   /** Always the last event. */
-  | { type: 'done'; ok: boolean; output: string; error?: string };
+  | { type: 'done'; ok: boolean; output: string; error?: string; outOfBudget?: boolean };
 export interface StoredEvent { id: number; event: RuntimeEvent }
 
 export interface Usage {
-  model: string; inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
+  model: string; inputTokens: number; outputTokens: number; cachedTokens: number;
+  /** null = the runtime does not know; priced from the table in Settings. */
+  costUsd: number | null;
 }
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
+}
+
+export type CallStatus = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
+export interface Call {
+  id: string; projectId: string; callerId: string; calleeId: string; kind: 'ask' | 'task';
+  message: string; reason: string; reply: string | null; error: string | null;
+  depth: number; tokens: number; status: CallStatus;
+  parentCallId: string | null; callerRunId: string | null; runId: string | null;
+  createdAt: number; endedAt: number | null;
+}
+export interface MemoryEntry {
+  id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
+}
+export interface BoardPost {
+  id: string; projectId: string; instanceId: string | null; author: string; text: string; tags: string[]; createdAt: number;
+}
+export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
+export interface UsageRow {
+  projectId: string; agentId: string; agent: string; day: string; model: string;
+  inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
+}
+export interface Price { input: number; output: number; cached: number }
+export interface Settings {
+  maxCallDepth: number; callTimeoutMin: number;
+  commWindowMin: number; commMaxMessages: number; commMaxTokens: number;
+  expectedDurationMin: number; taskBudgetUsd: number | null;
+  memoryLimitChars: number; summaryModel: string;
+  /** Dollars per million tokens, by model id. */
+  prices: Record<string, Price>;
+  servers: { id: string; name: string; baseUrl: string }[];
+  /** Folders made readable inside agents' sandboxes. */
+  toolPaths: string[];
+}
+export interface RuntimeInfo {
+  id: string; label: string; mcp: boolean; resume: boolean;
+  /** Grants it cannot work without, because it does not ask before each action. */
+  requires: Capability[];
+  providers: string[] | 'any';
+  notes: string[];
 }

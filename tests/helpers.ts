@@ -2,9 +2,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { onTestFinished } from 'vitest';
 import { Orchestrator } from '../src/core/orchestrator';
-import type { RuntimeAdapter, RuntimeContext, RuntimeEvent } from '../src/core/runtime/types';
+import type { Completer } from '../src/core/context/memory';
+import type { RuntimeAdapter, RuntimeContext, RuntimeEvent, RuntimeFactory } from '../src/core/runtime/types';
 import type { PermissionSet, TemplateConfig } from '../src/shared/types';
 
 export function tempDir(): string {
@@ -37,9 +40,10 @@ export class FakeRuntime implements RuntimeAdapter {
   private stop!: () => void;
   readonly stopped = new Promise<void>((r) => (this.stop = r));
   constructor(private loop: (c: RuntimeContext, self: FakeRuntime, sessionId?: string) => Promise<string>) {}
-  capabilities() { return { mcp: true, resume: true, reportsUsage: false, reportsCost: false }; }
-  run(_t: string, c: RuntimeContext) { return this.go(c); }
-  resume(sessionId: string, _m: string, c: RuntimeContext) { return this.go(c, sessionId); }
+  capabilities() { return { label: 'Fake', mcp: true, resume: true, requires: [], providers: 'any' as const, notes: [], needsFileTools: false }; }
+  input = '';
+  run(t: string, c: RuntimeContext) { this.input = t; return this.go(c); }
+  resume(sessionId: string, m: string, c: RuntimeContext) { this.input = m; return this.go(c, sessionId); }
   cancel() { this.stop(); }
   private async *go(c: RuntimeContext, sessionId?: string): AsyncGenerator<RuntimeEvent> {
     yield { type: 'session', sessionId: sessionId ?? 'session-1' };
@@ -49,17 +53,32 @@ export class FakeRuntime implements RuntimeAdapter {
 
 export async function setup(opts: {
   permissions?: PermissionSet;
+  complete?: Completer;
+  runtime?: RuntimeFactory;
   loop?: (c: RuntimeContext, self: FakeRuntime, sessionId?: string) => Promise<string>;
 } = {}) {
   const dir = tempDir();
   const repo = makeRepo(path.join(dir, 'repo'));
   const app = new Orchestrator({
     dataDir: path.join(dir, 'data'),
-    runtimes: { fake: () => new FakeRuntime(opts.loop ?? (async (_c, self) => { await self.stopped; return 'ok'; })) },
+    complete: opts.complete ?? (async () => { throw new Error('none'); }),
+    runtimes: { fake: opts.runtime ?? (() => new FakeRuntime(opts.loop ?? (async (_c, self) => { await self.stopped; return 'ok'; }))) },
   });
   const t = app.store.createTemplate(template(opts.permissions));
   const project = await app.createProject('Demo', repo, 'main');
   const agent = await app.addAgent(project.id, t.id, 'Worker');
   onTestFinished(() => app.shutdown());
   return { dir, repo, app, t, project, agent };
+}
+
+/** Connects the way an agent does: through the stdio bridge. */
+export async function withTools<T>(socket: string, fn: (call: (name: string, args: object) => Promise<{ text: string; isError: boolean }>) => Promise<T>): Promise<T> {
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve('src/core/mcp/bridge.mjs'), socket] }));
+  try {
+    return await fn(async (name, args) => {
+      const r: any = await client.callTool({ name, arguments: args as Record<string, unknown> });
+      return { text: r.content[0].text, isError: !!r.isError };
+    });
+  } finally { await client.close(); }
 }

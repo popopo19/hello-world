@@ -9,7 +9,7 @@ import { startApp } from '../../src/main/app';
 
 class ScriptedAgent implements RuntimeAdapter {
   private stop = new AbortController();
-  capabilities() { return { mcp: true, resume: true, reportsUsage: false, reportsCost: false }; }
+  capabilities() { return { label: 'Claude Code', mcp: true, resume: true, requires: [], providers: ['anthropic'], notes: [], needsFileTools: false }; }
   resume(id: string, message: string, c: RuntimeContext) { return this.run(message, c, id); }
   cancel() { this.stop.abort(); }
   async *run(task: string, c: RuntimeContext, resumed?: string): AsyncGenerator<RuntimeEvent> {

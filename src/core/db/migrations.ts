@@ -84,4 +84,12 @@ export const MIGRATIONS: string[] = [
   );
   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  `
+  ALTER TABLE calls ADD COLUMN caller_run_id TEXT;
+  CREATE INDEX calls_by_run ON calls(run_id);
+  CREATE INDEX calls_by_project ON calls(project_id, created_at);
+  CREATE INDEX memory_by_instance ON memory_entries(instance_id, created_at);
+  CREATE INDEX posts_by_project ON board_posts(project_id, created_at);
+  CREATE INDEX usage_by_run ON usage_records(run_id);
+  `,
 ];

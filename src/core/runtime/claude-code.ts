@@ -4,13 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { AGENT_TOOLS } from '../mcp/tools';
 import { runtimeSandboxArgs } from '../sandbox/bwrap';
+import type { Usage } from '../../shared/types';
 import type { RuntimeAdapter, RuntimeCapabilities, RuntimeContext, RuntimeEvent } from './types';
 
 const BRIDGE = fileURLToPath(new URL('../mcp/bridge.mjs', import.meta.url));
 /** Tools the agent has. Bash is left out on purpose: commands go through our sandboxed run_command. */
 export const CLAUDE_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
-const MCP_TOOLS = ['run_command', 'git_commit'];
 
 export function claudeArgs(context: RuntimeContext, sessionId?: string): string[] {
   return [
@@ -22,7 +23,7 @@ export function claudeArgs(context: RuntimeContext, sessionId?: string): string[
     '--permission-mode', 'manual',
     '--permission-prompt-tool', 'mcp__friendship__permission_prompt',
     '--settings', JSON.stringify({
-      permissions: { ask: CLAUDE_TOOLS, allow: MCP_TOOLS.map((t) => `mcp__friendship__${t}`) },
+      permissions: { ask: CLAUDE_TOOLS, allow: AGENT_TOOLS.map((t) => `mcp__friendship__${t}`) },
     }),
     '--mcp-config', JSON.stringify({
       mcpServers: { friendship: { command: '/usr/bin/node', args: ['/opt/friendship/bridge.mjs', '/opt/friendship/mcp.sock'] } },
@@ -31,6 +32,7 @@ export function claudeArgs(context: RuntimeContext, sessionId?: string): string[
     '--system-prompt-snapshot', 'off',
     `--model=${context.model}`,
     `--append-system-prompt=${context.systemPrompt}`,
+    ...(context.maxCostUsd !== undefined ? [`--max-budget-usd=${context.maxCostUsd.toFixed(4)}`] : []),
     ...(sessionId ? [`--resume=${sessionId}`] : []),
   ];
 }
@@ -40,7 +42,7 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
   private cancelled = false;
 
   capabilities(): RuntimeCapabilities {
-    return { mcp: true, resume: true, reportsUsage: true, reportsCost: true };
+    return { label: 'Claude Code', mcp: true, resume: true, requires: [], providers: ['anthropic'], notes: [], needsFileTools: false };
   }
   run(task: string, context: RuntimeContext) { return this.start(task, context); }
   resume(sessionId: string, message: string, context: RuntimeContext) { return this.start(message, context, sessionId); }
@@ -51,36 +53,14 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
   }
 
   private async *start(input: string, context: RuntimeContext, sessionId?: string): AsyncGenerator<RuntimeEvent> {
-    const home = os.homedir();
-    const config = path.join(home, '.claude');
     const sessions = path.join(context.stateDir, 'claude-sessions');
     fs.mkdirSync(sessions, { recursive: true, mode: 0o700 });
-    // The CLI rewrites ~/.claude.json, so it gets a throwaway copy.
-    const globalConfig = fs.openSync(path.join(home, '.claude.json'), 'r');
-    let child: ChildProcess;
-    try {
-      child = this.child = spawn('/usr/bin/bwrap', runtimeSandboxArgs({
-        worktree: context.worktree,
-        files: [[3, path.join(home, '.claude.json')]],
-        // ~/.claude must be writable for login refresh; the agent's sessions are kept apart from the user's.
-        binds: [[config, config], [sessions, path.join(config, 'projects')]],
-        roBinds: [
-          [claudeBinary(), '/opt/friendship/claude'], [BRIDGE, '/opt/friendship/bridge.mjs'],
-          [context.mcpSocket, '/opt/friendship/mcp.sock'],
-        ],
-        env: {
-          DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-          ENABLE_TOOL_SEARCH: 'false',
-          // A tool call may wait on the user for days.
-          MCP_TOOL_TIMEOUT: String(2 ** 31 - 1),
-          ...(context.apiKey ? { ANTHROPIC_API_KEY: context.apiKey } : {}),
-        },
-      }, ['/opt/friendship/claude', ...claudeArgs(context, sessionId)]), {
-        stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {},
-      });
-    } finally {
-      fs.closeSync(globalConfig);
-    }
+    const child = this.child = spawnClaude(claudeArgs(context, sessionId), {
+      worktree: context.worktree, apiKey: context.apiKey,
+      // The agent's sessions are kept apart from the user's.
+      binds: [[sessions, path.join(os.homedir(), '.claude/projects')]],
+      roBinds: [[BRIDGE, '/opt/friendship/bridge.mjs'], [context.mcpSocket, '/opt/friendship/mcp.sock']],
+    });
     if (this.cancelled) child.kill('SIGKILL');
 
     let stderr = '';
@@ -109,6 +89,64 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
       if (finished) await Promise.race([exit, new Promise((r) => setTimeout(r, 5000).unref())]);
       child.kill('SIGKILL');
     }
+  }
+}
+
+function spawnClaude(args: string[], o: {
+  worktree?: string; apiKey?: string; binds?: [string, string][]; roBinds?: [string, string][];
+}): ChildProcess {
+  const home = os.homedir();
+  const config = path.join(home, '.claude');
+  // The CLI rewrites ~/.claude.json, so it gets a throwaway copy.
+  const globalConfig = fs.openSync(path.join(home, '.claude.json'), 'r');
+  try {
+    return spawn('/usr/bin/bwrap', runtimeSandboxArgs({
+      worktree: o.worktree,
+      files: [[3, path.join(home, '.claude.json')]],
+      // ~/.claude must be writable for login refresh.
+      binds: [[config, config], ...(o.binds ?? [])],
+      roBinds: [[claudeBinary(), '/opt/friendship/claude'], ...(o.roBinds ?? [])],
+      env: {
+        DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        ENABLE_TOOL_SEARCH: 'false',
+        // A tool call may wait on the user for days.
+        MCP_TOOL_TIMEOUT: String(2 ** 31 - 1),
+        ...(o.apiKey ? { ANTHROPIC_API_KEY: o.apiKey } : {}),
+      },
+    }, ['/opt/friendship/claude', ...args]), { stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {} });
+  } finally {
+    fs.closeSync(globalConfig);
+  }
+}
+
+/** One question to a model, with no tools, files or saved session. */
+export async function claudeComplete(prompt: string, model: string, apiKey?: string, signal?: AbortSignal): Promise<{ text: string; usage: Usage[] }> {
+  const child = spawnClaude(['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config',
+    '--disable-slash-commands', '--no-session-persistence', '--tools', '', `--model=${model}`], { apiKey });
+  const kill = () => child.kill('SIGKILL');
+  const timer = setTimeout(kill, 90_000);
+  signal?.addEventListener('abort', kill);
+  try {
+    if (signal?.aborted) kill();
+    child.on('error', () => {});
+    child.stdin!.on('error', () => {});
+    child.stderr!.resume();
+    child.stdin!.end(prompt);
+    const usage: Usage[] = [];
+    for await (const line of readline.createInterface({ input: child.stdout! })) {
+      for (const e of parseClaudeLine(line)) {
+        if (e.type === 'usage') usage.push(e.usage);
+        if (e.type === 'done') {
+          if (!e.ok) throw new Error(e.error);
+          return { text: e.output, usage };
+        }
+      }
+    }
+    throw new Error('Claude Code gave no answer.');
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', kill);
+    kill();
   }
 }
 
@@ -142,7 +180,7 @@ export function parseClaudeLine(line: string): RuntimeEvent[] {
       const usage = Object.entries<any>(m.modelUsage ?? {}).map(([model, u]): RuntimeEvent => ({
         type: 'usage',
         usage: {
-          model, costUsd: u.costUSD ?? 0, outputTokens: u.outputTokens ?? 0, cachedTokens: u.cacheReadInputTokens ?? 0,
+          model, costUsd: u.costUSD ?? null, outputTokens: u.outputTokens ?? 0, cachedTokens: u.cacheReadInputTokens ?? 0,
           inputTokens: (u.inputTokens ?? 0) + (u.cacheCreationInputTokens ?? 0),
         },
       }));
@@ -150,7 +188,8 @@ export function parseClaudeLine(line: string): RuntimeEvent[] {
       const output = typeof m.result === 'string' ? m.result : '';
       const refused = (m.permission_denials ?? []).map((d: any): RuntimeEvent =>
         ({ type: 'refused', id: d.tool_use_id, tool: d.tool_name, input: d.tool_input }));
-      return [...usage, ...refused, ok ? { type: 'done', ok, output } : { type: 'done', ok, output, error: output || m.errors?.join('\n') || m.subtype || 'Failed.' }];
+      return [...usage, ...refused, ok ? { type: 'done', ok, output } : { type: 'done', ok, output, error: output || m.errors?.join('\n') || m.subtype || 'Failed.',
+        ...(m.subtype === 'error_max_budget_usd' ? { outOfBudget: true } : {}) }];
     }
     default: return [];
   }

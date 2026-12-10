@@ -5,21 +5,25 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import type { Action, PermissionGate, Verdict } from '../permissions/gate';
+import { addDecision, replaceSection, SECTIONS } from '../context/doc';
+import type { Orchestrator } from '../orchestrator';
+import type { Action, Verdict } from '../permissions/gate';
+import { checkPath } from '../permissions/paths';
 import { access } from '../permissions/capabilities';
 import { runCommand } from '../sandbox/bwrap';
-import type { Workspaces } from '../workspace/git';
-import type { AgentInstance, Project } from '../../shared/types';
+import { agentIdentity } from '../workspace/git';
+import type { AgentInstance, Capability, Project } from '../../shared/types';
 
 export interface RunServices {
+  app: Orchestrator;
   runId: string;
   project: Project;
   instance: AgentInstance;
-  gate: PermissionGate;
-  workspaces: Workspaces;
   signal: AbortSignal;
   /** Tool calls the permission gate has already judged and logged. */
   judged: Set<string>;
+  /** Offer file tools, for runtimes that have none. */
+  fileTools: boolean;
 }
 
 const text = (s: string, isError = false) => ({ content: [{ type: 'text' as const, text: s }], isError });
@@ -96,7 +100,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     const actions = claudeToolActions(tool_name, input);
     if (!actions) verdict = { ok: false, message: `Blocked: ${tool_name} is not available.` };
     for (const action of actions ?? []) {
-      verdict = await s.gate.authorize(s.runId, action, signal);
+      verdict = await s.app.gate.authorize(s.runId, action, signal);
       if (!verdict.ok) break;
     }
     return text(JSON.stringify(verdict.ok
@@ -104,49 +108,217 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       : { behavior: 'deny', message: verdict.message }));
   });
 
-  mcp.registerTool('run_command', {
+  const { app, instance, project } = s;
+  const permissions = app.gate.permissions(s.runId);
+
+  /** A gated tool. Offered unless the user has turned its capability off. */
+  const tool = <S extends z.ZodRawShape>(name: string, o: {
+    description: string; input: S; needs: (args: z.infer<z.ZodObject<S>>) => Action | null; off?: Capability;
+    run: (args: z.infer<z.ZodObject<S>>, signal: AbortSignal) => Promise<string | { text: string; isError: boolean }>;
+  }) => {
+    if (o.off && access(permissions, o.off) === 'deny') return;
+    mcp.registerTool(name, { description: o.description, inputSchema: z.object(o.input) }, async (args: any, extra: any) => {
+      const signal = AbortSignal.any([s.signal, extra.signal]);
+      try {
+        const action = o.needs(args);
+        if (action) {
+          const verdict = await app.gate.authorize(s.runId, action, signal);
+          if (!verdict.ok) return text(verdict.message, true);
+        }
+        const r = await o.run(args, signal);
+        return typeof r === 'string' ? text(r) : text(r.text, r.isError);
+      } catch (e) {
+        return text((e as Error).message, true);
+      }
+    });
+  };
+  const capability = (c: Capability, summary: string, reason = ''): Action => ({ kind: 'capability', capability: c, summary, reason });
+  const why = z.string().min(1).describe('Why. Shown to the user if permission is needed.');
+
+  tool('run_command', {
     description: 'Run a bash command in your worktree, inside a sandbox. There is no network unless you set network: true. ' +
       'Git history is read-only here; use git_commit to commit. If you lack permission the user is asked, so this can take a while.',
-    inputSchema: {
-      command: z.string().min(1),
-      reason: z.string().describe('Why you need to run this. Shown to the user if permission is needed.'),
-      network: z.boolean().default(false),
+    input: {
+      command: z.string().min(1), reason: why, network: z.boolean().default(false),
       timeout_seconds: z.number().int().min(1).max(3600).default(300),
     },
-  }, async ({ command, reason, network, timeout_seconds }, extra) => {
-    const signal = AbortSignal.any([s.signal, extra.signal]);
-    const verdict = await s.gate.authorize(s.runId, { kind: 'command', command, network, reason }, signal);
-    if (!verdict.ok) return text(verdict.message, true);
-    return inTurn(async () => {
-      const p = s.gate.permissions(s.runId);
-      const history = access(p, 'read_default_branch') === 'allow';
+    off: 'run_commands',
+    needs: (a) => ({ kind: 'command', command: a.command, network: a.network, reason: a.reason }),
+    run: (a, signal) => inTurn(async () => {
+      const p = app.gate.permissions(s.runId);
       const r = await runCommand({
-        worktree: s.instance.worktreePath, network,
-        writable: access(p, 'write_files') === 'allow',
-        gitCommonDir: history ? await s.workspaces.commonDir(s.project) : undefined,
-      }, command, { timeoutMs: timeout_seconds * 1000, signal });
-      return text([r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), r.exitCode !== 0);
-    });
+        worktree: instance.worktreePath, network: a.network, writable: access(p, 'write_files') === 'allow',
+        gitCommonDir: access(p, 'read_default_branch') === 'allow' ? await app.workspaces.commonDir(project) : undefined,
+        toolPaths: app.settings.get().toolPaths,
+      }, a.command, { timeoutMs: a.timeout_seconds * 1000, signal });
+      return { text: [r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), isError: r.exitCode !== 0 };
+    }),
   });
 
-  mcp.registerTool('git_commit', {
+  tool('git_commit', {
     description: 'Commit every change in your worktree to your own branch. If you lack permission the user is asked.',
-    inputSchema: {
-      message: z.string().min(1),
-      reason: z.string().describe('Why this is ready to commit. Shown to the user if permission is needed.'),
-    },
-  }, async ({ message, reason }, extra) => {
-    const signal = AbortSignal.any([s.signal, extra.signal]);
-    const verdict = await s.gate.authorize(s.runId,
-      { kind: 'capability', capability: 'git_commit', summary: `git commit: ${message.split('\n')[0]}`, reason }, signal);
-    if (!verdict.ok) return text(verdict.message, true);
-    try {
-      const id = await inTurn(() => s.workspaces.commit(s.instance, s.instance.name, message));
-      return text(`Committed ${id} to ${s.instance.branch}.`);
-    } catch (e) {
-      return text((e as Error).message, true);
-    }
+    input: { message: z.string().min(1), reason: why }, off: 'git_commit',
+    needs: (a) => capability('git_commit', `git commit: ${a.message.split('\n')[0]}`, a.reason),
+    run: async (a) => `Committed ${await inTurn(() => app.workspaces.commit(instance, agentIdentity(instance.name), a.message))} to ${instance.branch}.`,
   });
+
+  const agentNamed = (name: string) => {
+    const found = app.store.listInstances().find((i) => i.projectId === project.id && i.name.toLowerCase() === name.trim().toLowerCase());
+    if (!found) throw new Error(`There is no agent named "${name}" in this project.`);
+    return found;
+  };
+  tool('merge_branch', {
+    description: `Merge an agent's committed work into ${project.defaultBranch}. Leave agent out to merge your own.`,
+    input: { agent: z.string().optional(), reason: why }, off: 'merge',
+    needs: (a) => capability('merge', `merge ${(a.agent ? agentNamed(a.agent) : instance).branch} into ${project.defaultBranch}`, a.reason),
+    run: async (a) => `Merged as ${await app.workspaces.merge(project, (a.agent ? agentNamed(a.agent) : instance).branch, agentIdentity(instance.name))}.`,
+  });
+
+  tool('list_agents', {
+    description: 'See the other agents in this project: name, what they do, and whether they are busy.', input: {}, off: 'list_agents',
+    needs: () => capability('list_agents', 'list the other agents'),
+    run: async () => JSON.stringify(app.calls.listAgents(project.id, instance.id), null, 1),
+  });
+  tool('ask_agent', {
+    description: 'Send another agent a message and wait for its reply. If it is busy, the user decides whether to interrupt it.',
+    input: { name: z.string(), message: z.string().min(1), reason: why }, off: 'ask_agent',
+    needs: (a) => capability('ask_agent', `ask ${a.name}: ${a.message}`, a.reason),
+    run: async (a, signal) => {
+      const reply = await app.calls.ask(s.runId, a.name, a.message, a.reason, signal);
+      const news = app.boardUpdate(instance).trim();
+      return news ? `${reply}\n\n${news}` : reply;
+    },
+  });
+  tool('assign_task', {
+    description: 'Give another agent a task to do in the background. Returns a task id for get_task_status.',
+    input: { name: z.string(), task: z.string().min(1), reason: why }, off: 'assign_task',
+    needs: (a) => capability('assign_task', `give ${a.name} a task: ${a.task}`, a.reason),
+    run: async (a) => `Task id: ${app.calls.assign(s.runId, a.name, a.task, a.reason)}`,
+  });
+  tool('get_task_status', {
+    description: 'Check on a task you assigned.', input: { taskId: z.string() }, off: 'get_task_status',
+    needs: () => capability('get_task_status', 'check on a task it assigned'),
+    run: async (a) => JSON.stringify(app.calls.taskStatus(instance.id, a.taskId)),
+  });
+
+  tool('remember', {
+    description: 'Save a fact to your own memory, for future tasks on this project.', input: { text: z.string().min(1).max(4000) }, off: 'remember',
+    needs: (a) => capability('remember', `remember: ${a.text}`),
+    run: async (a) => `Remembered as ${app.store.addMemory(instance.id, 'fact', a.text).id}.`,
+  });
+  tool('recall', {
+    description: 'Search your own memory.', input: { query: z.string().min(1) }, off: 'recall',
+    needs: (a) => capability('recall', `search its memory for: ${a.query}`),
+    run: async (a) => app.memory.search(instance.id, a.query).slice(0, 10).map((m) => `[${m.id}] (${m.type}) ${m.text}`).join('\n') || 'Nothing found.',
+  });
+  const known = (existed: boolean) => { if (!existed) throw new Error('You have no memory with that id.'); };
+  tool('edit_memory', {
+    description: 'Replace one of your memories. Get its id from recall.', input: { id: z.string(), text: z.string().min(1).max(4000) }, off: 'edit_memory',
+    needs: (a) => capability('edit_memory', `change a memory to: ${a.text}`),
+    run: async (a) => { known(app.store.updateMemory(instance.id, a.id, a.text)); return 'Updated.'; },
+  });
+  tool('delete_memory', {
+    description: 'Delete one of your memories. Get its id from recall.', input: { id: z.string() }, off: 'edit_memory',
+    needs: (a) => capability('edit_memory', `delete its memory: ${app.store.listMemory(instance.id).find((m) => m.id === a.id)?.text ?? a.id}`),
+    run: async (a) => { known(app.store.deleteMemory(instance.id, a.id)); return 'Deleted.'; },
+  });
+
+  tool('post_update', {
+    description: "Post a short status update to the project's message board, for the user and other agents.",
+    input: { text: z.string().min(1).max(2000), tags: z.array(z.string()).max(5).optional() }, off: 'post_update',
+    needs: (a) => capability('post_update', `post to the message board: ${a.text}`),
+    run: async (a) => { app.store.addPost(project.id, instance.id, a.text, a.tags); app.changed(); return 'Posted.'; },
+  });
+  tool('read_board', {
+    description: "Read the project's message board. since is an ISO date and time; leave it out for the latest posts.",
+    input: { since: z.string().optional() }, off: 'read_board',
+    needs: () => capability('read_board', 'read the message board'),
+    run: async (a) => {
+      const since = a.since ? Date.parse(a.since) : 0;
+      if (Number.isNaN(since)) throw new Error('since must be a date and time, such as 2026-01-31T09:00:00Z.');
+      app.store.setBoardChecked(instance.id, Date.now());
+      return app.store.listPosts(project.id, since, 50).map((p) => `${new Date(p.createdAt).toISOString()} ${p.author}: ${p.text}`).join('\n') || 'No posts.';
+    },
+  });
+  tool('update_project_doc', {
+    description: 'Change the project doc that every agent reads. Design and Context are replaced by what you send. ' +
+      'Decisions are only added to: send the one new decision, and why it was made as the reason.',
+    input: { section: z.enum(SECTIONS), content: z.string().min(1), reason: z.string().min(1) }, off: 'update_project_doc',
+    needs: (a) => capability('update_project_doc', `change ${a.section} in the project doc: ${a.content}`, a.reason),
+    run: async (a) => {
+      const doc = app.store.getDoc(project.id);
+      const next = a.section === 'Decisions'
+        ? addDecision(doc, { what: a.content, why: a.reason, who: instance.name, date: new Date().toISOString().slice(0, 10) })
+        : replaceSection(doc, a.section, a.content);
+      app.store.setDoc(project.id, next, instance.name, a.reason);
+      app.changed();
+      return 'Updated.';
+    },
+  });
+
+  if (s.fileTools) {
+    const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
+    // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
+    const at = (p: string, op: 'read' | 'write') => {
+      const c = checkPath(instance.worktreePath, p, op);
+      if (!c.ok) throw new Error(c.message);
+      return c.path;
+    };
+    const readText = (p: string) => {
+      const full = at(p, 'read');
+      if (!fs.statSync(full).isFile()) throw new Error(`${p} is not a file.`);
+      if (fs.statSync(full).size > 1_000_000) throw new Error(`${p} is over 1 MB. Use run_command to look at part of it.`);
+      return fs.readFileSync(full, 'utf8');
+    };
+    tool('read_file', {
+      description: 'Read a text file in your worktree. Paths are relative to it.',
+      input: { path: z.string(), offset: z.number().int().min(1).default(1).describe('First line'), limit: z.number().int().min(1).max(2000).default(2000) },
+      off: 'read_files', needs: (a) => file('read', 'read_file', a.path),
+      run: (a) => inTurn(async () => {
+        const lines = readText(a.path).split('\n');
+        const end = a.offset - 1 + a.limit;
+        return lines.slice(a.offset - 1, end).join('\n') + (end < lines.length ? `\n[${lines.length - end} more lines]` : '');
+      }),
+    });
+    tool('write_file', {
+      description: 'Create or replace a file in your worktree.', input: { path: z.string(), content: z.string() },
+      off: 'write_files', needs: (a) => file('write', 'write_file', a.path),
+      run: (a) => inTurn(async () => {
+        const full = at(a.path, 'write');
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, a.content);
+        return 'Written.';
+      }),
+    });
+    tool('edit_file', {
+      description: 'Replace text in a file. old_text must appear exactly once.', input: { path: z.string(), old_text: z.string().min(1), new_text: z.string() },
+      off: 'write_files', needs: (a) => file('write', 'edit_file', a.path),
+      run: (a) => inTurn(async () => {
+        const full = at(a.path, 'write');
+        const parts = readText(a.path).split(a.old_text);
+        if (parts.length !== 2) throw new Error(parts.length === 1 ? 'old_text was not found.' : `old_text appears ${parts.length - 1} times. Include more around it.`);
+        fs.writeFileSync(full, parts.join(a.new_text));
+        return 'Edited.';
+      }),
+    });
+    tool('list_files', {
+      description: 'List files under a folder in your worktree, skipping .git and node_modules.', input: { path: z.string().default('.') },
+      off: 'read_files', needs: (a) => file('read', 'list_files', a.path),
+      run: (a) => inTurn(async () => {
+        const root = at(a.path, 'read');
+        const found: string[] = [];
+        const queue = [root];
+        for (let dir = queue.shift(); dir !== undefined && found.length < 1000; dir = queue.shift()) {
+          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (e.name === '.git' || e.name === 'node_modules') continue;
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) queue.push(full); else found.push(path.relative(fs.realpathSync(instance.worktreePath), full));
+          }
+        }
+        return found.slice(0, 1000).join('\n') + (found.length >= 1000 ? '\n[more files not shown]' : '') || 'No files.';
+      }),
+    });
+  }
 
   return mcp;
 }
