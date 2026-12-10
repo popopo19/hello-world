@@ -149,6 +149,8 @@ export interface GraphEdge {
   fromDiscarded?: boolean;
 }
 export interface ActivityGraph { nodes: GraphNode[]; edges: GraphEdge[] }
+/** The newest checkpoint still standing, for offering "resume from the last checkpoint" (for example after a crash). */
+export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: number }
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;

@@ -186,6 +186,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   mergeAsUser(instanceId: string): Promise<string> {
     const instance = this.store.getInstance(instanceId);
+    if (this.restoring.has(instanceId)) throw new Error(`${instance.name} is being restored to an earlier checkpoint.`);
     const project = this.store.getProject(instance.projectId);
     return this.workspaces.merge(project, instance.branch, userIdentity(project.repoPath));
   }
@@ -199,7 +200,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   private idleAgent(instanceId: string): { instance: AgentInstance; project: Project; me: Identity } {
     const instance = this.store.getInstance(instanceId);
-    if (this.active.has(instanceId)) throw new Error(`Wait for ${instance.name} to finish first.`);
+    if (this.isBusy(instanceId)) throw new Error(`Wait for ${instance.name} to finish first.`);
     const project = this.store.getProject(instance.projectId);
     return { instance, project, me: userIdentity(project.repoPath) };
   }
@@ -242,6 +243,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (instance.status === 'paused') throw new Error(`${instance.name} is paused.`);
     const previous = resumeRunId ? this.store.getRun(resumeRunId) : undefined;
     if (previous && (previous.instanceId !== instanceId || !previous.sessionId)) throw new Error('That run cannot be resumed.');
+    // (a session that remembers rewound work is dropped in launch)
     const missed = this.calls.missed(instanceId);
     const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text });
     missed?.given();
@@ -310,8 +312,8 @@ export class Orchestrator extends EventEmitter<Events> {
     }
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
     // After a rewind the old session still remembers what was undone, so the agent starts afresh and is told what happened.
-    const fresh = this.store.freshSession(instance.id);
-    const notices = this.store.takeNotices(instance.id).map((n) => `<notice_from_the_app>\n${n}\n</notice_from_the_app>\n\n`).join('');
+    const fresh = this.store.freshSession(instance.id) || (!!o.sessionId && this.store.sessionDiscarded(instance.id, o.sessionId));
+    const notices = this.store.takeNotices(instance.id).map((n) => `<notice_from_the_app>\n${n.replace(/[<>]/g, '')}\n</notice_from_the_app>\n\n`).join('');
     if (fresh) this.store.setFreshSession(instance.id, false);
     const entry: ActiveRun = {
       run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
@@ -380,7 +382,9 @@ export class Orchestrator extends EventEmitter<Events> {
     }
     const finished = this.store.getRun(run.id);
     if (!entry.parent && status !== 'cancelled' && !this.store.callForRun(run.id) && !this.store.hasRunningTasks(run.id)) this.emit('finished', finished, instance);
-    const work = this.memory.afterRun(finished, template).catch(() => {}).finally(() => { this.background.delete(work); if (!this.closing.aborted) this.changed(); });
+    // A run the user's rewind stopped is about to be discarded: no memories are saved from it.
+    const rewound = status === 'cancelled' && this.restoring.has(instance.id);
+    const work = (rewound ? Promise.resolve() : this.memory.afterRun(finished, template)).catch(() => {}).finally(() => { this.background.delete(work); if (!this.closing.aborted) this.changed(); });
     this.background.add(work);
     return finished;
   }

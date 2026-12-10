@@ -121,4 +121,10 @@ export const MIGRATIONS: string[] = [
     id INTEGER PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id), text TEXT NOT NULL, created_at INTEGER NOT NULL
   );
   `,
+  // Checkpoints: groups are ordered by when they closed (what a checkpoint number follows), and old snapshots can be pruned.
+  `
+  ALTER TABLE graph_groups ADD COLUMN closed_seq INTEGER;
+  UPDATE graph_groups SET closed_seq = rowid WHERE closed_at IS NOT NULL;
+  ALTER TABLE checkpoints ADD COLUMN pruned INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

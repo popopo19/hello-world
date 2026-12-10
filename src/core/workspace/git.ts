@@ -64,12 +64,50 @@ const SNAPSHOT_IDENTITY: Identity = { name: 'friendship', email: 'checkpoint@fri
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
+/** Files whose names say they hold secrets. They are never put in a snapshot (so never restored either). */
+export const SECRET_NAMES = [
+  '.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', '.netrc', '.npmrc', '.pypirc', '.git-credentials',
+];
+const secretExcludes = SECRET_NAMES.map((n) => `:(exclude,glob,top)**/${n}`);
+
+/** A nested repository stops a snapshot; the reason is shown on the graph. */
+export class NestedRepoError extends Error {}
+
 type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
   git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
 
 export class Workspaces {
   constructor(private root: string) {}
+
+  /**
+   * Snapshots and backups live in a private bare repository under the app's data folder, never in the project's .git,
+   * which a sandboxed agent may be allowed to read. Its objects are its own; the project's objects are visible to it
+   * only as an alternate, so a snapshot can name the agent's branch commits without copying them.
+   */
+  get snapshotRepo(): string { return path.join(path.dirname(this.root), 'snapshots.git'); }
+  private snapshotsReady?: Promise<void>;
+  private ensureSnapshotRepo(): Promise<void> {
+    return this.snapshotsReady ??= (async () => {
+      if (fs.existsSync(path.join(this.snapshotRepo, 'HEAD'))) return;
+      fs.mkdirSync(path.dirname(this.snapshotRepo), { recursive: true, mode: 0o700 });
+      await git(['init', '--bare', '-q', this.snapshotRepo], { cwd: path.dirname(this.snapshotRepo) });
+    })().catch((e) => { this.snapshotsReady = undefined; throw e; });
+  }
+  private async snapshotEnv(t: Tree): Promise<Record<string, string>> {
+    await this.ensureSnapshotRepo();
+    const objects = (await inTree(t, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'])).trim();
+    return { GIT_OBJECT_DIRECTORY: path.join(this.snapshotRepo, 'objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
+  }
+  /** git inside the private snapshot repository (objects of the project are readable through it). */
+  async inSnapshots(t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}): Promise<string> {
+    const env = { ...(await this.snapshotEnv(t)), ...opts.env };
+    return git([`--git-dir=${this.snapshotRepo}`, ...args], { cwd: this.snapshotRepo, ...opts, env });
+  }
+  /** git on the worktree and index, but writing any new objects to the private store. */
+  private async inTreeToSnapshots(t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}): Promise<string> {
+    return inTree(t, args, { ...opts, env: { ...(await this.snapshotEnv(t)), ...opts.env } });
+  }
 
   /** Returns the repo's top level, or throws something a user can act on. */
   async checkRepo(repoPath: string, defaultBranch: string): Promise<string> {
@@ -126,7 +164,7 @@ export class Workspaces {
   /** Commits everything in the worktree to the agent's own branch. Returns the commit id. */
   async commit(t: Tree, author: Identity, message: string): Promise<string> {
     if (!message.trim()) throw new Error('A commit message is required.');
-    const nested = findNestedGit(t.worktreePath);
+    const nested = await findNestedGit(t);
     if (nested) throw new Error(`Cannot commit: ${nested} is a nested git repository. Remove it first.`);
     const head = (await inTree(t, ['symbolic-ref', 'HEAD'])).trim();
     if (head !== `refs/heads/${t.branch}`) throw new Error(`Cannot commit: the worktree is on ${head}, not ${t.branch}.`);
@@ -237,7 +275,7 @@ export class Workspaces {
   /** Replays the agent's work on top of the latest default branch. A conflict changes nothing. */
   async rebase(project: Project, t: Tree, author: Identity): Promise<void> {
     if ((await this.status(t)).trim()) throw new Error('This agent has uncommitted changes. Commit them first.');
-    const nested = findNestedGit(t.worktreePath);
+    const nested = await findNestedGit(t);
     if (nested) throw new Error(`${nested} is a nested git repository. Remove it first.`);
     try {
       await inTree(t, ['rebase', '--quiet', '--no-autostash', `refs/heads/${project.defaultBranch}`], { env: identityEnv(author) });
@@ -249,33 +287,41 @@ export class Workspaces {
 
   /**
    * What the worktree holds right now, as a tree, built in a temporary index so the agent's real index and
-   * branch are untouched. Untracked files are included; ignored files are not.
+   * branch are untouched. Untracked files are included. Ignored files are not, and neither are files with secret-looking
+   * names (SECRET_NAMES): they are neither snapshotted nor restored. New objects go to the private store.
    */
   private async worktreeTree(t: Tree): Promise<{ tree: string; head: string }> {
-    const nested = findNestedGit(t.worktreePath);
-    if (nested) throw new Error(`Cannot snapshot: ${nested} is a nested git repository. Remove it first.`);
+    const nested = await findNestedGit(t);
+    if (nested) throw new NestedRepoError(`Cannot snapshot: ${nested} is a nested git repository. Remove it first.`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
     const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
     try {
       const head = (await inTree(t, ['rev-parse', '--verify', `refs/heads/${t.branch}^{commit}`])).trim();
-      await inTree(t, ['read-tree', head], { env });
-      await inTree(t, ['add', '-A', '--', '.', ':(exclude,top).aider*'], { env });
-      return { tree: (await inTree(t, ['write-tree'], { env })).trim(), head };
+      await this.inTreeToSnapshots(t, ['read-tree', head], { env });
+      await this.inTreeToSnapshots(t, ['add', '-A', '--', '.', ':(exclude,top).aider*', ...secretExcludes], { env });
+      return { tree: (await this.inTreeToSnapshots(t, ['write-tree'], { env })).trim(), head };
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }
 
   /**
-   * Saves the worktree as a commit under a ref outside refs/heads, so it is never merged and never shows in the
-   * branch's log. The branch and its index do not move. The commit's parent is the branch tip, which keeps it reachable.
+   * Saves the worktree as a commit under a ref outside refs/heads, in the private snapshot repository, so it is never
+   * merged, never in the branch's log and not visible to a sandboxed agent. The branch and its index do not move.
+   * The commit's parent is the branch tip.
    */
   async snapshot(t: Tree, ref: string, message: string): Promise<{ commit: string; tree: string; head: string }> {
     if (!ref.startsWith('refs/friendship/')) throw new Error('Snapshots live under refs/friendship/.');
     const { tree, head } = await this.worktreeTree(t);
-    const commit = (await inTree(t, ['commit-tree', tree, '-p', head, '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
-    await inTree(t, ['update-ref', ref, commit]);
+    const commit = (await this.inSnapshots(t, ['commit-tree', tree, '-p', head, '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
+    await this.inSnapshots(t, ['update-ref', ref, commit]);
     return { commit, tree, head };
+  }
+
+  /** Deletes a snapshot ref. The objects go with the next gc of the private repository. */
+  async deleteSnapshotRef(t: Tree, ref: string): Promise<void> {
+    if (!ref.startsWith('refs/friendship/')) throw new Error('Snapshots live under refs/friendship/.');
+    await this.inSnapshots(t, ['update-ref', '-d', ref]);
   }
 
   /** Files that differ between the worktree now and a snapshot. A: only in the worktree. D, M, T: the snapshot has them differently. */
@@ -284,10 +330,10 @@ export class Workspaces {
     return this.diffTrees(t, await this.treeOf(t, snapshot), tree);
   }
   private async treeOf(t: Tree, commit: string): Promise<string> {
-    return (await inTree(t, ['rev-parse', '--verify', `${commit}^{tree}`])).trim();
+    return (await this.inSnapshots(t, ['rev-parse', '--verify', `${commit}^{tree}`])).trim();
   }
   private async diffTrees(t: Tree, from: string, to: string) {
-    const out = (await inTree(t, ['diff-tree', '-r', '-z', '--no-renames', '--no-ext-diff', '--name-status', from, to])).split('\0');
+    const out = (await this.inSnapshots(t, ['diff-tree', '-r', '-z', '--no-renames', '--no-ext-diff', '--name-status', from, to])).split('\0');
     const changes: { status: 'A' | 'D' | 'M' | 'T'; path: string }[] = [];
     for (let i = 0; i + 1 < out.length; i += 2) {
       const s = out[i]!.trim();
@@ -298,7 +344,7 @@ export class Workspaces {
 
   /** Where a ref points, or null. */
   async refTarget(t: Tree, ref: string): Promise<string | null> {
-    return (await inTree(t, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(() => '')).trim() || null;
+    return (await this.inSnapshots(t, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(() => '')).trim() || null;
   }
 
   /** How many commits the branch has beyond a given commit. */
@@ -314,6 +360,10 @@ export class Workspaces {
   async rewind(t: Tree, o: { snapshot: string; branchHead: string; backupRef: string }): Promise<void> {
     if (!o.backupRef.startsWith('refs/friendship/discarded/')) throw new Error('Backups live under refs/friendship/discarded/.');
     const backup = await this.snapshot(t, o.backupRef, 'Saved before restoring a checkpoint');
+    // The discarded commits would otherwise be reachable only from a ref the project repository does not know about, so
+    // its gc could prune them. Copy the ones the branch will lose into the private store.
+    const lost = await this.inSnapshots(t, ['rev-list', '--objects', backup.commit, '--not', o.branchHead]);
+    await this.inSnapshots(t, ['pack-objects', '-q', path.join(this.snapshotRepo, 'objects', 'pack', 'pack')], { input: lost });
     const snapTree = await this.treeOf(t, o.snapshot);
     const changes = await this.diffTrees(t, snapTree, backup.tree);
     const root = fs.realpathSync(t.worktreePath);
@@ -336,8 +386,8 @@ export class Workspaces {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
       const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
       try {
-        await inTree(t, ['read-tree', snapTree], { env });
-        await inTree(t, ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
+        await this.inTreeToSnapshots(t, ['read-tree', snapTree], { env });
+        await this.inTreeToSnapshots(t, ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
@@ -355,15 +405,24 @@ export class Workspaces {
   }
 }
 
-/** A nested repo's config can make git run programs, so the app never points git at one. */
-function findNestedGit(root: string): string | null {
+/**
+ * A nested repo's config can make git run programs, so the app never points git at one. One inside a folder git ignores
+ * (node_modules, a vendored folder in .gitignore) is never touched by git add, so it does not count.
+ */
+async function findNestedGit(t: Tree): Promise<string | null> {
+  const root = t.worktreePath;
+  const ignored = (dir: string) =>
+    inTree(t, ['check-ignore', '-q', '--', `${path.relative(root, dir)}/`]).then(() => true, () => false);
   const queue = [root];
   for (let dir = queue.pop(); dir !== undefined; dir = queue.pop()) {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    const hit = entries.find((e) => e.name.toLowerCase() === '.git');
+    if (hit && dir !== root && !(await ignored(dir))) return path.relative(root, path.join(dir, hit.name));
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.toLowerCase() === '.git') continue;
       const full = path.join(dir, e.name);
-      if (e.name.toLowerCase() === '.git') {
-        if (dir !== root) return path.relative(root, full);
-      } else if (e.isDirectory()) queue.push(full);
+      if (e.name === 'node_modules' && await ignored(full)) continue;
+      queue.push(full);
     }
   }
   return null;

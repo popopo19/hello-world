@@ -11,6 +11,8 @@ type Row = Record<string, any>;
 export interface GroupRow {
   id: string; instanceId: string; runId: string; request: string; summary: string | null; discarded: boolean;
   createdAt: number; closedAt: number | null; seq: number;
+  /** Order of closing, per agent; null while open. Checkpoint numbers follow it, so "later" means later in this. */
+  closedSeq: number | null;
 }
 export interface GraphEventRow {
   id: string; groupId: string; instanceId: string; kind: GraphEventKind; label: string;
@@ -18,7 +20,7 @@ export interface GraphEventRow {
 }
 export interface CheckpointRow {
   id: string; instanceId: string; groupId: string; n: number; ref: string; commitSha: string; branchHead: string;
-  sessionRef: string | null; eventSeq: number; discarded: boolean; createdAt: number;
+  sessionRef: string | null; eventSeq: number; discarded: boolean; pruned: boolean; createdAt: number;
 }
 
 /** All SQL lives here. Plain synchronous reads and writes, no policy. */
@@ -378,7 +380,7 @@ export class Store {
   }
   private toGroup = (r: Row): GroupRow => ({
     id: r.id, instanceId: r.instance_id, runId: r.run_id, request: r.request, summary: r.summary, discarded: !!r.discarded,
-    createdAt: r.created_at, closedAt: r.closed_at, seq: r.rowid,
+    createdAt: r.created_at, closedAt: r.closed_at, seq: r.rowid, closedSeq: r.closed_seq,
   });
   getGroup(id: string): GroupRow | undefined {
     const r = this.one('SELECT rowid, * FROM graph_groups WHERE id = ?', id);
@@ -393,7 +395,8 @@ export class Store {
     return this.all(`SELECT rowid, * FROM graph_groups WHERE instance_id = ? AND (? OR discarded = 0) ORDER BY rowid`, instanceId, includeDiscarded ? 1 : 0).map(this.toGroup);
   }
   closeGroup(id: string, summary: string): void {
-    this.exec('UPDATE graph_groups SET summary = ?, closed_at = ? WHERE id = ?', summary, Date.now(), id);
+    this.exec(`UPDATE graph_groups SET summary = ?, closed_at = ?, closed_seq =
+      (SELECT COALESCE(MAX(closed_seq), 0) + 1 FROM graph_groups WHERE instance_id = (SELECT instance_id FROM graph_groups WHERE id = ?)) WHERE id = ?`, summary, Date.now(), id, id);
   }
   addGraphEvent(e: Omit<GraphEventRow, 'id' | 'at'>): GraphEventRow {
     const id = randomUUID(), at = Date.now();
@@ -414,19 +417,27 @@ export class Store {
   }
   private toCheckpoint = (r: Row): CheckpointRow => ({
     id: r.id, instanceId: r.agent_instance_id, groupId: r.group_id, n: r.n, ref: r.ref, commitSha: r.commit_sha, branchHead: r.branch_head,
-    sessionRef: r.session_ref, eventSeq: r.event_seq, discarded: !!r.discarded, createdAt: r.created_at,
+    sessionRef: r.session_ref, eventSeq: r.event_seq, discarded: !!r.discarded, pruned: !!r.pruned, createdAt: r.created_at,
   });
-  addCheckpoint(c: Omit<CheckpointRow, 'id' | 'n' | 'discarded' | 'createdAt' | 'ref'> & { ref: (n: number) => string }): CheckpointRow {
+  addCheckpoint(c: Omit<CheckpointRow, 'id' | 'discarded' | 'pruned' | 'createdAt'>): CheckpointRow {
     const id = randomUUID();
-    const n = (this.one('SELECT COALESCE(MAX(n), 0) m FROM checkpoints WHERE agent_instance_id = ?', c.instanceId)!.m as number) + 1;
     this.exec(`INSERT INTO checkpoints (id, agent_instance_id, group_id, n, ref, commit_sha, branch_head, session_ref, event_seq, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`, id, c.instanceId, c.groupId, n, c.ref(n), c.commitSha, c.branchHead, c.sessionRef, c.eventSeq, Date.now());
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, id, c.instanceId, c.groupId, c.n, c.ref, c.commitSha, c.branchHead, c.sessionRef, c.eventSeq, Date.now());
     return this.getCheckpoint(id)!;
   }
   /** What the next checkpoint's number will be. */
   nextCheckpointNumber(instanceId: string): number {
     return (this.one('SELECT COALESCE(MAX(n), 0) m FROM checkpoints WHERE agent_instance_id = ?', instanceId)!.m as number) + 1;
   }
+  /** Checkpoints that still have their snapshot, newest first. */
+  liveCheckpoints(instanceId: string): CheckpointRow[] {
+    return this.all('SELECT * FROM checkpoints WHERE agent_instance_id = ? AND pruned = 0 ORDER BY n DESC', instanceId).map(this.toCheckpoint);
+  }
+  markPruned(id: string): void {
+    this.exec('UPDATE checkpoints SET pruned = 1 WHERE id = ?', id);
+  }
+  /** Runs several writes as one: all happen or none. */
+  transaction<T>(fn: () => T): T { return this.db.transaction(fn)(); }
   getCheckpoint(id: string): CheckpointRow | undefined {
     const r = this.one('SELECT * FROM checkpoints WHERE id = ?', id);
     return r && this.toCheckpoint(r);
@@ -437,7 +448,7 @@ export class Store {
   }
   /** The newest checkpoint that has not been rewound away. */
   lastCheckpoint(instanceId: string): CheckpointRow | undefined {
-    const r = this.one('SELECT * FROM checkpoints WHERE agent_instance_id = ? AND discarded = 0 ORDER BY n DESC', instanceId);
+    const r = this.one('SELECT * FROM checkpoints WHERE agent_instance_id = ? AND discarded = 0 AND pruned = 0 ORDER BY n DESC', instanceId);
     return r && this.toCheckpoint(r);
   }
   /** Newest event row id over all of an agent's runs: a position in its conversation. */
@@ -452,14 +463,18 @@ export class Store {
       events: this.all('SELECT event FROM run_events WHERE run_id = ? AND id <= ? ORDER BY id', r.id, position).map((e) => JSON.parse(e.event) as RuntimeEvent),
     }));
   }
-  /** Rewinds history after a group: flags later groups and checkpoints. Returns the groups flagged. */
-  discardAfter(instanceId: string, groupSeq: number): GroupRow[] {
-    const later = this.all('SELECT rowid, * FROM graph_groups WHERE instance_id = ? AND discarded = 0 AND rowid > ?', instanceId, groupSeq).map(this.toGroup);
+  /** Rewinds history after a group: flags groups that closed after it (and any still open), and their checkpoints. Returns the groups flagged. */
+  discardAfter(instanceId: string, closedSeq: number): GroupRow[] {
+    const later = this.all('SELECT rowid, * FROM graph_groups WHERE instance_id = ? AND discarded = 0 AND (closed_seq IS NULL OR closed_seq > ?)', instanceId, closedSeq).map(this.toGroup);
     for (const g of later) {
       this.exec('UPDATE graph_groups SET discarded = 1 WHERE id = ?', g.id);
       this.exec('UPDATE checkpoints SET discarded = 1 WHERE group_id = ?', g.id);
     }
     return later;
+  }
+  /** Whether a session (of any of the agent's runs) was used by work that was rewound away. */
+  sessionDiscarded(instanceId: string, sessionId: string): boolean {
+    return !!this.one(`SELECT 1 x FROM graph_groups g JOIN runs r ON r.id = g.run_id WHERE g.instance_id = ? AND g.discarded = 1 AND r.session_id = ?`, instanceId, sessionId);
   }
   setFreshSession(instanceId: string, fresh: boolean): void {
     this.exec('UPDATE agent_instances SET fresh_session = ? WHERE id = ?', fresh ? 1 : 0, instanceId);

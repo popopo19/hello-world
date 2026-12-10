@@ -86,6 +86,7 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
     getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
     getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
+    getLastCheckpoint: (id) => app.activity.lastCheckpointInfo(str.parse(id)),
     previewRestore: (agentId, checkpointId) => app.previewRestore(str.parse(agentId), str.parse(checkpointId)),
     restoreCheckpoint: async (req) => {
       const r = z.strictObject({ agentId: str, checkpointId: str, confirm: z.literal(true), stopFirst: z.boolean().optional() }).parse(req);
