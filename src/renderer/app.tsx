@@ -46,9 +46,13 @@ export function App() {
           {state.projects.map((p) => {
             const here = state.approvals.filter((a) => a.projectId === p.id).length +
               state.overdue.filter((o) => state.agents.some((a) => a.id === o.instanceId && a.projectId === p.id)).length;
+            const agents = state.agents.filter((a) => a.projectId === p.id);
+            const working = agents.filter((a) => a.status === 'running').length;
+            const waiting = agents.some((a) => a.status === 'waiting-for-approval');
             return (
-              <button key={p.id} className="nav" aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
-                <span className="clip">{p.name}</span>
+              <button key={p.id} className="nav" title={working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running'} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
+                <span className="clip project">{p.name}</span>
                 {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
               </button>
             );
