@@ -16,7 +16,7 @@ function wording(r: ApprovalRequest, agent?: AgentInstance): Wording {
     case 'communication':
       return { title: r.summary, deny: 'Stop conversation', note: true, other: ['Double its limit', 'always'], approve: 'Continue' };
     case 'budget':
-      return { title: r.summary, deny: 'Stop', note: false, other: ['Double the budget', 'always'], approve: 'Continue without a limit' };
+      return { title: r.summary, deny: 'Stop', note: false, other: ['Raise the budget', 'always'], approve: 'Continue without a limit' };
     default: {
       const missing = (r.payload.missing as string[] | undefined) ?? [];
       const names = missing.map((m) => (AVAILABLE.find((a) => a.id === m)?.label ?? m.replaceAll('_', ' ')).toLowerCase());

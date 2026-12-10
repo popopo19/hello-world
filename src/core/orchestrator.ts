@@ -425,8 +425,8 @@ export class Orchestrator extends EventEmitter<Events> {
       if (!decision.approved) return false;
       entry.overBudget = false;
       if (decision.scope === 'once') entry.ignoreBudget = true;
-      else if (whole) this.store.setProjectBudget(project.id, budget + budget);
-      else if (entry.taskBudget !== null) entry.taskBudget += budget;
+      else if (whole) this.store.setProjectBudget(project.id, Math.max(budget, spent) + budget);
+      else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
     }
     return true;
   }

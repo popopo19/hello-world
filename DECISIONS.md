@@ -38,8 +38,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **The window gets one typed bridge** and no Node access. The main process checks every argument and runs one copy of the app at a time.
 - **Requests appear beside the agent as well as in the inbox,** so you can answer where you are.
 - **Example agents (Implementer, Reviewer) ship with nothing allowed.** So does Lead, added in milestone 3.
-- **A new task continues the agent's last conversation** unless you tick "Start fresh". Until memory arrives (milestone 4), a fresh start remembers nothing.
-- **Only permissions that work today are shown.** The others appear with their milestones.
+- **A new task continues the agent's last conversation** unless you tick "Start fresh". A fresh start still gets the agent's memory.
 - **An agent override can also be "Ask me",** to take back something its template allows.
 - **Data lives in `~/.local/share/friendship`,** or `FRIENDSHIP_DATA_DIR`.
 
@@ -50,3 +49,26 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **A background task outlives the run that assigned it,** but not the app being closed.
 - **A call refused by a guard is still recorded,** and counts as a message.
 - **"Continue" restarts an agent's message count; "Double its limit" lasts.**
+
+## Memory, board and doc (milestone 4)
+- **Every agent gets the project doc,** but only agents allowed to read the board get new posts.
+- **A cancelled task leaves no memory.** If the summary model fails, the task and result are saved as plain text.
+- **You cannot save the doc over someone else's change.** You load the latest version first.
+- **Copying the doc into the repo is a button.** It commits only `PROJECT.md` to the default branch, as you, and refuses if files there are uncommitted.
+
+## Money and time (milestone 5)
+- **Command-line agents report running totals,** checked with Claude Code, so each run is charged only for what is new.
+- **"Continue without a limit" lasts for that task.** "Raise the budget" adds the same amount again on top of what is spent.
+- **A model with no price counts as free,** so budgets cannot stop it. Add its price in Settings.
+- **Merging, committing and updating a branch as yourself** are on an agent's Changes tab.
+
+## Models and runtimes (milestone 6)
+- **API keys need a system password manager** (KWallet or GNOME Keyring). Without one the app refuses to save them, because Electron would only scramble them.
+- **A saved Anthropic or OpenAI key is also used by Claude Code or Codex,** in place of their own login.
+- **Codex works only through our tools.** Aider acts by itself, so it runs only if reading, writing and git history are allowed.
+
+## Defaults from the spec that you had not decided
+- **App closed during a run:** it stops cleanly, and your next message continues it.
+- **Conflicts when merging:** nothing changes, and you are told which files conflict.
+- **Branches are not updated automatically.** Use "Update from main".
+- **Provider down or rate limited:** the run fails with the reason. There is no fallback model.

@@ -2,6 +2,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } from 'electron';
 import { Orchestrator } from '../core/orchestrator';
+import type { Completer } from '../core/context/memory';
 import type { RuntimeFactory } from '../core/runtime/types';
 import type { AppEvent } from '../shared/api';
 import { createHandlers, dispatch } from './handlers';
@@ -22,6 +23,8 @@ interface AppOptions {
   runtimes?: Record<string, RuntimeFactory>;
   pickFolder?: () => Promise<string | null>;
   cipher?: Cipher;
+  /** Writes memory summaries. */
+  complete?: Completer;
   notify?: (title: string, body: string, onClick: () => void) => void;
 }
 
@@ -41,7 +44,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   await app.whenReady();
 
-  const core: Orchestrator = new Orchestrator({ dataDir, runtimes: opts.runtimes, apiKey: async (provider) => keys.get(provider) });
+  const core: Orchestrator = new Orchestrator({ dataDir, runtimes: opts.runtimes, complete: opts.complete, apiKey: async (provider) => keys.get(provider) });
   const keys = new ApiKeys(core.store, opts.cipher ?? systemCipher);
   seedTemplates(core.store);
 

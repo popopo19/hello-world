@@ -200,6 +200,18 @@ describe('money and time', () => {
     expect((await second.finished).status).toBe('succeeded');
     expect(s.app.store.getProject(s.project.id).budgetUsd).toBe(2);
   });
+  it('raises a budget past what is already spent, so it does not ask again at once', async () => {
+    const s = await spending(3, null, null);
+    await s.app.startRun(s.agent.id, 'x').finished; // $3
+    s.app.store.setProjectBudget(s.project.id, 1);
+    const { finished } = s.app.startRun(s.agent.id, 'x');
+    await s.asks();
+    s.answer('always');
+    await s.asks();
+    expect(s.app.store.getProject(s.project.id).budgetUsd).toBe(4);
+    s.answer('once');
+    expect((await finished).status).toBe('succeeded');
+  });
   it('says when a run is taking longer than expected, and can keep waiting', async () => {
     const s = await setup();
     const overdue = vi.fn();

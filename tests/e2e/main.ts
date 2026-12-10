@@ -45,6 +45,8 @@ class LimitedAgent extends ScriptedAgent {
 
 void startApp({
   runtimes: { 'claude-code': () => new ScriptedAgent(), limited: () => new LimitedAgent() },
+  // Not a real model, which would cost money.
+  complete: async () => ({ text: 'Did the task.', usage: [] }),
   // Not the real keyring, and no real notifications.
   cipher: { problem: () => null, encrypt: (t) => Buffer.from([...t].reverse().join('')), decrypt: (d) => [...d.toString()].reverse().join('') },
   notify: (title) => fs.appendFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'notified.txt'), title + '\n'),
