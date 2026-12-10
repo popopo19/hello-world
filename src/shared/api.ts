@@ -1,5 +1,5 @@
 import type {
-  ActivityGraph, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  ActivityGraph, CheckpointInfo, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
 } from './types';
 
@@ -63,6 +63,8 @@ export interface Api {
   branchChanges(agentId: string): { diff: string; uncommitted: string };
   getAgentGraph(agentId: string): ActivityGraph;
   getProjectGraph(projectId: string): ActivityGraph;
+  /** The agent's newest checkpoint that can still be restored, or null. */
+  getLastCheckpoint(agentId: string): CheckpointInfo | null;
   /** What "Restore to here" would lose. Changes nothing. */
   previewRestore(agentId: string, checkpointId: string): RestorePreview;
   /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */

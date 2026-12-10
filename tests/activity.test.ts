@@ -3,7 +3,8 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { describe, expect, it, vi } from 'vitest';
-import { checkpointRef, summarize } from '../src/core/activity';
+import { checkpointRef, KEEP_CHECKPOINTS, summarize } from '../src/core/activity';
+import { runCommand } from '../src/core/sandbox/bwrap';
 import type { Action } from '../src/core/permissions/gate';
 import type { RuntimeContext } from '../src/core/runtime/types';
 import { createHandlers, dispatch } from '../src/main/handlers';
@@ -11,6 +12,7 @@ import { perms, setup, sh } from './helpers';
 
 const file = (op: 'read' | 'write', p: string, tool = op === 'read' ? 'Read' : 'Write'): Action => ({ kind: 'file', op, path: p, tool });
 const command = (c: string): Action => ({ kind: 'command', command: c, network: false, reason: 'r' });
+type CP = import('../src/core/store').CheckpointRow;
 const granted = perms({ read_files: 'allow', write_files: 'allow', run_commands: 'allow', git_commit: 'allow' });
 
 /** An agent whose runs last until the test lets them go, so the test can act as the agent. */
@@ -26,6 +28,8 @@ async function world(permissions = granted) {
   } });
   const wt = s.agent.worktreePath;
   const git = (...a: string[]) => sh(wt, ...a).trim();
+  /** git in the private snapshot repository, where checkpoints and backups live. */
+  const snap = async (...a: string[]) => (await s.app.workspaces.inSnapshots(s.agent, a)).trim();
   /** Runs one request: the test does `work` as the agent, then the run ends. */
   const request = async (input: string, work: (runId: string) => Promise<void> | void, resume?: string) => {
     let go!: () => void;
@@ -41,7 +45,7 @@ async function world(permissions = granted) {
   /** Makes the next run last until the returned function is called. */
   const block = () => { let go!: () => void; release = new Promise((r) => (go = r)); return go; };
   const holdOther = () => { let go!: () => void; otherHold = new Promise((r) => (go = r)); return go; };
-  return { ...s, wt, git, request, block, holdOther, write, groups, cps, seen };
+  return { ...s, wt, git, snap, request, block, holdOther, write, groups, cps, seen };
 }
 
 describe('recording events', () => {
@@ -144,7 +148,7 @@ describe('groups and summaries', () => {
 });
 
 describe('checkpoints', () => {
-  it('snapshots the worktree under refs/friendship, away from the branch and main', async () => {
+  it('snapshots the worktree under refs/friendship in a private repository, away from the branch and main', async () => {
     const w = await world();
     const head = w.git('rev-parse', `refs/heads/${w.agent.branch}`);
     const main = w.git('rev-parse', 'refs/heads/main');
@@ -152,10 +156,10 @@ describe('checkpoints', () => {
     const cp = w.cps()[0]!;
     expect(cp.ref).toBe(checkpointRef(w.agent.id, 1));
     expect(cp.ref.startsWith('refs/friendship/checkpoints/')).toBe(true);
-    expect(w.git('rev-parse', cp.ref)).toBe(cp.commitSha);
+    expect(await w.snap('rev-parse', cp.ref)).toBe(cp.commitSha);
     // untracked and modified files are in it
-    expect(w.git('show', `${cp.ref}:sub/new.txt`)).toBe('fresh');
-    expect(w.git('show', `${cp.ref}:a.txt`)).toBe('changed');
+    expect(await w.snap('show', `${cp.ref}:sub/new.txt`)).toBe('fresh');
+    expect(await w.snap('show', `${cp.ref}:a.txt`)).toBe('changed');
     // the real branch, main and the real index did not move
     expect(w.git('rev-parse', `refs/heads/${w.agent.branch}`)).toBe(head);
     expect(w.git('rev-parse', 'refs/heads/main')).toBe(main);
@@ -175,7 +179,7 @@ describe('checkpoints', () => {
     await w.app.mergeAsUser(w.agent.id);
     expect(w.git('log', '--format=%s', 'refs/heads/main').split('\n').sort()).toEqual([`Merge branch '${w.agent.branch}' into main`, 'init', 'real work'].sort());
     expect(() => sh(w.repo, 'merge-base', '--is-ancestor', cp.commitSha, 'refs/heads/main')).toThrow();
-    expect(sh(w.repo, 'branch', '--contains', cp.commitSha).trim()).toBe('');
+    expect(() => sh(w.repo, 'cat-file', '-e', cp.commitSha)).toThrow(); // the project repository never had it
   });
   it('does not run hooks or read the user git settings', async () => {
     const w = await world();
@@ -246,9 +250,9 @@ describe('restoring', () => {
     expect(w.git('rev-parse', `refs/heads/${w.agent.branch}`)).toBe(cp.branchHead);
     expect(w.git('status', '--porcelain')).toContain('a.txt');
     // nothing is truly lost
-    const backups = w.git('for-each-ref', '--format=%(objectname)', `refs/friendship/discarded/${w.agent.id}/`).split('\n');
+    const backups = (await w.snap('for-each-ref', '--format=%(objectname)', `refs/friendship/discarded/${w.agent.id}/`)).split('\n');
     expect(backups).toHaveLength(1);
-    expect(w.git('rev-list', backups[0]!)).toContain(discardedTip);
+    expect(await w.snap('rev-list', backups[0]!)).toContain(discardedTip);
     // the graph hides it, the database keeps it
     const graph = w.app.activity.agentGraph(w.agent.id);
     expect(graph.nodes.filter((n) => n.kind === 'group').map((n) => n.label)).toEqual(['Step one — Updated 1 file'.replace('Updated', 'Edited')]);
@@ -344,7 +348,7 @@ describe('restoring', () => {
   it('refuses a ref that no longer holds the snapshot', async () => {
     const { w } = await twoSteps();
     const [cp, later] = w.cps();
-    sh(w.wt, 'update-ref', cp!.ref, later!.commitSha);
+    await w.snap('update-ref', cp!.ref, later!.commitSha);
     await expect(w.app.restoreCheckpoint(w.agent.id, cp!.id, { confirm: true })).rejects.toThrow(/no longer in the repository/);
   });
   it('writes nothing outside the worktree, even if a link is planted', async () => {
@@ -410,11 +414,481 @@ describe('agents cannot reach checkpoints', () => {
     expect(tools.filter((n) => /checkpoint|restore|rewind|graph|snapshot/i.test(n))).toEqual([]);
     expect(attempt).toBe('true');
   });
-  it('keeps checkpoint refs out of the agent\'s sandbox-writable git data', async () => {
-    // The sandbox mounts the worktree and, only if allowed, the repo's .git read-only (see sandbox tests); here we check the refs live in the shared repo, not the worktree.
+  it('keeps snapshots and backups out of what a sandboxed agent can read, even with git history granted', async () => {
     const w = await world();
-    await w.request('x', () => w.write('x.txt', 'x\n'));
-    expect(fs.existsSync(path.join(w.wt, '.git')) && fs.statSync(path.join(w.wt, '.git')).isFile()).toBe(true);
-    expect(sh(w.repo, 'for-each-ref', 'refs/friendship/').trim()).toContain(`refs/friendship/checkpoints/${w.agent.id}/1`);
+    await w.request('x', () => w.write('x.txt', 'secret-ish\n'));
+    const cp = w.cps()[0]!;
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true }); // makes a backup too
+    const backup = await w.snap('for-each-ref', '--format=%(objectname)', 'refs/friendship/discarded/');
+    expect(backup).toMatch(/^[0-9a-f]{40}$/);
+    // exactly what the command sandbox gets: the worktree plus the project's .git, read-only
+    const gitCommonDir = await w.app.workspaces.commonDir(w.project);
+    const inBox = (cmd: string) => runCommand({ worktree: w.wt, writable: true, network: false, gitCommonDir }, cmd, { timeoutMs: 10_000 });
+    expect((await inBox('git show main:a.txt')).output).toBe('original\n'); // the sandbox does see the project's history
+    expect((await inBox('git for-each-ref refs/friendship')).output.trim()).toBe('');
+    const r = await inBox(`for o in ${cp.commitSha} ${backup}; do git cat-file -e $o && echo FOUND; done; git show ${cp.ref}:x.txt; true`);
+    expect(r.output).not.toContain('FOUND');
+    expect(r.output).not.toContain('secret-ish');
+    expect(sh(w.repo, 'for-each-ref', 'refs/friendship/').trim()).toBe('');
+    expect(fs.existsSync(w.app.workspaces.snapshotRepo)).toBe(true);
+    expect(w.app.workspaces.snapshotRepo.startsWith(w.wt)).toBe(false);
+  });
+});
+
+describe('summaries of things that are not files', () => {
+  const ev = (kind: any, target: string | null = null) => ({ kind, target });
+  it('does not count board, memory or git history reads as files', () => {
+    expect(summarize([ev('read'), ev('read')])).toBe('Looked things up 2 times');
+    expect(summarize([ev('read'), ev('read', 'a.txt')])).toBe('Read 1 file, looked something up');
+  });
+  it('counts a merge as a merge, not a commit', () => {
+    expect(summarize([ev('commit', 'merge')])).toBe('Merged');
+    expect(summarize([ev('commit'), ev('commit', 'merge')])).toBe('Committed, merged');
+  });
+  it('counts a delete that names no file once each, and reads with no target never as files', () => {
+    expect(summarize([ev('delete'), ev('delete')])).toBe('Deleted 2 files');
+    expect(summarize([ev('write'), ev('update')])).toBe('Created 1 file, edited 1 file');
+  });
+  it('shows board reads and merges in a real group without "Read N files"', async () => {
+    const w = await world(perms({ ...granted.modes, read_board: 'allow', merge: 'allow' }));
+    await w.request('look around', async (runId) => {
+      await w.app.gate.authorize(runId, { kind: 'capability', capability: 'read_board', summary: 'read the message board', reason: '' });
+      await w.app.gate.authorize(runId, { kind: 'capability', capability: 'merge', summary: 'merge my branch', reason: '' });
+    });
+    expect(w.app.store.getGroup(w.groups()[0]!.id)!.summary).toBe('Looked something up, merged');
+  });
+});
+
+describe('the graph events sent to the window', () => {
+  it('are coalesced, but the end of a run is sent at once', async () => {
+    const w = await world();
+    let sent = 0;
+    w.app.on('graph', () => { sent++; });
+    await w.request('many', async (runId) => {
+      for (let i = 0; i < 40; i++) await w.app.gate.authorize(runId, file('read', `f${i}.txt`));
+      expect(sent).toBeLessThan(5);
+    });
+    const afterClose = sent;
+    expect(afterClose).toBeGreaterThan(1);
+    await vi.waitFor(() => expect(w.app.activity.agentGraph(w.agent.id).nodes.filter((n) => n.kind === 'event')).toHaveLength(40));
+  });
+});
+
+describe('what the snapshot leaves out', () => {
+  const secrets = ['.env', '.env.local', 'key.pem', 'sub/server.key', 'sub/id_rsa', 'sub/id_ed25519.pub'];
+  it('does not save files with secret-looking names, at any depth', async () => {
+    const w = await world();
+    await w.request('go', () => { for (const f of [...secrets, 'ok.txt', 'sub/ok2.txt']) w.write(f, 'TOPSECRET\n'); });
+    const cp = w.cps()[0]!;
+    const files = (await w.snap('ls-tree', '-r', '--name-only', cp.ref)).split('\n');
+    expect(files).toEqual(expect.arrayContaining(['ok.txt', 'sub/ok2.txt']));
+    for (const f of secrets) expect(files).not.toContain(f);
+  });
+  it('does not save ignored files', async () => {
+    const w = await world();
+    await w.request('go', () => { w.write('.gitignore', 'build/\n'); w.write('build/out.js', 'x\n'); });
+    const files = (await w.snap('ls-tree', '-r', '--name-only', w.cps()[0]!.ref)).split('\n');
+    expect(files).toContain('.gitignore');
+    expect(files).not.toContain('build/out.js');
+  });
+  it('neither restores nor deletes secret files', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('x.txt', '1\n'));
+    const cp = w.cps()[0]!;
+    w.write('.env', 'KEEP=me\n');
+    w.write('later.txt', 'l\n');
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    expect(fs.readFileSync(path.join(w.wt, '.env'), 'utf8')).toBe('KEEP=me\n');
+    expect(fs.existsSync(path.join(w.wt, 'later.txt'))).toBe(false);
+    // not in the backup either
+    const backup = await w.snap('for-each-ref', '--format=%(refname)', `refs/friendship/discarded/${w.agent.id}/`);
+    expect(await w.snap('ls-tree', '-r', '--name-only', backup)).not.toContain('.env');
+  });
+});
+
+describe('nested repositories', () => {
+  it('say so on the group, with no checkpoint', async () => {
+    const w = await world();
+    await w.request('edit', () => { fs.mkdirSync(path.join(w.wt, 'vendor/.git'), { recursive: true }); });
+    const node = w.app.activity.agentGraph(w.agent.id).nodes.find((n) => n.kind === 'group')!;
+    expect(node.label).toContain('no checkpoint: nested repository');
+    expect(node.checkpointId).toBeUndefined();
+  });
+  it('do not stop snapshots when they sit in an ignored folder', async () => {
+    const w = await world();
+    await w.request('go', () => {
+      w.write('.gitignore', 'vendor/\nnode_modules/\n');
+      fs.mkdirSync(path.join(w.wt, 'vendor/lib/.git'), { recursive: true });
+      fs.mkdirSync(path.join(w.wt, 'node_modules/pkg/.git'), { recursive: true });
+    });
+    expect(w.cps()[0]).toBeTruthy();
+  });
+  it('still stop snapshots in a folder that is not ignored, even beside an ignored one', async () => {
+    const w = await world();
+    await w.request('go', () => {
+      w.write('.gitignore', 'vendor/\n');
+      fs.mkdirSync(path.join(w.wt, 'vendor/.git'), { recursive: true });
+      fs.mkdirSync(path.join(w.wt, 'other/.git'), { recursive: true });
+    });
+    expect(w.cps()[0]).toBeUndefined();
+  });
+  it('appearing after the checkpoint make a restore refuse, and change nothing', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('a.txt', 'v1\n'));
+    const cp = w.cps()[0]!;
+    w.write('a.txt', 'v2\n');
+    fs.mkdirSync(path.join(w.wt, 'sneaky/.git'), { recursive: true });
+    await expect(w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true })).rejects.toThrow(/nested git repository.*Nothing was changed/s);
+    expect(fs.readFileSync(path.join(w.wt, 'a.txt'), 'utf8')).toBe('v2\n');
+    expect(w.app.lastCheckpoint(w.agent.id)!.id).toBe(cp.id);
+  });
+});
+
+describe('links and type changes when restoring', () => {
+  it('puts back a link that became a file, and a file that became a link, without following either', async () => {
+    const w = await world();
+    const outside = path.join(w.dir, 'outside.txt');
+    fs.writeFileSync(outside, 'precious\n');
+    await w.request('one', () => { w.write('real.txt', 'real\n'); fs.symlinkSync('a.txt', path.join(w.wt, 'link')); w.write('plain', 'plain\n'); });
+    const cp = w.cps()[0]!;
+    fs.rmSync(path.join(w.wt, 'link')); w.write('link', 'now a file\n'); // link -> file
+    fs.rmSync(path.join(w.wt, 'plain')); fs.symlinkSync(outside, path.join(w.wt, 'plain')); // file -> link to outside
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    expect(fs.lstatSync(path.join(w.wt, 'link')).isSymbolicLink()).toBe(true);
+    expect(fs.readlinkSync(path.join(w.wt, 'link'))).toBe('a.txt');
+    expect(fs.lstatSync(path.join(w.wt, 'plain')).isFile()).toBe(true);
+    expect(fs.readFileSync(path.join(w.wt, 'plain'), 'utf8')).toBe('plain\n');
+    expect(fs.readFileSync(outside, 'utf8')).toBe('precious\n');
+  });
+  it('removes a link the agent added, without touching what it points at', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('x.txt', 'x\n'));
+    const cp = w.cps()[0]!;
+    const outside = path.join(w.dir, 'outside.txt');
+    fs.writeFileSync(outside, 'precious\n');
+    fs.symlinkSync(outside, path.join(w.wt, 'added-link'));
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    expect(fs.existsSync(path.join(w.wt, 'added-link'))).toBe(false);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('precious\n');
+  });
+});
+
+describe.skipIf(process.getuid?.() === 0)('a restore that fails partway', () => {
+  async function stuck() {
+    const w = await world();
+    await w.request('one', () => w.write('a.txt', 'v1\n'));
+    const cp = w.cps()[0]!;
+    w.write('b1.txt', 'gone soon\n');
+    w.write('z/x.txt', 'cannot be removed\n');
+    fs.chmodSync(path.join(w.wt, 'z'), 0o555); // b1.txt is removed first, then z/x.txt fails
+    return { w, cp, unlock: () => fs.chmodSync(path.join(w.wt, 'z'), 0o755) };
+  }
+  it('names the backup, which holds the work as it was', async () => {
+    const { w, cp, unlock } = await stuck();
+    try {
+      const e = await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true }).then(() => null, (x: Error) => x);
+      expect(e).toBeTruthy();
+      const ref = /refs\/friendship\/discarded\/\S+?\.(?=\s|$)|refs\/friendship\/discarded\/[^\s.]+/.exec(e!.message)?.[0];
+      expect(ref).toBeTruthy();
+      expect(await w.snap('show', `${ref}:b1.txt`)).toBe('gone soon');
+      expect(await w.snap('show', `${ref}:z/x.txt`)).toBe('cannot be removed');
+    } finally { unlock(); }
+  });
+  it('changes nothing in the history, notices or session', async () => {
+    const { w, cp, unlock } = await stuck();
+    try {
+      await expect(w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true })).rejects.toThrow(/partway/);
+      expect(w.groups().some((g) => g.discarded)).toBe(false);
+      expect(w.app.store.takeNotices(w.agent.id)).toEqual([]);
+      expect(w.app.store.freshSession(w.agent.id)).toBe(false);
+      expect(w.app.store.getCheckpoint(cp.id)!.discarded).toBe(false);
+      expect(w.app.store.db.prepare(`SELECT 1 FROM audit_log WHERE action LIKE 'restore checkpoint%'`).all()).toHaveLength(0);
+    } finally { unlock(); }
+  });
+  it('can be tried again once the problem is gone', async () => {
+    const { w, cp, unlock } = await stuck();
+    await expect(w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true })).rejects.toThrow();
+    unlock();
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    expect(fs.existsSync(path.join(w.wt, 'z/x.txt'))).toBe(false);
+  });
+});
+
+describe('the order of checkpoints', () => {
+  /** A is asked first; B interrupts it, so B closes first although A started first. */
+  async function interrupted() {
+    const w = await world();
+    const go = w.block();
+    const a = w.app.startRun(w.agent.id, 'Task A');
+    await vi.waitFor(() => expect(w.seen).toHaveLength(1));
+    const ctl = new AbortController();
+    const b = w.app.runForCall(w.agent.id, 'Task B', { interrupt: true, signal: ctl.signal, onRun: () => {} });
+    await vi.waitFor(() => expect(w.groups()).toHaveLength(2));
+    go();
+    await b; await a.finished;
+    const [ga, gb] = w.groups();
+    return { w, ga: ga!, gb: gb!, cpA: w.app.store.checkpointForGroup(ga!.id)!, cpB: w.app.store.checkpointForGroup(gb!.id)! };
+  }
+  it('numbers checkpoints by when groups closed, not started', async () => {
+    const { cpA, cpB } = await interrupted();
+    expect(cpB.n).toBeLessThan(cpA.n);
+  });
+  it('restoring to the group that closed first hides the one that closed after it', async () => {
+    const { w, ga, gb, cpB } = await interrupted();
+    expect((await w.app.previewRestore(w.agent.id, cpB.id)).groupsLost).toBe(1);
+    await w.app.restoreCheckpoint(w.agent.id, cpB.id, { confirm: true });
+    expect(w.app.store.getGroup(ga.id)!.discarded).toBe(true);
+    expect(w.app.store.getGroup(gb.id)!.discarded).toBe(false);
+  });
+  it('restoring to the group that closed last hides nothing', async () => {
+    const { w, ga, gb, cpA } = await interrupted();
+    expect((await w.app.previewRestore(w.agent.id, cpA.id)).groupsLost).toBe(0);
+    await w.app.restoreCheckpoint(w.agent.id, cpA.id, { confirm: true });
+    expect(w.groups().map((g) => g.discarded)).toEqual([false, false]);
+    void ga; void gb;
+  });
+});
+
+describe('busy agents', () => {
+  it('refuse the user\'s commit, update and merge while a restore is under way, and not after', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('a.txt', 'v1\n'));
+    const cp = w.cps()[0]!;
+    w.write('b.txt', 'b\n');
+    const restoring = w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    expect(() => w.app.commitAsUser(w.agent.id, 'x')).toThrow(/Wait for/);
+    expect(() => w.app.rebaseAsUser(w.agent.id)).toThrow(/Wait for/);
+    expect(() => w.app.mergeAsUser(w.agent.id)).toThrow(/being restored/);
+    await restoring;
+    await expect(w.app.commitAsUser(w.agent.id, 'after')).resolves.toBeTruthy();
+  });
+  it('refuse the user\'s commit while the agent runs', async () => {
+    const w = await world();
+    const go = w.block();
+    const { finished } = w.app.startRun(w.agent.id, 'busy');
+    expect(() => w.app.commitAsUser(w.agent.id, 'x')).toThrow(/Wait for/);
+    go(); await finished;
+  });
+});
+
+describe('keeping only recent checkpoints', () => {
+  async function three() {
+    const w = await world();
+    for (const n of [1, 2, 3]) await w.request(`step ${n}`, () => w.write('a.txt', `v${n}\n`));
+    return w;
+  }
+  it('keeps 50 by default', () => { expect(KEEP_CHECKPOINTS).toBe(50); });
+  it('deletes the snapshot refs of older ones and says how many', async () => {
+    const w = await three();
+    const [c1, c2, c3] = w.cps().map((c) => c!) as [CP, CP, CP];
+    expect(await w.app.activity.prune(w.agent.id, 1)).toBe(2);
+    const refs = (await w.snap('for-each-ref', '--format=%(refname)', 'refs/friendship/checkpoints/')).split('\n');
+    expect(refs).toEqual([c3.ref]);
+    void c1; void c2;
+  });
+  it('keeps the rows, marked pruned, and refuses to restore them', async () => {
+    const w = await three();
+    const c1 = w.cps()[0]!;
+    await w.app.activity.prune(w.agent.id, 1);
+    expect(w.app.store.getCheckpoint(c1.id)).toMatchObject({ pruned: true, discarded: false });
+    await expect(w.app.restoreCheckpoint(w.agent.id, c1.id, { confirm: true })).rejects.toThrow(/too old/);
+  });
+  it('no longer offers a pruned checkpoint on the graph', async () => {
+    const w = await three();
+    await w.app.activity.prune(w.agent.id, 1);
+    const groups = w.app.activity.agentGraph(w.agent.id).nodes.filter((n) => n.kind === 'group');
+    expect(groups.map((g) => !!g.checkpointId)).toEqual([false, false, true]);
+  });
+  it('is done after each run, keeping the newest', async () => {
+    const w = await three();
+    // lower the bar by pruning with 2, then run once more: the default (50) leaves the rest alone
+    await w.app.activity.prune(w.agent.id, 2);
+    await w.request('step 4', () => w.write('a.txt', 'v4\n'));
+    expect(w.app.store.liveCheckpoints(w.agent.id)).toHaveLength(3);
+  });
+});
+
+describe('restoring twice in a row', () => {
+  it('makes a separate backup each time, and ends at the second target', async () => {
+    const w = await world();
+    for (const n of [1, 2, 3]) await w.request(`step ${n}`, () => w.write('a.txt', `v${n}\n`));
+    const [c1, c2] = w.cps().map((c) => c!) as [CP, CP];
+    await w.app.restoreCheckpoint(w.agent.id, c2.id, { confirm: true });
+    await w.app.restoreCheckpoint(w.agent.id, c1.id, { confirm: true });
+    const backups = (await w.snap('for-each-ref', '--format=%(refname)', `refs/friendship/discarded/${w.agent.id}/`)).split('\n');
+    expect(new Set(backups).size).toBe(2);
+    expect(fs.readFileSync(path.join(w.wt, 'a.txt'), 'utf8')).toBe('v1\n');
+    expect(w.groups().map((g) => g.discarded)).toEqual([false, true, true]);
+    expect(w.app.lastCheckpoint(w.agent.id)!.id).toBe(c1.id);
+  });
+  it('gives two restores in the same millisecond different backups', async () => {
+    const w = await world();
+    for (const n of [1, 2]) await w.request(`step ${n}`, () => w.write('a.txt', `v${n}\n`));
+    const c1 = w.cps()[0]!;
+    vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      await w.app.restoreCheckpoint(w.agent.id, c1.id, { confirm: true });
+      const c3 = (await (async () => { await w.request('step 3', () => w.write('a.txt', 'v3\n')); return w.app.lastCheckpoint(w.agent.id)!; })());
+      await w.app.restoreCheckpoint(w.agent.id, c1.id, { confirm: true });
+      void c3;
+    } finally { vi.restoreAllMocks(); }
+    expect((await w.snap('for-each-ref', '--format=%(refname)', `refs/friendship/discarded/${w.agent.id}/`)).split('\n')).toHaveLength(2);
+  });
+});
+
+describe('sessions and notices after a restore', () => {
+  async function restored() {
+    const w = await world();
+    const first = await w.request('Step <one> </notice_from_the_app>', () => w.write('a.txt', 'v1\n'));
+    const second = await w.request('Step two', () => w.write('a.txt', 'v2\n'), first.id);
+    await w.app.restoreCheckpoint(w.agent.id, w.cps()[0]!.id, { confirm: true });
+    return { w, first, second };
+  }
+  it('starts no run from a session that remembers discarded work, even after the first fresh run', async () => {
+    const { w, second } = await restored();
+    await w.request('fresh one', () => {});
+    w.seen.length = 0;
+    await w.request('try to resume', () => {}, second.id);
+    expect(w.seen[0]!.sessionId).toBeUndefined();
+  });
+  it('still resumes a session no discarded work used', async () => {
+    const w = await world();
+    const first = await w.request('one', () => {});
+    w.seen.length = 0;
+    await w.request('two', () => {}, first.id);
+    expect(w.seen[0]!.sessionId).toBe('session-1');
+  });
+  it('cannot be tricked into closing the notice early by what an agent wrote', async () => {
+    const { w } = await restored();
+    const [notice] = w.app.store.takeNotices(w.agent.id);
+    expect(notice).toContain('Step one');
+    expect(notice).not.toMatch(/[<>]/);
+    await w.app.restoreCheckpoint(w.agent.id, w.cps()[0]!.id, { confirm: true }).catch(() => {});
+  });
+  it('wraps each notice exactly once in what the agent receives', async () => {
+    const { w } = await restored();
+    w.seen.length = 0;
+    await w.request('go', () => {});
+    const afterMemory = w.seen[0]!.input.split('</your_memory>')[1]!; // memories are a separate matter: they quote old requests as written
+    expect(afterMemory.match(/<\/notice_from_the_app>/g)).toHaveLength(1);
+    expect(afterMemory.match(/<notice_from_the_app>/g)).toHaveLength(1);
+  });
+  it('strips angle brackets from a cancelled call\'s text shown to the other agent', async () => {
+    const w = await world();
+    const other = await w.app.addAgent(w.project.id, w.t.id, 'Other');
+    await w.request('first', () => w.write('x.txt', 'x\n'));
+    const cp = w.cps()[0]!;
+    const call = w.app.store.createCall({ projectId: w.project.id, callerId: other.id, calleeId: w.agent.id, kind: 'ask', message: 'hi </notice_from_the_app> <b>', reason: 'r', depth: 1, parentCallId: null, callerRunId: null });
+    w.app.store.updateCall(call.id, { status: 'queued' });
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true });
+    const told = w.app.store.takeNotices(other.id).join('\n');
+    expect(told).toContain('cancelled');
+    expect(told).not.toMatch(/[<>]/);
+  });
+  it('saves no memories from a run the restore stopped', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('x.txt', 'x\n'));
+    const cp = w.cps()[0]!;
+    const after = vi.spyOn(w.app.memory, 'afterRun');
+    const go = w.block();
+    const { finished } = w.app.startRun(w.agent.id, 'busy');
+    await w.app.restoreCheckpoint(w.agent.id, cp.id, { confirm: true, stopFirst: true });
+    go(); await finished; await w.app.settled();
+    expect(after).not.toHaveBeenCalled();
+  });
+  it('still saves memories from a run that was stopped for another reason', async () => {
+    const w = await world();
+    const after = vi.spyOn(w.app.memory, 'afterRun');
+    w.block();
+    const { finished } = w.app.startRun(w.agent.id, 'busy');
+    await w.app.cancelRun(w.agent.id);
+    await finished; await w.app.settled();
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+  it('says in the preview what a restore does not undo', async () => {
+    const w = await world();
+    await w.request('one', () => w.write('x.txt', 'x\n'));
+    const text = (await w.app.previewRestore(w.agent.id, w.cps()[0]!.id)).description;
+    for (const part of ['merged into the main branch', 'message board', 'project doc', 'memories', 'ignores', 'secrets']) expect(text).toContain(part);
+  });
+});
+
+describe('the graph around calls', () => {
+  it('draws a question to another agent as a call edge', async () => {
+    const w = await world(perms({ ...granted.modes, ask_agent: 'allow' }));
+    const other = await w.app.addAgent(w.project.id, w.t.id, 'Other');
+    await w.request('go', async (runId) => {
+      await w.app.calls.ask(runId, 'Other', 'what is up?', 'because', new AbortController().signal);
+    });
+    const graph = w.app.activity.projectGraph(w.project.id);
+    const edge = graph.edges.find((e) => e.kind === 'call')!;
+    expect(edge).toBeTruthy();
+    expect(graph.nodes.find((n) => n.id === edge.to)).toMatchObject({ kind: 'group', agentId: other.id });
+    expect(graph.nodes.find((n) => n.id === edge.from)).toMatchObject({ kind: 'event', eventKind: 'call' });
+  });
+  it('leaves no edge to a callee group that was rewound away', async () => {
+    const w = await world(perms({ ...granted.modes, assign_task: 'allow' }));
+    const other = await w.app.addAgent(w.project.id, w.t.id, 'Other');
+    await w.app.startRun(other.id, 'earlier').finished;
+    const earlier = w.app.store.lastCheckpoint(other.id)!;
+    await w.request('hand out', async (runId) => { w.app.calls.assign(runId, 'Other', 'do a thing', 'r'); });
+    await w.app.settled();
+    await vi.waitFor(() => expect(w.app.store.listGroups(other.id)).toHaveLength(2));
+    await vi.waitFor(() => expect(w.app.store.listGroups(other.id).every((g) => g.closedAt !== null)).toBe(true));
+    await w.app.restoreCheckpoint(other.id, earlier.id, { confirm: true });
+    const graph = w.app.activity.projectGraph(w.project.id);
+    expect(graph.edges.filter((e) => e.kind === 'task')).toEqual([]);
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    expect(graph.edges.every((e) => ids.has(e.from) && ids.has(e.to))).toBe(true);
+  });
+});
+
+describe('after a crash', () => {
+  const crash = async (w: Awaited<ReturnType<typeof world>>) => {
+    const { Store } = await import('../src/core/store');
+    new Store(w.app.store.db).recover();
+    w.app.activity.recover();
+  };
+  it('closes a group whose run was really still open, and keeps the last checkpoint', async () => {
+    const w = await world();
+    await w.request('first', () => w.write('x.txt', 'x\n'));
+    const cp = w.cps()[0]!;
+    w.block();
+    w.app.startRun(w.agent.id, 'second');
+    expect(w.groups()[1]!.closedAt).toBeNull();
+    await crash(w);
+    expect(w.groups()[1]!.closedAt).not.toBeNull();
+    expect(w.groups()[1]!.summary).toMatch(/app closed/);
+    expect(w.app.lastCheckpoint(w.agent.id)!.id).toBe(cp.id);
+  });
+  it('still offers the newest standing checkpoint when the later ones were rewound away', async () => {
+    const w = await world();
+    for (const n of [1, 2, 3]) await w.request(`step ${n}`, () => w.write('a.txt', `v${n}\n`));
+    const c2 = w.cps()[1]!;
+    await w.app.restoreCheckpoint(w.agent.id, c2.id, { confirm: true });
+    w.block();
+    w.app.startRun(w.agent.id, 'after the rewind');
+    await crash(w);
+    expect(w.app.lastCheckpoint(w.agent.id)!.id).toBe(c2.id);
+  });
+});
+
+describe('getLastCheckpoint', () => {
+  const handlers = (w: Awaited<ReturnType<typeof world>>) => createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} });
+  it('is null for an agent with no checkpoint', async () => {
+    const w = await world();
+    expect(await dispatch(handlers(w), 'getLastCheckpoint', [w.agent.id])).toEqual({ ok: true, value: null });
+  });
+  it('gives the newest standing checkpoint, with a label and a time', async () => {
+    const w = await world();
+    await w.request('Fix the thing', () => w.write('x.txt', 'x\n'));
+    await w.request('Then the other thing', () => w.write('y.txt', 'y\n'));
+    const r: any = await dispatch(handlers(w), 'getLastCheckpoint', [w.agent.id]);
+    expect(r.ok).toBe(true);
+    expect(r.value).toEqual({ checkpointId: w.cps()[1]!.id, groupLabel: expect.stringContaining('Then the other thing'), at: expect.any(Number) });
+  });
+  it('rejects an argument that is not an id', async () => {
+    const w = await world();
+    for (const bad of [7, null, undefined, {}]) expect((await dispatch(handlers(w), 'getLastCheckpoint', [bad])).ok).toBe(false);
   });
 });

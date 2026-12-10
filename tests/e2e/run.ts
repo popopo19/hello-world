@@ -110,6 +110,17 @@ try {
     await button('Stop').click();
     await page.getByText(/^Stopped in/).waitFor();
   });
+  await step('after a stopped run the graph tab offers to resume from the last checkpoint', async () => {
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const banner = page.locator('.banner.recovery');
+    await banner.getByText(/Last checkpoint:/).waitFor();
+    await banner.getByRole('button', { name: 'Resume from here' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+  });
   await step('agents write in Markdown, safely', async () => {
     await send('markdown');
     const md = page.locator('.run').last().locator('.md');
@@ -413,12 +424,12 @@ try {
     const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
     await restore.last().click();
     const dialog = page.getByRole('dialog', { name: 'Restore to here' });
-    await dialog.getByText('What stays:').waitFor();
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
     await shot('restore');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
     await restore.last().click();
-    await dialog.getByText('What stays:').waitFor();
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
     await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.locator('[role=alert]').count(), 0);

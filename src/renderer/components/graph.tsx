@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onEvent } from '../client';
-import type { RestorePreview } from '../../shared/types';
+import type { CheckpointInfo, RestorePreview } from '../../shared/types';
 import { Dialog, ErrorContext, useAction } from '../hooks';
 import { type ActivityGraph, graphAgents, type GraphNode, layoutGraph, type Placed, readsLabel, SIZE } from '../graph-layout';
 import { Markdown } from './markdown';
@@ -29,7 +29,38 @@ function useGraph(method: 'getAgentGraph' | 'getProjectGraph', id: string): Acti
 
 export function AgentGraph({ agentId }: { agentId: string }) {
   const graph = useGraph('getAgentGraph', agentId);
-  return <GraphView graph={graph} empty="Nothing recorded yet. Give this agent a task and its actions show up here." />;
+  return <>
+    <RecoveryBanner agentId={agentId} />
+    <GraphView graph={graph} empty="Nothing recorded yet. Give this agent a task and its actions show up here." />
+  </>;
+}
+
+/** Shown when an idle agent's last run ended badly and there is a checkpoint to go back to. */
+function RecoveryBanner({ agentId }: { agentId: string }) {
+  const [info, setInfo] = useState<{ cp: CheckpointInfo; ended: string } | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const go = async () => {
+      try {
+        const [runs, cp] = await Promise.all([api.listRuns(agentId), api.getLastCheckpoint(agentId)]);
+        const last = runs[runs.length - 1]; // oldest first
+        const bad = last && (last.status === 'failed' || last.status === 'cancelled');
+        if (live) setInfo(bad && cp ? { cp, ended: last.status } : null);
+      } catch { if (live) setInfo(null); }
+    };
+    void go();
+    const stop = onEvent((e) => { if (e.type === 'changed' || e.type === 'graph:changed') void go(); });
+    return () => { live = false; stop(); };
+  }, [agentId]);
+  if (!info) return null;
+  return (
+    <div className="banner recovery" role="status">
+      <span>The last run {info.ended === 'cancelled' ? 'was cancelled' : 'failed'}. Last checkpoint: <Markdown text={info.cp.groupLabel} /> at {new Date(info.cp.at).toLocaleTimeString()}</span>
+      <button onClick={() => setOpen(true)}>Resume from here</button>
+      {open && <RestoreDialog agentId={agentId} checkpointId={info.cp.checkpointId} label={info.cp.groupLabel} title="Resume from here" onClose={() => setOpen(false)} />}
+    </div>
+  );
 }
 
 export function ProjectGraph({ projectId }: { projectId: string }) {
@@ -90,7 +121,7 @@ function GraphView({ graph, filter, empty }: { graph: ActivityGraph | null; filt
           ))}
         </div>
       </div>
-      {restoring && <RestoreDialog node={restoring} onClose={() => setRestoring(null)} />}
+      {restoring && <RestoreDialog agentId={restoring.agentId!} checkpointId={restoring.checkpointId!} label={restoring.label} onClose={() => setRestoring(null)} />}
     </div>
   );
 }
@@ -125,16 +156,15 @@ function Box({ p, open, reads, onOpen, onReads, onRestore }: {
   );
 }
 
-function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void }) {
+function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here', onClose }: { agentId: string; checkpointId: string; label: string; title?: string; onClose: () => void }) {
   const [preview, setPreview] = useState<RestorePreview | null>(null);
   const [failed, setFailed] = useState('');
   const { busy, act } = useAction();
-  const agentId = node.agentId!;
   const gone = useRef(false);
   useEffect(() => {
-    api.previewRestore(agentId, node.checkpointId!).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
+    api.previewRestore(agentId, checkpointId).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
     return () => { gone.current = true; };
-  }, [agentId, node.checkpointId]);
+  }, [agentId, checkpointId]);
 
   const lost = preview && [
     [preview.groupsLost, 'later step', 'later steps', 'are removed from the graph'],
@@ -144,10 +174,10 @@ function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void
     [preview.callsInFlight, 'call still in progress', 'calls still in progress', 'are lost'],
   ] as const;
   return (
-    <Dialog title="Restore to here" onClose={onClose}>
+    <Dialog title={title} onClose={onClose}>
       {failed ? <p className="warn" role="alert">{failed}</p> : !preview ? <p className="hint">Checking what this would undo…</p> : <>
         <p>Rewinds this agent’s files and conversation to:</p>
-        <div className="output"><Markdown text={node.label} /></div>
+        <div className="output"><Markdown text={label} /></div>
         <div className="output"><Markdown text={preview.description} /></div>
         <p className="warn"><b>This will change:</b></p>
         <ul className="lost">
@@ -161,8 +191,8 @@ function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void
         <button onClick={onClose}>Cancel</button>
         <button className="danger" disabled={busy || !preview}
           onClick={() => act(async () => {
-            const fresh = await api.previewRestore(agentId, node.checkpointId!);
-            await api.restoreCheckpoint({ agentId, checkpointId: node.checkpointId!, confirm: true, ...(fresh.agentRunning ? { stopFirst: true } : {}) });
+            const fresh = await api.previewRestore(agentId, checkpointId);
+            await api.restoreCheckpoint({ agentId, checkpointId: checkpointId, confirm: true, ...(fresh.agentRunning ? { stopFirst: true } : {}) });
             onClose();
           })}>{preview?.agentRunning ? 'Stop agent and restore' : 'Restore'}</button>
       </div>
