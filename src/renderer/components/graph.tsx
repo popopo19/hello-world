@@ -1,0 +1,179 @@
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { onEvent } from '../client';
+import { Dialog, ErrorContext, useAction } from '../hooks';
+import { type ActivityGraph, graphAgents, type GraphNode, layoutGraph, type Placed, readsLabel, SIZE } from '../graph-layout';
+import { Markdown } from './markdown';
+
+// The backend's graph calls. Reached only through the typed bridge.
+// TODO: once src/shared/api.ts lists these, call `api` directly and drop this.
+type Preview = {
+  groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number; agentRunning: boolean; description: string;
+};
+const call = async <T,>(method: string, ...args: unknown[]): Promise<T> => {
+  const r = await window.friendship.invoke(method, args);
+  if (!r.ok) throw new Error(r.error);
+  return r.value as T;
+};
+
+/** Loads a graph, and again when the backend says it changed. */
+function useGraph(method: 'getAgentGraph' | 'getProjectGraph', id: string): ActivityGraph | null {
+  const report = useContext(ErrorContext);
+  const [graph, setGraph] = useState<ActivityGraph | null>(null);
+  useEffect(() => {
+    let live = true;
+    let newest = 0;
+    const go = () => {
+      const mine = ++newest;
+      call<ActivityGraph>(method, id).then((g) => { if (live && mine === newest) setGraph(g); }, (e: Error) => { if (live) report(e.message); });
+    };
+    go();
+    const stop = onEvent((e) => {
+      const ev = e as { type: string; projectId?: string; agentId?: string };
+      // 'changed' covers a run starting or stopping; 'graph:changed' says new actions were recorded.
+      if (ev.type === 'changed' || ev.type === 'graph:changed') go();
+    });
+    return () => { live = false; stop(); };
+  }, [method, id, report]);
+  return graph;
+}
+
+export function AgentGraph({ agentId }: { agentId: string }) {
+  const graph = useGraph('getAgentGraph', agentId);
+  return <GraphView graph={graph} empty="Nothing recorded yet. Give this agent a task and its actions show up here." />;
+}
+
+export function ProjectGraph({ projectId }: { projectId: string }) {
+  const graph = useGraph('getProjectGraph', projectId);
+  return (
+    <section className="pane">
+      <div className="scroll graph-page">
+        <h2>Activity graph</h2>
+        <GraphView graph={graph} filter empty="Nothing recorded yet. Give an agent a task and its actions show up here." />
+      </div>
+    </section>
+  );
+}
+
+function toggle(set: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+function GraphView({ graph, filter, empty }: { graph: ActivityGraph | null; filter?: boolean; empty: string }) {
+  const [showDiscarded, setShowDiscarded] = useState(false);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set()); // agents switched off
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [readsShown, setReadsShown] = useState<ReadonlySet<string>>(new Set());
+  const [restoring, setRestoring] = useState<GraphNode | null>(null);
+  const agents = useMemo(() => (graph ? graphAgents(graph) : []), [graph]);
+  const layout = useMemo(() => graph && layoutGraph(graph, {
+    showDiscarded, expanded, readsShown,
+    agents: hidden.size ? new Set(agents.filter((a) => !hidden.has(a.id)).map((a) => a.id)) : undefined,
+  }), [graph, showDiscarded, expanded, readsShown, hidden, agents]);
+
+  if (!graph || !layout) return <p className="hint">Loading…</p>;
+  const nothing = !graph.nodes.some((n) => n.kind === 'group');
+  return (
+    <div className="graph">
+      <div className="graph-tools">
+        {filter && agents.length > 0 && (
+          <fieldset className="graph-filter"><legend>Show agents</legend>
+            {agents.map((a) => (
+              <label key={a.id} className="check"><input type="checkbox" checked={!hidden.has(a.id)} onChange={() => setHidden(toggle(hidden, a.id))} /> {a.name}</label>
+            ))}
+          </fieldset>
+        )}
+        <label className="check"><input type="checkbox" checked={showDiscarded} onChange={(e) => setShowDiscarded(e.target.checked)} /> Show discarded history</label>
+        <span className="graph-key hint"><i className="k-call" /> call <i className="k-task" /> task <i className="k-old" /> discarded</span>
+      </div>
+      {nothing && <p className="hint">{empty}</p>}
+      <div className="graph-scroll">
+        <div className="graph-canvas" style={{ width: layout.width, height: layout.height }}>
+          <svg width={layout.width} height={layout.height} aria-hidden="true">
+            <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor" /></marker></defs>
+            {layout.edges.map((e) => <path key={e.id} d={e.path} className="edge" data-kind={e.kind} data-discarded={e.discarded || undefined} markerEnd="url(#arrow)" />)}
+          </svg>
+          {layout.items.map((p) => (
+            <Box key={p.key} p={p} open={p.node ? expanded.has(p.node.id) : false} reads={readsShown.has(p.groupId ?? '')}
+              onOpen={(id) => setExpanded(toggle(expanded, id))} onReads={(id) => setReadsShown(toggle(readsShown, id))} onRestore={setRestoring} />
+          ))}
+        </div>
+      </div>
+      {restoring && <RestoreDialog node={restoring} onClose={() => setRestoring(null)} />}
+    </div>
+  );
+}
+
+function Box({ p, open, reads, onOpen, onReads, onRestore }: {
+  p: Placed; open: boolean; reads: boolean; onOpen: (id: string) => void; onReads: (id: string) => void; onRestore: (n: GraphNode) => void;
+}) {
+  const style = { left: p.x, top: p.y, width: p.w, height: p.h };
+  const n = p.node;
+  if (p.type === 'reads') {
+    return <div className="gbox reads" style={style}><button className="link" aria-expanded={reads} onClick={() => onReads(p.groupId!)}>{reads ? 'Hide' : 'Show'} {readsLabel(p.count!)}</button></div>;
+  }
+  if (!n) return null;
+  if (p.type === 'group') {
+    return (
+      <div className="gbox group" style={{ ...style, minHeight: SIZE.group }} data-running={n.running || undefined} data-discarded={n.discarded || undefined} role="group" aria-label="Group of actions">
+        <div className="ghead">
+          <button className="link" aria-expanded={open} onClick={() => onOpen(n.id)}>{open ? '▾ Hide actions' : '▸ Show actions'}</button>
+          {n.running && <span className="status" data-status="running">Running</span>}
+          {n.discarded && <span className="hint">discarded</span>}
+          {n.checkpointId && !n.discarded && <button className="danger small" onClick={() => onRestore(n)}>Restore to here</button>}
+        </div>
+        <div className="glabel"><Markdown text={n.label} /></div>
+      </div>
+    );
+  }
+  return (
+    <div className={`gbox ${p.type}`} style={style} data-event={n.eventKind} data-discarded={n.discarded || undefined}>
+      {p.type === 'event' && n.eventKind && <span className="ekind">{n.eventKind}</span>}
+      <div className="glabel"><Markdown text={n.label} /></div>
+    </div>
+  );
+}
+
+function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void }) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [failed, setFailed] = useState('');
+  const { busy, act } = useAction();
+  const agentId = node.agentId!;
+  const gone = useRef(false);
+  useEffect(() => {
+    call<Preview>('previewRestore', agentId, node.checkpointId).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
+    return () => { gone.current = true; };
+  }, [agentId, node.checkpointId]);
+
+  const lost = preview && [
+    [preview.groupsLost, 'later step', 'later steps', 'are removed from the graph'],
+    [preview.filesChanged, 'file', 'files', 'are changed back to how they were then'],
+    [preview.commitsLost, 'commit', 'commits', 'are removed from the agent’s branch'],
+    [preview.handedTasks, 'task given to other agents', 'tasks given to other agents', 'are cut off from their history'],
+    [preview.callsInFlight, 'call still in progress', 'calls still in progress', 'are lost'],
+  ] as const;
+  return (
+    <Dialog title="Restore to here" onClose={onClose}>
+      {failed ? <p className="warn" role="alert">{failed}</p> : !preview ? <p className="hint">Checking what this would undo…</p> : <>
+        <p>Rewinds this agent’s files and conversation to:</p>
+        <div className="output"><Markdown text={node.label} /></div>
+        <div className="output"><Markdown text={preview.description} /></div>
+        <p className="warn"><b>This cannot be undone.</b> The agent will lose:</p>
+        <ul className="lost">
+          {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ') : what}</li>)}
+          {lost!.every(([n]) => n === 0) && <li>Nothing else.</li>}
+        </ul>
+        {preview.agentRunning && <p className="warn">The agent is working right now. It will be stopped first.</p>}
+      </>}
+      <div className="actions">
+        <button onClick={onClose}>Cancel</button>
+        <button className="danger" disabled={busy || !preview}
+          onClick={() => act(async () => {
+            await call('restoreCheckpoint', { agentId, checkpointId: node.checkpointId, confirm: true, ...(preview!.agentRunning ? { stopFirst: true } : {}) });
+            onClose();
+          })}>{preview?.agentRunning ? 'Stop agent and restore' : 'Restore'}</button>
+      </div>
+    </Dialog>
+  );
+}
