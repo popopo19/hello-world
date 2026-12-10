@@ -537,6 +537,57 @@ try {
     await banner.getByText(/The last run was cancelled\./).waitFor();
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
+  await step('YOLO mode: confirm dialog, red bar on every screen, per project, off again', async () => {
+    const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const sw = page.getByRole('switch', { name: 'YOLO mode' });
+    await side('sample').click();
+    assert.equal(await bar.count(), 0);
+    // Cancel does nothing.
+    await sw.click();
+    const dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
+    await dialog.getByText('The network is not allowed', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await bar.count(), 0);
+    assert.equal(await sw.isChecked(), false);
+    // Confirm turns it on.
+    await sw.click();
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: sample — everything runs without asking').waitFor();
+    assert.equal(await sw.isChecked(), true);
+    // The bar is above every screen.
+    for (const screen of ['Approvals', 'Agent library', 'Usage', 'Settings']) {
+      await side(screen).click();
+      await bar.getByText('YOLO MODE: sample').waitFor();
+    }
+    await side('sample').click();
+    for (const view of ['Calls', 'Activity graph', 'Message board', 'Project doc']) {
+      await button(view).click();
+      await bar.getByText('YOLO MODE: sample').waitFor();
+    }
+    // Another project does not show the switch as on.
+    await side('second').click();
+    await page.getByRole('heading', { name: 'second' }).waitFor();
+    assert.equal(await sw.isChecked(), false);
+    await bar.getByText('YOLO MODE: sample').waitFor();
+    // Two projects: both listed, each with its own Turn off.
+    await sw.click();
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: second').waitFor();
+    assert.equal(await bar.getByRole('button', { name: /^Turn off/ }).count(), 2);
+    await shot('yolo');
+    // Turning off needs no confirm.
+    await bar.getByRole('button', { name: 'Turn off YOLO for sample' }).click();
+    await bar.getByText('YOLO MODE: sample').waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: second').waitFor();
+    await sw.click();
+    await bar.waitFor({ state: 'detached' });
+    await side('sample').click();
+    assert.equal(await sw.isChecked(), false);
+  });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {

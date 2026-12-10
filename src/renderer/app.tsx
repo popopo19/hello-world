@@ -7,6 +7,7 @@ import { Library } from './components/library';
 import { NewProject } from './components/new-project';
 import { Settings } from './components/settings';
 import { Usage } from './components/usage';
+import { YoloBar } from './components/yolo';
 import { ErrorContext } from './hooks';
 
 export function App() {
@@ -15,12 +16,15 @@ export function App() {
   const [focus, setFocus] = useState<{ agentId: string; n: number }>(); // the agent to show when its project opens
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [yolo, setYolo] = useState<string[]>([]); // ids of projects with YOLO mode on
 
   const refresh = useCallback(() => api.getState().then(setState, (e: Error) => setError(e.message)), []);
   const show = useCallback((projectId: string, agentId: string) => { setFocus((f) => ({ agentId, n: (f?.n ?? 0) + 1 })); setPage(projectId); }, []);
   useEffect(() => {
     void api.getState().then((s) => { setState(s); if (s.projects[0]) setPage(s.projects[0].id); }, (e: Error) => setError(e.message));
+    void api.yoloList().then(setYolo, (e: Error) => setError(e.message));
     return onEvent((e) => {
+      if (e.type === 'yolo:changed') setYolo(e.projectIds);
       if (e.type === 'changed') void refresh();
       if (e.type === 'open-agent') show(e.projectId, e.agentId);
     });
@@ -32,6 +36,8 @@ export function App() {
 
   return (
     <ErrorContext value={setError}>
+      <div className="frame">
+      <YoloBar projects={state.projects.filter((p) => yolo.includes(p.id))} />
       <div className="shell">
         <nav className="side">
           <div className="brand">friendship</div>
@@ -60,12 +66,13 @@ export function App() {
           <button className="nav quiet" onClick={() => setCreating(true)}>+ New project</button>
         </nav>
         {project
-          ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
+          ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yolo.includes(project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
           : page === 'approvals'
           ? <Inbox state={state} open={(a) => show(a.projectId, a.id)} />
           : page === 'usage' ? <Usage state={state} />
           : page === 'settings' ? <Settings />
           : <Library state={state} />}
+      </div>
       </div>
       {creating && (
         <NewProject teams={state.teams} onClose={() => setCreating(false)}
