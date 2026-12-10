@@ -19,7 +19,8 @@ const pairs = [
   ['accent', 'panel', 'accent text/links on pane', 4.5], ['accent', 'bg', 'accent text on sidebar', 4.5], ['accent', 'surface', 'accent text on cards', 4.5], ['soft', 'pick', 'muted text on selected row', 4.5], ['soft', 'hover', 'muted text on hover', 4.5], ['wait', 'bg', 'waiting text on sidebar', 4.5],
   ['bad', 'panel', 'danger text on pane', 4.5], ['bad', 'surface', 'danger button text', 4.5], ['bad', 'bad-bg', 'danger text on danger tint', 4.5],
   ['wait', 'wait-bg', 'waiting text on approval card', 4.5], ['ink', 'wait-bg', 'text in approval card', 4.5], ['wait', 'panel', 'waiting status text on pane', 4.5],
-  ['panel', 'wait', 'count badge text', 4.5], ['on-yolo', 'yolo', 'YOLO bar text', 4.5], ['yolo', '#ffffff', 'YOLO "Turn off" button text', 4.5],
+  ['panel', 'wait', 'count badge text', 4.5], ['accent', 'pick', 'accent on selected row', 4.5], ['bad', 'bg', 'danger text on sidebar', 4.5], ['bad', 'hover', 'danger text on hover', 4.5],
+  ['accent', 'panel', 'focus ring / status dot (non-text, 3:1)', 3], ['soft', 'panel', 'graph arrowhead (non-text, 3:1)', 3], ['on-yolo', 'yolo', 'YOLO bar text', 4.5], ['yolo', '#ffffff', 'YOLO "Turn off" button text', 4.5],
 ];
 let bad = 0;
 console.log('pair'.padEnd(34), 'light'.padStart(7), 'dark'.padStart(7));

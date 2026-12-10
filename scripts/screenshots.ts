@@ -129,6 +129,11 @@ try {
   await page.locator('.item', { hasText: 'Implementer' }).click();
   await snap('yolo-agent');
   await side('Settings').click(); await snap('yolo-settings');
+  await side('sample').click();
+  await button(/^(\+ )?Add agent$/).first().click();
+  await page.getByRole('dialog').waitFor();
+  await snap('yolo-dialog-open');
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   console.log(`${n} screens x 2 themes -> ${out}`);
 } finally {
   await app.close();
