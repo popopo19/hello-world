@@ -1,0 +1,87 @@
+/** Append only: never edit a migration that has shipped. Index + 1 = schema version. */
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE agent_templates (
+    id TEXT PRIMARY KEY, current_version INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE TABLE template_versions (
+    template_id TEXT NOT NULL REFERENCES agent_templates(id),
+    version INTEGER NOT NULL, config TEXT NOT NULL, created_at INTEGER NOT NULL,
+    PRIMARY KEY (template_id, version)
+  );
+  CREATE TABLE projects (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
+    repo_path TEXT NOT NULL, default_branch TEXT NOT NULL,
+    doc TEXT NOT NULL DEFAULT '', budget TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL
+  );
+  CREATE TABLE project_doc_revisions (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    author TEXT NOT NULL, reason TEXT NOT NULL, content TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE agent_instances (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+    template_id TEXT NOT NULL REFERENCES agent_templates(id), name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'idle'
+      CHECK (status IN ('idle','running','waiting-for-approval','paused')),
+    worktree_path TEXT NOT NULL, git_dir TEXT NOT NULL, branch TEXT NOT NULL,
+    overrides TEXT NOT NULL, board_checked_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER, created_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX instance_name ON agent_instances(project_id, name) WHERE deleted_at IS NULL;
+  CREATE TABLE runs (
+    id TEXT PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id),
+    template_id TEXT NOT NULL, template_version INTEGER NOT NULL,
+    input TEXT NOT NULL, output TEXT, error TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','cancelled')),
+    session_id TEXT, expected_duration_ms INTEGER, started_at INTEGER NOT NULL, ended_at INTEGER,
+    FOREIGN KEY (template_id, template_version) REFERENCES template_versions(template_id, version)
+  );
+  CREATE INDEX runs_by_instance ON runs(instance_id, started_at);
+  CREATE TABLE run_events (
+    id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, event TEXT NOT NULL
+  );
+  CREATE INDEX events_by_run ON run_events(run_id, id);
+  CREATE TABLE calls (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+    caller_id TEXT NOT NULL REFERENCES agent_instances(id),
+    callee_id TEXT NOT NULL REFERENCES agent_instances(id),
+    parent_call_id TEXT REFERENCES calls(id), run_id TEXT REFERENCES runs(id),
+    kind TEXT NOT NULL CHECK (kind IN ('ask','task')),
+    message TEXT NOT NULL, reason TEXT NOT NULL, reply TEXT, error TEXT,
+    depth INTEGER NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
+    approval_id TEXT REFERENCES approval_requests(id), created_at INTEGER NOT NULL, ended_at INTEGER
+  );
+  CREATE TABLE memory_entries (
+    id TEXT PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id),
+    type TEXT NOT NULL CHECK (type IN ('summary','fact','compacted')),
+    text TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE board_posts (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
+    instance_id TEXT REFERENCES agent_instances(id), -- NULL = posted by the user
+    text TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL
+  );
+  CREATE TABLE approval_requests (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('permission','interrupt','communication','budget','merge')),
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    instance_id TEXT NOT NULL REFERENCES agent_instances(id), run_id TEXT REFERENCES runs(id),
+    summary TEXT NOT NULL, reason TEXT NOT NULL, payload TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending','approved','denied','queued','cancelled')),
+    decision TEXT, created_at INTEGER NOT NULL, resolved_at INTEGER
+  );
+  CREATE INDEX approvals_by_status ON approval_requests(status);
+  CREATE TABLE usage_records (
+    id TEXT PRIMARY KEY, run_id TEXT REFERENCES runs(id), call_id TEXT REFERENCES calls(id),
+    model TEXT NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+    cached_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY, at INTEGER NOT NULL, instance_id TEXT NOT NULL, run_id TEXT,
+    action TEXT NOT NULL, outcome TEXT NOT NULL, detail TEXT NOT NULL
+  );
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `,
+];

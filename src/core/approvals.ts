@@ -1,0 +1,50 @@
+import { EventEmitter } from 'node:events';
+import type { Store } from './store';
+import type { ApprovalDecision, ApprovalRequest } from '../shared/types';
+
+type NewRequest = Pick<ApprovalRequest, 'kind' | 'projectId' | 'instanceId' | 'runId' | 'summary' | 'reason' | 'payload'>;
+interface Pending { request: ApprovalRequest; settle: (d: ApprovalDecision, cancelled: boolean) => void }
+
+/** Everything waiting on the user. Emits "requested" and "resolved". */
+export class Approvals extends EventEmitter<{
+  requested: [ApprovalRequest]; resolved: [ApprovalRequest, ApprovalDecision];
+}> {
+  private pending = new Map<string, Pending>();
+  constructor(private store: Store) { super(); }
+
+  /** Waits as long as it takes. Aborting the signal counts as a denial. */
+  request(input: NewRequest, signal?: AbortSignal): Promise<ApprovalDecision> {
+    if (signal?.aborted) return Promise.resolve({ approved: false, message: 'Cancelled.' });
+    const request = this.store.createApproval(input);
+    return new Promise((done) => {
+      const onAbort = () => this.settle(request.id, { approved: false, message: 'Cancelled.' }, true);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.pending.set(request.id, {
+        request,
+        settle: (decision, cancelled) => {
+          signal?.removeEventListener('abort', onAbort);
+          this.store.resolveApproval(request.id, cancelled ? 'cancelled' : decision.approved ? 'approved' : 'denied', decision);
+          this.emit('resolved', request, decision);
+          done(decision);
+        },
+      });
+      this.emit('requested', request);
+    });
+  }
+
+  resolve(id: string, decision: ApprovalDecision): void {
+    if (!this.pending.has(id)) throw new Error('This request has already been resolved.');
+    this.settle(id, decision, false);
+  }
+
+  list(): ApprovalRequest[] {
+    return [...this.pending.values()].map((p) => p.request);
+  }
+
+  private settle(id: string, decision: ApprovalDecision, cancelled: boolean): void {
+    const p = this.pending.get(id);
+    if (!p) return;
+    this.pending.delete(id);
+    p.settle(decision, cancelled);
+  }
+}
