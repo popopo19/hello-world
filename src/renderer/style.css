@@ -209,3 +209,9 @@ details.tools { display: block; }
 
 .add-command { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 5px; }
 .add-command .check { color: var(--ink); }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--line); }
+.dot[data-state=working] { background: var(--accent); animation: breathe 1.8s ease-in-out infinite; }
+.dot[data-state=waiting] { background: var(--wait); }
+.nav .project { flex: 1; }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }

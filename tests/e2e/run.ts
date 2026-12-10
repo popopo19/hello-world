@@ -80,6 +80,7 @@ try {
     await send('commit');
     await page.getByText('Implementer is asking to commit').waitFor();
     await page.locator('.status', { hasText: 'Needs you' }).first().waitFor();
+    await page.locator('.dot[data-state=waiting]').waitFor();
     assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the inbox, and the project
     await shot('approval');
     await button('Allow once').click();
@@ -95,10 +96,14 @@ try {
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('a follow-up continues the conversation, and can be stopped', async () => {
+    await page.locator('.dot[data-state=idle]').waitFor();
     await send('wait');
     await page.getByText('Picking up where I left off.').waitFor();
+    await page.locator('.dot[data-state=working]').waitFor();
+    await shot('dot');
     await button('Stop').click();
     await page.getByText(/^Stopped in/).waitFor();
+    await page.locator('.dot[data-state=idle]').waitFor();
   });
   await step('agents write in Markdown, safely', async () => {
     await send('markdown');
@@ -350,6 +355,20 @@ try {
     await page.getByRole('heading', { name: 'second' }).waitFor();
     await page.locator('.item').nth(2).waitFor();
     assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
+  });
+  await step('a team is added to a project that already has some of its agents', async () => {
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
+    await button('+ Add team').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
+    await shot('add-team');
+    await dialog.getByRole('button', { name: 'Add team' }).click();
+    await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
+    await button('+ Add team').click();
+    await dialog.getByText('already has every agent').waitFor();
+    assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
+    await button('Cancel').click();
+    await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('an agent that gave out a task hears back, and reports', async () => {
     await page.getByRole('tab', { name: 'Permissions' }).waitFor();
