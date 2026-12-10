@@ -1,5 +1,5 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  ActivityGraph, CheckpointInfo, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
 } from './types';
 
@@ -61,6 +61,14 @@ export interface Api {
   mergeAgent(agentId: string): string;
   rebaseAgent(agentId: string): void;
   branchChanges(agentId: string): { diff: string; uncommitted: string };
+  getAgentGraph(agentId: string): ActivityGraph;
+  getProjectGraph(projectId: string): ActivityGraph;
+  /** The agent's newest checkpoint that can still be restored, or null. */
+  getLastCheckpoint(agentId: string): CheckpointInfo | null;
+  /** What "Restore to here" would lose. Changes nothing. */
+  previewRestore(agentId: string, checkpointId: string): RestorePreview;
+  /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
+  restoreCheckpoint(req: { agentId: string; checkpointId: string; confirm: true; stopFirst?: boolean }): void;
 }
 
 export type ApiResult = { ok: true; value: unknown } | { ok: false; error: string };
@@ -70,7 +78,9 @@ export type AppEvent =
   | { type: 'changed' }
   /** The user clicked a notification about this agent. */
   | { type: 'open-agent'; projectId: string; agentId: string }
-  | { type: 'run-event'; runId: string; stored: StoredEvent };
+  | { type: 'run-event'; runId: string; stored: StoredEvent }
+  /** An agent's activity graph changed. */
+  | { type: 'graph:changed'; projectId: string; agentId: string };
 
 export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;

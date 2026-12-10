@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Activity } from './activity';
 import { Approvals } from './approvals';
 import { Calls } from './calls';
 import { emptyDoc } from './context/doc';
@@ -57,6 +58,8 @@ export interface OrchestratorOptions {
 interface Events {
   event: [runId: string, StoredEvent];
   changed: [];
+  /** An agent's activity graph changed. */
+  graph: [projectId: string, agentId: string];
   overdue: [run: Run, agent: AgentInstance];
   free: [instanceId: string];
   /** A task from the user is over, and nothing more is being done for it. */
@@ -73,6 +76,9 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
+  readonly activity: Activity;
+  /** Agents being rewound: they take no work meanwhile. */
+  private restoring = new Set<string>();
   private runtimes: Record<string, RuntimeFactory>;
   private active = new Map<string, ActiveRun>(); // by instance id; the innermost run if one interrupted another
   private shutdownSignal = new AbortController();
@@ -93,6 +99,9 @@ export class Orchestrator extends EventEmitter<Events> {
     this.runtimes = opts.runtimes ?? {
       'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
     };
+    this.activity = new Activity(this, this.store);
+    this.activity.recover();
+    this.gate.onAllowed = (runId, action) => this.activity.record(runId, action);
     this.memory = new Memory(this.store, this.settings, opts.complete ?? ((t, p) => this.complete(t, p)), (id, u) => this.recordUsage(id, u));
     const sync = (r: ApprovalRequest) => { this.syncStatus(r); this.changed(); };
     this.approvals.on('requested', sync);
@@ -177,6 +186,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   mergeAsUser(instanceId: string): Promise<string> {
     const instance = this.store.getInstance(instanceId);
+    if (this.restoring.has(instanceId)) throw new Error(`${instance.name} is being restored to an earlier checkpoint.`);
     const project = this.store.getProject(instance.projectId);
     return this.workspaces.merge(project, instance.branch, userIdentity(project.repoPath));
   }
@@ -190,7 +200,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   private idleAgent(instanceId: string): { instance: AgentInstance; project: Project; me: Identity } {
     const instance = this.store.getInstance(instanceId);
-    if (this.active.has(instanceId)) throw new Error(`Wait for ${instance.name} to finish first.`);
+    if (this.isBusy(instanceId)) throw new Error(`Wait for ${instance.name} to finish first.`);
     const project = this.store.getProject(instance.projectId);
     return { instance, project, me: userIdentity(project.repoPath) };
   }
@@ -198,8 +208,20 @@ export class Orchestrator extends EventEmitter<Events> {
   // Runs
 
   isBusy(instanceId: string): boolean {
-    return this.active.has(instanceId) || this.store.getInstance(instanceId).status === 'paused';
+    return this.active.has(instanceId) || this.restoring.has(instanceId) || this.store.getInstance(instanceId).status === 'paused';
   }
+
+  /** Runs something that needs the agent to be still, such as a rewind. New work for it is refused meanwhile. */
+  async exclusive<T>(instanceId: string, fn: () => Promise<T>): Promise<T> {
+    if (this.restoring.has(instanceId)) throw new Error('This agent is already being restored.');
+    this.restoring.add(instanceId);
+    try { return await fn(); } finally { this.restoring.delete(instanceId); this.emit('free', instanceId); }
+  }
+
+  previewRestore(agentId: string, checkpointId: string) { return this.activity.preview(agentId, checkpointId); }
+  /** Only the user does this; there is no agent tool for it. */
+  restoreCheckpoint(agentId: string, checkpointId: string, o: { confirm: unknown; stopFirst?: boolean }) { return this.activity.restore(agentId, checkpointId, o); }
+  lastCheckpoint(agentId: string) { return this.activity.lastCheckpoint(agentId); }
 
   /** Resolves when an agent can take work. Check isBusy again afterwards: someone may have been quicker. */
   whenFree(instanceId: string, signal: AbortSignal): Promise<void> {
@@ -221,6 +243,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (instance.status === 'paused') throw new Error(`${instance.name} is paused.`);
     const previous = resumeRunId ? this.store.getRun(resumeRunId) : undefined;
     if (previous && (previous.instanceId !== instanceId || !previous.sessionId)) throw new Error('That run cannot be resumed.');
+    // (a session that remembers rewound work is dropped in launch)
     const missed = this.calls.missed(instanceId);
     const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text });
     missed?.given();
@@ -274,6 +297,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string }): ActiveRun {
+    if (this.restoring.has(instance.id)) throw new Error(`${instance.name} is being restored to an earlier checkpoint.`);
     const template = this.store.getTemplate(instance.templateId);
     const make = this.runtimes[template.runtime];
     if (!make) throw new Error(`Unknown runtime: ${template.runtime}`);
@@ -287,16 +311,21 @@ export class Orchestrator extends EventEmitter<Events> {
       throw new Error(`${caps.label} cannot ask before each action, so it only runs if you allow: ${lacking.map((c) => c.replaceAll('_', ' ')).join(', ')}.`);
     }
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
+    // After a rewind the old session still remembers what was undone, so the agent starts afresh and is told what happened.
+    const fresh = this.store.freshSession(instance.id) || (!!o.sessionId && this.store.sessionDiscarded(instance.id, o.sessionId));
+    const notices = this.store.takeNotices(instance.id).map((n) => `<notice_from_the_app>\n${n.replace(/[<>]/g, '')}\n</notice_from_the_app>\n\n`).join('');
+    if (fresh) this.store.setFreshSession(instance.id, false);
     const entry: ActiveRun = {
       run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
-      abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, ignoreBudget: false,
+      abort: new AbortController(), sessionId: caps.resume && !fresh ? o.sessionId : undefined, interruptions: [], overBudget: false, ignoreBudget: false,
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
     this.active.set(instance.id, entry);
+    this.activity.open(entry.run);
     this.setStatus(instance.id, 'running');
     this.startTimer(entry);
-    entry.finished = this.execute(entry, caps.resume, o.missed);
+    entry.finished = this.execute(entry, caps.resume, notices + (o.missed ?? ''));
     return entry;
   }
 
@@ -342,6 +371,8 @@ export class Orchestrator extends EventEmitter<Events> {
     const status = abort.signal.aborted ? 'cancelled' : result?.ok && !error ? 'succeeded' : 'failed';
     this.store.finishRun(run.id, status, result?.output ?? null, status === 'succeeded' ? null : status === 'cancelled' ? 'Stopped.' : error);
     abort.abort();
+    // Before the agent is free again, so nothing changes the files between the end of the run and its checkpoint.
+    await this.activity.close(run.id);
     if (entry.parent) {
       this.active.set(instance.id, entry.parent);
     } else {
@@ -351,7 +382,9 @@ export class Orchestrator extends EventEmitter<Events> {
     }
     const finished = this.store.getRun(run.id);
     if (!entry.parent && status !== 'cancelled' && !this.store.callForRun(run.id) && !this.store.hasRunningTasks(run.id)) this.emit('finished', finished, instance);
-    const work = this.memory.afterRun(finished, template).catch(() => {}).finally(() => { this.background.delete(work); if (!this.closing.aborted) this.changed(); });
+    // A run the user's rewind stopped is about to be discarded: no memories are saved from it.
+    const rewound = status === 'cancelled' && this.restoring.has(instance.id);
+    const work = (rewound ? Promise.resolve() : this.memory.afterRun(finished, template)).catch(() => {}).finally(() => { this.background.delete(work); if (!this.closing.aborted) this.changed(); });
     this.background.add(work);
     return finished;
   }
