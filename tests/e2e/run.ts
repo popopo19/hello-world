@@ -552,6 +552,9 @@ try {
     const sw = page.getByRole('switch', { name: 'YOLO mode' });
     await side('sample').click();
     assert.equal(await bar.count(), 0);
+    // It starts off.
+    assert.equal(await sw.isChecked(), false);
+    assert.equal(await sw.getAttribute('aria-checked'), 'false');
     // Cancel does nothing.
     await sw.click();
     const dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
@@ -591,6 +594,23 @@ try {
     // Turning off needs no confirm.
     await bar.getByRole('button', { name: 'Turn off YOLO for sample' }).click();
     await bar.getByText('YOLO MODE: sample').waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: second').waitFor();
+    // "Turn off" in the bar turns that project's switch off too (the switch on screen is for "second", still on).
+    assert.equal(await sw.isChecked(), true);
+    await bar.getByRole('button', { name: 'Turn off YOLO for second' }).click();
+    await bar.waitFor({ state: 'detached' });
+    assert.equal(await sw.isChecked(), false);
+    // Turning on from the keyboard also asks first; Space on the switch opens the dialog and Cancel leaves it off.
+    await sw.focus();
+    await page.keyboard.press('Space');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await sw.isChecked(), false);
+    // Turn it on and off with the switch itself.
+    await sw.click();
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
     await bar.getByText('YOLO MODE: second').waitFor();
     await sw.click();
     await bar.waitFor({ state: 'detached' });

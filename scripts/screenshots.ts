@@ -121,6 +121,9 @@ try {
 
   await side('sample').click();
   const sw = page.getByRole('switch', { name: 'YOLO mode' });
+  await snap('yolo-switch-off');
+  await sw.focus(); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab'); // keyboard focus, so the ring shows
+  await snap('yolo-switch-focus');
   await sw.click();
   await snap('yolo-confirm');
   await page.getByRole('dialog').getByRole('button', { name: 'Turn on YOLO' }).click();

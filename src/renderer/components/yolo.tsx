@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
+import { Switch } from './switch';
 
 /** The red bar above the whole app while any project is in YOLO mode. It has no way to be hidden except turning YOLO off. */
 export function YoloBar({ projects }: { projects: Project[] }) {
@@ -25,10 +26,8 @@ export function YoloSwitch({ project, on }: { project: Project; on: boolean }) {
   const { busy, act } = useAction();
   return (
     <div className="yolo-switch">
-      <label className="check">
-        <input type="checkbox" role="switch" checked={on} disabled={busy}
-          onChange={() => (on ? void act(() => api.yoloSet(project.id, false)) : setAsking(true))} /> YOLO mode
-      </label>
+      <Switch label="YOLO mode" checked={on} disabled={busy}
+        onChange={(next) => (next ? setAsking(true) : void act(() => api.yoloSet(project.id, false)))} />
       {asking && (
         <Dialog title="Turn on YOLO mode?" onClose={() => setAsking(false)}>
           <p>For <b>{project.name}</b>, the agents will be allowed to do everything they would normally ask you about, without asking:</p>
