@@ -147,6 +147,18 @@ try {
     await send('fail');
     await page.getByText('The model is unavailable.').waitFor();
   });
+  await step('resuming from the last checkpoint after a failure makes the banner go away', async () => {
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const banner = page.locator('.banner.recovery');
+    await banner.getByText(/Last checkpoint:/).waitFor();
+    await banner.getByRole('button', { name: 'Resume from here' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await banner.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+  });
   await step('denying with a note reaches the agent', async () => {
     await send('commit');
     await page.getByLabel('Note if you deny').fill('Tests first.');

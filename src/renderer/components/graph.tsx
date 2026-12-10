@@ -37,8 +37,10 @@ export function AgentGraph({ agentId }: { agentId: string }) {
 
 /** Shown when an idle agent's last run ended badly and there is a checkpoint to go back to. */
 function RecoveryBanner({ agentId }: { agentId: string }) {
-  const [info, setInfo] = useState<{ cp: CheckpointInfo; ended: string } | null>(null);
+  const [info, setInfo] = useState<{ cp: CheckpointInfo; ended: string; runId: string } | null>(null);
   const [open, setOpen] = useState(false);
+  // Set after a successful restore: hide the banner for this run until a newer run exists.
+  const [handled, setHandled] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     const go = async () => {
@@ -46,19 +48,19 @@ function RecoveryBanner({ agentId }: { agentId: string }) {
         const [runs, cp] = await Promise.all([api.listRuns(agentId), api.getLastCheckpoint(agentId)]);
         const last = runs[runs.length - 1]; // oldest first
         const bad = last && (last.status === 'failed' || last.status === 'cancelled');
-        if (live) setInfo(bad && cp ? { cp, ended: last.status } : null);
+        if (live) setInfo(bad && cp ? { cp, ended: last.status, runId: last.id } : null);
       } catch { if (live) setInfo(null); }
     };
     void go();
     const stop = onEvent((e) => { if (e.type === 'changed' || e.type === 'graph:changed') void go(); });
     return () => { live = false; stop(); };
   }, [agentId]);
-  if (!info) return null;
+  if (!info || handled === info.runId) return null;
   return (
     <div className="banner recovery" role="status">
       <span>The last run {info.ended === 'cancelled' ? 'was cancelled' : 'failed'}. Last checkpoint: <Markdown text={info.cp.groupLabel} /> at {new Date(info.cp.at).toLocaleTimeString()}</span>
       <button onClick={() => setOpen(true)}>Resume from here</button>
-      {open && <RestoreDialog agentId={agentId} checkpointId={info.cp.checkpointId} label={info.cp.groupLabel} title="Resume from here" onClose={() => setOpen(false)} />}
+      {open && <RestoreDialog agentId={agentId} checkpointId={info.cp.checkpointId} label={info.cp.groupLabel} title="Resume from here" onDone={() => setHandled(info.runId)} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -156,7 +158,7 @@ function Box({ p, open, reads, onOpen, onReads, onRestore }: {
   );
 }
 
-function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here', onClose }: { agentId: string; checkpointId: string; label: string; title?: string; onClose: () => void }) {
+function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here', onClose, onDone }: { agentId: string; checkpointId: string; label: string; title?: string; onClose: () => void; onDone?: () => void }) {
   const [preview, setPreview] = useState<RestorePreview | null>(null);
   const [failed, setFailed] = useState('');
   const { busy, act } = useAction();
@@ -192,7 +194,11 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
         <button className="danger" disabled={busy || !preview}
           onClick={() => act(async () => {
             const fresh = await api.previewRestore(agentId, checkpointId);
+            const seen = preview!;
+            const same = (['groupsLost', 'filesChanged', 'commitsLost', 'handedTasks', 'callsInFlight', 'agentRunning'] as const).every((k) => fresh[k] === seen[k]);
+            if (!same) { setPreview(fresh); return; } // things changed since the user looked: show the new numbers first
             await api.restoreCheckpoint({ agentId, checkpointId: checkpointId, confirm: true, ...(fresh.agentRunning ? { stopFirst: true } : {}) });
+            onDone?.();
             onClose();
           })}>{preview?.agentRunning ? 'Stop agent and restore' : 'Restore'}</button>
       </div>
