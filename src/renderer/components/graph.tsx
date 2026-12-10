@@ -1,19 +1,10 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onEvent } from '../client';
+import { api, onEvent } from '../client';
+import type { RestorePreview } from '../../shared/types';
 import { Dialog, ErrorContext, useAction } from '../hooks';
 import { type ActivityGraph, graphAgents, type GraphNode, layoutGraph, type Placed, readsLabel, SIZE } from '../graph-layout';
 import { Markdown } from './markdown';
 
-// The backend's graph calls. Reached only through the typed bridge.
-// TODO: once src/shared/api.ts lists these, call `api` directly and drop this.
-type Preview = {
-  groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number; agentRunning: boolean; description: string;
-};
-const call = async <T,>(method: string, ...args: unknown[]): Promise<T> => {
-  const r = await window.friendship.invoke(method, args);
-  if (!r.ok) throw new Error(r.error);
-  return r.value as T;
-};
 
 /** Loads a graph, and again when the backend says it changed. */
 function useGraph(method: 'getAgentGraph' | 'getProjectGraph', id: string): ActivityGraph | null {
@@ -24,13 +15,12 @@ function useGraph(method: 'getAgentGraph' | 'getProjectGraph', id: string): Acti
     let newest = 0;
     const go = () => {
       const mine = ++newest;
-      call<ActivityGraph>(method, id).then((g) => { if (live && mine === newest) setGraph(g); }, (e: Error) => { if (live) report(e.message); });
+      api[method](id).then((g) => { if (live && mine === newest) setGraph(g); }, (e: Error) => { if (live) report(e.message); });
     };
     go();
     const stop = onEvent((e) => {
-      const ev = e as { type: string; projectId?: string; agentId?: string };
       // 'changed' covers a run starting or stopping; 'graph:changed' says new actions were recorded.
-      if (ev.type === 'changed' || ev.type === 'graph:changed') go();
+      if (e.type === 'changed' || e.type === 'graph:changed') go();
     });
     return () => { live = false; stop(); };
   }, [method, id, report]);
@@ -136,13 +126,13 @@ function Box({ p, open, reads, onOpen, onReads, onRestore }: {
 }
 
 function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void }) {
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState<RestorePreview | null>(null);
   const [failed, setFailed] = useState('');
   const { busy, act } = useAction();
   const agentId = node.agentId!;
   const gone = useRef(false);
   useEffect(() => {
-    call<Preview>('previewRestore', agentId, node.checkpointId).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
+    api.previewRestore(agentId, node.checkpointId!).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
     return () => { gone.current = true; };
   }, [agentId, node.checkpointId]);
 
@@ -170,7 +160,7 @@ function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void
         <button onClick={onClose}>Cancel</button>
         <button className="danger" disabled={busy || !preview}
           onClick={() => act(async () => {
-            await call('restoreCheckpoint', { agentId, checkpointId: node.checkpointId, confirm: true, ...(preview!.agentRunning ? { stopFirst: true } : {}) });
+            await api.restoreCheckpoint({ agentId, checkpointId: node.checkpointId!, confirm: true, ...(preview!.agentRunning ? { stopFirst: true } : {}) });
             onClose();
           })}>{preview?.agentRunning ? 'Stop agent and restore' : 'Restore'}</button>
       </div>

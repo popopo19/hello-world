@@ -1,13 +1,7 @@
 /** Pure layout for the activity graph: no React, so it is unit tested. */
 
-// TODO: replace with the types from src/shared once the backend has landed them.
-export type GraphNode = {
-  id: string; kind: 'user' | 'agent' | 'group' | 'event'; agentId?: string; label: string;
-  eventKind?: 'read' | 'write' | 'update' | 'delete' | 'command' | 'commit' | 'message' | 'call' | 'task';
-  groupId?: string; at: number; checkpointId?: string; discarded?: boolean; running?: boolean;
-};
-export type GraphEdge = { id: string; from: string; to: string; kind: 'contains' | 'request' | 'call' | 'task' | 'next'; fromDiscarded?: boolean };
-export type ActivityGraph = { nodes: GraphNode[]; edges: GraphEdge[] };
+import type { ActivityGraph, GraphEdge, GraphNode } from '../shared/types';
+export type { ActivityGraph, GraphEdge, GraphNode };
 
 export type LayoutOptions = {
   showDiscarded: boolean;
@@ -58,7 +52,7 @@ export function layoutGraph(graph: ActivityGraph, o: LayoutOptions): Layout {
     let y = agentY + SIZE.agent + SIZE.gap;
     const groups = nodes.filter((n) => n.kind === 'group' && n.agentId === (agent.agentId ?? agent.id)).sort(byTime);
     for (const g of groups) {
-      const events = nodes.filter((n) => n.kind === 'event' && n.groupId === g.id).sort(byTime);
+      const events = nodes.filter((n) => n.kind === 'event' && n.groupId === g.groupId).sort(byTime);
       const open = o.expanded.has(g.id);
       const reads = events.filter((e) => e.eventKind === 'read');
       const others = events.filter((e) => e.eventKind !== 'read');
@@ -90,7 +84,7 @@ export function layoutGraph(graph: ActivityGraph, o: LayoutOptions): Layout {
     const p = at.get(id);
     if (p) return p;
     const n = graph.nodes.find((x) => x.id === id);
-    return n?.groupId && shown.has(n.id) ? at.get(n.groupId) : undefined;
+    return n?.groupId && shown.has(n.id) ? at.get(`group:${n.groupId}`) : undefined;
   };
   const edges: PlacedEdge[] = [];
   for (const e of graph.edges) {
