@@ -137,6 +137,23 @@ try {
   await page.getByRole('dialog').waitFor();
   await snap('yolo-dialog-open');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+  // A second project in YOLO mode, in a narrow window so the bar wraps: the bar must stay solid above an open dialog.
+  await button('+ New project').click();
+  await button('Choose folder…').click();
+  await page.getByLabel('Default branch').waitFor();
+  await button('Create project').click();
+  await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
+  await page.getByRole('switch', { name: 'YOLO mode' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn on YOLO' }).click();
+  await page.locator('.yolo-row').nth(1).waitFor();
+  await snap('yolo-two-projects');
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!; w.setMinimumSize(100, 100); w.setContentSize(420, 800); });
+  await page.setViewportSize({ width: 420, height: 800 }).catch(() => {});
+  await page.waitForTimeout(300);
+  await button(/^(\+ )?Add agent$/).first().click();
+  await page.getByRole('dialog').waitFor();
+  await snap('yolo-two-projects-narrow-dialog');
   console.log(`${n} screens x 2 themes -> ${out}`);
 } finally {
   await app.close();

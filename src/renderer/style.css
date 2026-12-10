@@ -77,6 +77,7 @@ textarea.mono { font-family: var(--mono); }
 .yolo-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 1px 0; }
 .yolo-row button { background: #fff; color: var(--yolo); border: 0; font-weight: 700; }
 .yolo-row button:hover:not(:disabled) { background: #ffe3e7; }
+.yolo-row button:focus-visible { outline: 2px solid var(--on-yolo); outline-offset: 2px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .auto-badge { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: var(--yolo); color: var(--on-yolo); }
 .yolo-switch { margin: 12px 0; --switch-on: var(--yolo); --switch-edge: var(--yolo-edge); --switch-knob-on: var(--on-yolo); }
@@ -178,8 +179,8 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 dialog { width: 480px; max-width: 90vw; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); padding: 24px 26px; box-shadow: var(--shadow-menu); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin-bottom: 14px; }
-/* A modal dialog covers the YOLO bar, so while YOLO is on, keep a solid red band above the dimmed page and a red edge on the dialog. */
-body:has(.yolo-bar) dialog::backdrop { background: linear-gradient(var(--yolo) 0 8px, transparent 8px 50px, rgb(0 0 0 / .4) 50px); }
+/* A modal dialog covers the YOLO bar, so while YOLO is on, leave the bar (its measured height, --yolo-bar-h) undimmed above the dimmed page and a red edge on the dialog. */
+body:has(.yolo-bar) dialog::backdrop { background: linear-gradient(transparent 0 var(--yolo-bar-h, 50px), rgb(0 0 0 / .4) var(--yolo-bar-h, 50px)); }
 body:has(.yolo-bar) dialog { border-top: 4px solid var(--yolo); }
 /* Scrollbars */
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
