@@ -53,11 +53,16 @@ export class PermissionGate {
       return { ok: true };
     }
 
-    const decision = await this.approvals.request({
+    const ask = () => this.approvals.request({
       kind: 'permission', projectId: instance.projectId, instanceId: instance.id, runId, summary,
       reason: 'reason' in action ? action.reason : '',
       payload: { missing, action },
     }, signal);
+    const stale = (d: Awaited<ReturnType<typeof ask>>) => d.approved && !!d.auto && !this.yolo.has(instance.projectId);
+    let decision = await ask();
+    // Released by YOLO, but YOLO was switched off before we got here: it is the user's call again.
+    if (stale(decision)) decision = await ask();
+    if (stale(decision)) return refuse({ ok: false, message: 'Blocked: waiting for the user to decide.' });
     if (!decision.approved) {
       log('denied', decision.message ?? '');
       return blocked(`Denied by the user: ${summary}.${decision.message ? ` ${decision.message}` : ''}`);
