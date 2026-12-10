@@ -15,8 +15,8 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
 const pairs = [
   ['ink', 'panel', 'main text on pane', 4.5], ['ink', 'bg', 'main text on sidebar', 4.5], ['ink', 'surface', 'text in inputs and cards', 4.5],
   ['ink', 'pick', 'text on selected row', 4.5], ['soft', 'panel', 'muted text on pane', 4.5], ['soft', 'bg', 'muted text on sidebar', 4.5],
-  ['soft', 'surface', 'muted text on cards', 4.5], ['on-accent', 'accent', 'primary button text', 4.5], ['on-accent', 'accent-hover', 'primary button text (hover)', 4.5],
-  ['accent', 'panel', 'accent text/links on pane', 4.5], ['accent', 'bg', 'accent brand on sidebar', 4.5],
+  ['soft', 'surface', 'muted text on cards', 4.5], ['on-primary', 'primary', 'primary button text', 4.5], ['on-primary', 'primary-hover', 'primary button text (hover)', 4.5],
+  ['accent', 'panel', 'accent text/links on pane', 4.5], ['accent', 'bg', 'accent text on sidebar', 4.5], ['accent', 'surface', 'accent text on cards', 4.5], ['soft', 'pick', 'muted text on selected row', 4.5], ['soft', 'hover', 'muted text on hover', 4.5], ['wait', 'bg', 'waiting text on sidebar', 4.5],
   ['bad', 'panel', 'danger text on pane', 4.5], ['bad', 'surface', 'danger button text', 4.5], ['bad', 'bad-bg', 'danger text on danger tint', 4.5],
   ['wait', 'wait-bg', 'waiting text on approval card', 4.5], ['ink', 'wait-bg', 'text in approval card', 4.5], ['wait', 'panel', 'waiting status text on pane', 4.5],
   ['panel', 'wait', 'count badge text', 4.5], ['on-yolo', 'yolo', 'YOLO bar text', 4.5], ['yolo', '#ffffff', 'YOLO "Turn off" button text', 4.5],

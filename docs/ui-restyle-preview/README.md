@@ -1,6 +1,6 @@
-# UI restyle preview (Stage 1)
+# UI restyle preview (clean, Vercel-style)
 
-Before = main 01b0369. After = commit 237f334. 1280x800. Click an image to open it full size.
+Before = main 01b0369. After = this branch (restyle only, no layout or label changes). 1280x800. Click an image to open it full size. Open index.html for the same page.
 
 ## Agent library
 
