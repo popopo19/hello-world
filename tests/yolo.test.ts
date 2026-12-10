@@ -6,6 +6,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { describe, expect, it, vi } from 'vitest';
 import { Orchestrator } from '../src/core/orchestrator';
 import type { Action } from '../src/core/permissions/gate';
+import { commandSandboxArgs } from '../src/core/sandbox/bwrap';
 import type { RuntimeContext } from '../src/core/runtime/types';
 import { createHandlers, dispatch } from '../src/main/handlers';
 import { perms, setup, tempDir } from './helpers';
@@ -215,6 +216,16 @@ describe('YOLO mode', () => {
     expect(seen).toEqual([[r.project.id], []]);
     r.app.gate.yolo.set('gone', true);
     expect(r.app.yoloList()).toEqual([]);
+  });
+
+  it('puts nothing about YOLO in the sandbox environment of a command', async () => {
+    const r = await running();
+    r.app.setYolo(r.project.id, true);
+    const args = commandSandboxArgs({ worktree: r.agent.worktreePath, writable: true, network: false, projectFolder: r.repo }, 'env');
+    const names = args.flatMap((a, i) => (args[i - 1] === '--setenv' ? [a] : []));
+    expect(names).toContain('HOME');
+    expect(names.filter((n) => /yolo/i.test(n))).toEqual([]);
+    expect(args.some((a) => /yolo/i.test(a))).toBe(false);
   });
 
   it('gives agents nothing to see or switch it', async () => {
