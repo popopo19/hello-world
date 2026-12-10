@@ -140,7 +140,7 @@ function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void
     [preview.groupsLost, 'later step', 'later steps', 'are removed from the graph'],
     [preview.filesChanged, 'file', 'files', 'are changed back to how they were then'],
     [preview.commitsLost, 'commit', 'commits', 'are removed from the agent’s branch'],
-    [preview.handedTasks, 'task given to other agents', 'tasks given to other agents', 'are cut off from their history'],
+    [preview.handedTasks, 'task given to other agents', 'tasks given to other agents', 'carry on, but are no longer in this graph'],
     [preview.callsInFlight, 'call still in progress', 'calls still in progress', 'are lost'],
   ] as const;
   return (
@@ -149,18 +149,20 @@ function RestoreDialog({ node, onClose }: { node: GraphNode; onClose: () => void
         <p>Rewinds this agent’s files and conversation to:</p>
         <div className="output"><Markdown text={node.label} /></div>
         <div className="output"><Markdown text={preview.description} /></div>
-        <p className="warn"><b>This cannot be undone.</b> The agent will lose:</p>
+        <p className="warn"><b>This will change:</b></p>
         <ul className="lost">
           {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ') : what}</li>)}
           {lost!.every(([n]) => n === 0) && <li>Nothing else.</li>}
         </ul>
+        <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>
         {preview.agentRunning && <p className="warn">The agent is working right now. It will be stopped first.</p>}
       </>}
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
         <button className="danger" disabled={busy || !preview}
           onClick={() => act(async () => {
-            await api.restoreCheckpoint({ agentId, checkpointId: node.checkpointId!, confirm: true, ...(preview!.agentRunning ? { stopFirst: true } : {}) });
+            const fresh = await api.previewRestore(agentId, node.checkpointId!);
+            await api.restoreCheckpoint({ agentId, checkpointId: node.checkpointId!, confirm: true, ...(fresh.agentRunning ? { stopFirst: true } : {}) });
             onClose();
           })}>{preview?.agentRunning ? 'Stop agent and restore' : 'Restore'}</button>
       </div>

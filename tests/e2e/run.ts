@@ -413,12 +413,12 @@ try {
     const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
     await restore.last().click();
     const dialog = page.getByRole('dialog', { name: 'Restore to here' });
-    await dialog.getByText('This cannot be undone.').waitFor();
+    await dialog.getByText('What stays:').waitFor();
     await shot('restore');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
     await restore.last().click();
-    await dialog.getByText('This cannot be undone.').waitFor();
+    await dialog.getByText('What stays:').waitFor();
     await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.locator('[role=alert]').count(), 0);
