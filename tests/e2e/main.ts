@@ -12,18 +12,23 @@ class ScriptedAgent implements RuntimeAdapter {
   capabilities() { return { label: 'Claude Code', mcp: true, resume: true, requires: [], providers: ['anthropic'], notes: [], needsFileTools: false }; }
   resume(id: string, message: string, c: RuntimeContext) { return this.run(message, c, id); }
   cancel() { this.stop.abort(); }
-  async *run(task: string, c: RuntimeContext, resumed?: string): AsyncGenerator<RuntimeEvent> {
+  async *run(input: string, c: RuntimeContext, resumed?: string): AsyncGenerator<RuntimeEvent> {
+    // The project doc, memory and news come before the task.
+    const task = input.includes('another agent on this project') ? 'answer' : input.trim().split('\n').at(-1)!;
     yield { type: 'session', sessionId: resumed ?? 'e2e-session' };
     yield { type: 'text', text: resumed ? 'Picking up where I left off.' : 'Starting.' };
     if (task === 'wait') await sleep(60_000, null, { signal: this.stop.signal });
     if (task === 'fail') throw new Error('The model is unavailable.');
-    if (task === 'commit') {
-      fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
+    if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }
+    if (task === 'commit' || task === 'ask') {
+      if (task === 'commit') fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
       const client = new Client({ name: 'e2e', version: '1' });
       await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
-      const args = { message: 'Add hello', reason: 'The file is ready.' };
-      yield { type: 'tool_use', id: 't1', tool: 'mcp__friendship__git_commit', input: args };
-      const r: any = await client.callTool({ name: 'git_commit', arguments: args });
+      const name = task === 'commit' ? 'git_commit' : 'ask_agent';
+      const args = task === 'commit' ? { message: 'Add hello', reason: 'The file is ready.' }
+        : { name: 'Helper', message: 'What is the answer?', reason: 'The plan depends on it.' };
+      yield { type: 'tool_use', id: 't1', tool: `mcp__friendship__${name}`, input: args };
+      const r: any = await client.callTool({ name, arguments: args });
       await client.close();
       yield { type: 'tool_result', id: 't1', output: r.content[0].text, isError: !!r.isError };
     }

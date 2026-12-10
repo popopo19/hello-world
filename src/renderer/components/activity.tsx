@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AgentInstance, ApprovalDecision, ApprovalRequest, Run, RuntimeEvent, StoredEvent } from '../../shared/types';
+import type { AgentInstance, ApprovalRequest, Run, RuntimeEvent, StoredEvent } from '../../shared/types';
 import { api, onEvent } from '../client';
 import { useAction } from '../hooks';
-import { AVAILABLE, RUN } from '../labels';
+import { duration, RUN, shorten } from '../labels';
+import { ApprovalCard } from './approval';
 
 export function Activity({ agent, approvals, visible }: { agent: AgentInstance; approvals: ApprovalRequest[]; visible: boolean }) {
   const [runs, setRuns] = useState<Run[] | null>(null);
@@ -91,29 +92,6 @@ function Composer(props: {
   );
 }
 
-function ApprovalCard({ request, agent }: { request: ApprovalRequest; agent: AgentInstance }) {
-  const [note, setNote] = useState('');
-  const { busy, act } = useAction();
-  const answer = (d: ApprovalDecision) => act(() => api.resolveApproval(request.id, d));
-  const action = request.payload.action as { kind: string } | undefined;
-  const missing = (request.payload.missing as string[] | undefined) ?? [];
-  const names = missing.map((m) => AVAILABLE.find((a) => a.id === m)?.label ?? m).map((s) => s.toLowerCase());
-  return (
-    <section className="approval" aria-label="Permission request">
-      <b>{agent.name} is asking to {names.join(' and ') || 'continue'}</b>
-      <pre>{shorten(request.summary, agent)}</pre>
-      {request.reason && <p>Why: {request.reason}</p>}
-      <div className="row">
-        <input aria-label="Note if you deny" placeholder="Note if you deny (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-        <button disabled={busy} onClick={() => answer({ approved: false, message: note.trim() || undefined })}>Deny</button>
-        <button disabled={busy} title={action?.kind === 'command' ? 'This exact command, for this agent' : 'For this agent'}
-          onClick={() => answer({ approved: true, scope: 'always' })}>Always allow</button>
-        <button className="primary" disabled={busy} onClick={() => answer({ approved: true, scope: 'once' })}>Allow once</button>
-      </div>
-    </section>
-  );
-}
-
 function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; events: StoredEvent[] }) {
   const results = new Map(events.flatMap(({ event: e }) => (e.type === 'tool_result' ? [[e.id, e] as const] : [])));
   return (
@@ -146,12 +124,4 @@ function Tool({ agent, use, result }: { agent: AgentInstance; use: Use; result?:
       {result && <pre className="output">{result.output || '(no output)'}</pre>}
     </details>
   );
-}
-
-/** Paths in the agent's own worktree read better without it. Paths elsewhere stay whole. */
-const shorten = (text: string, agent: AgentInstance) => text.replaceAll(agent.worktreePath + '/', '');
-
-function duration(ms: number): string {
-  const s = Math.round(ms / 1000);
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }

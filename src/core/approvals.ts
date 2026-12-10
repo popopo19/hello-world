@@ -34,6 +34,11 @@ export class Approvals extends EventEmitter<{
 
   resolve(id: string, decision: ApprovalDecision): void {
     if (!this.pending.has(id)) throw new Error('This request has already been resolved.');
+    // "queue" counts as approved, so it must never reach a request that does not know what it means.
+    const { kind } = this.pending.get(id)!.request;
+    if (decision.approved && decision.scope !== 'once' && (decision.scope === 'queue') !== (kind === 'interrupt')) {
+      throw new Error('That answer does not fit this request.');
+    }
     this.settle(id, decision, false);
   }
 

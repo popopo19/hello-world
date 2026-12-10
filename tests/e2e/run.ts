@@ -43,7 +43,7 @@ try {
   });
   await step('example agents ship with nothing allowed', async () => {
     await button(/Implementer/).waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(6).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(10).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -79,7 +79,7 @@ try {
     await send('commit');
     await page.getByText('Implementer is asking to commit').waitFor();
     await page.locator('.status', { hasText: 'Needs you' }).first().waitFor();
-    assert.equal(await page.locator('.badge').innerText(), '1');
+    assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the inbox, and the project
     await shot('approval');
     await button('Allow once').click();
     await page.getByText('All finished.').waitFor();
@@ -144,6 +144,44 @@ try {
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
     assert.ok(!fs.existsSync(tree));
     assert.match(git('branch', '--list', 'agents/*'), /implementer/);
+  });
+  const addAgent = async (name: string) => {
+    await button(/^(\+ )?Add agent$/).first().click();
+    await page.locator('dialog select').selectOption({ label: name });
+    await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
+    await page.getByRole('heading', { name, level: 2 }).waitFor();
+  };
+  await step('calling a busy agent asks in the inbox, and can wait until it is free', async () => {
+    await addAgent('Helper');
+    await send('wait');
+    await page.locator('.item', { hasText: 'Helper' }).getByText('Working').waitFor();
+    await addAgent('Implementer');
+    await send('ask');
+    await page.getByText('Implementer is asking to message other agents').waitFor();
+    await button('Always allow').click();
+    await button('Approvals 1').click();
+    await page.getByText('Implementer wants to interrupt Helper').waitFor();
+    await page.getByText('What is the answer?').waitFor();
+    await shot('inbox');
+    const id = await page.evaluate(async () => (await (globalThis as any).friendship.invoke('getState', [])).value.approvals[0].id);
+    const bad = await page.evaluate((id) => (globalThis as any).friendship.invoke('resolveApproval', [id, { approved: true, scope: 'always' }]), id);
+    assert.equal(bad.ok, false);
+    await button('Wait until free').click();
+    await page.getByText('Nothing needs you.').waitFor();
+  });
+  await step('the timeline shows the call, its reply and the counts', async () => {
+    await button('sample').click();
+    await button('Calls').click();
+    await page.getByText('Implementer asked Helper').waitFor();
+    await page.getByText('Queued until free').waitFor();
+    await page.locator('.item', { hasText: 'Helper' }).click();
+    await button('Stop').click();
+    await button('Calls').click();
+    await page.getByText(/^Answered in/).waitFor();
+    await page.locator('.call summary').click();
+    await page.locator('.call .output', { hasText: 'The answer is 42.' }).waitFor();
+    assert.deepEqual(await page.locator('tbody tr').evaluateAll((rows) => rows.map((r) => (r as any).cells[1].textContent)), ['1 of 30', '1 of 30', '1']);
+    await shot('calls');
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

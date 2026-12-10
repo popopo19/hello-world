@@ -7,7 +7,7 @@ type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<
 
 const str = z.string().min(1);
 const decisionSchema = z.discriminatedUnion('approved', [
-  z.strictObject({ approved: z.literal(true), scope: z.enum(['once', 'always']) }),
+  z.strictObject({ approved: z.literal(true), scope: z.enum(['once', 'always', 'queue']) }),
   z.strictObject({ approved: z.literal(false), message: z.string().optional() }),
 ]);
 
@@ -40,6 +40,7 @@ export function createHandlers(app: Orchestrator, opts: { pickFolder: () => Prom
     listRuns: (id) => store.listRuns(str.parse(id)),
     runEvents: (id) => store.listRunEvents(str.parse(id)),
     resolveApproval: (id, decision) => app.approvals.resolve(str.parse(id), decisionSchema.parse(decision)),
+    callTimeline: (projectId) => app.calls.timeline(str.parse(projectId)),
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       return {

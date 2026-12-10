@@ -2,7 +2,7 @@ import type { Approvals } from './approvals';
 import type { Orchestrator } from './orchestrator';
 import type { SettingsStore } from './settings';
 import type { Store } from './store';
-import type { AgentInstance, Call, Run } from '../shared/types';
+import type { AgentInstance, Call, CallTimeline, Run } from '../shared/types';
 
 /**
  * Agents calling agents: guards, busy agents, and watching how much they talk.
@@ -38,6 +38,39 @@ export class Calls {
     const call = this.store.getCall(taskId);
     if (!call || call.kind !== 'task' || call.callerId !== callerId) throw new Error('You have not assigned a task with that id.');
     return { status: call.status, reply: call.reply, error: call.error };
+  }
+
+  /** What the user sees: who called whom, and how much they have been talking. */
+  timeline(projectId: string): CallTimeline {
+    const names = new Map<string, string>();
+    const name = (id: string) => {
+      if (!names.has(id)) names.set(id, this.store.instanceName(id));
+      return names.get(id)!;
+    };
+    const { commWindowMin } = this.settings.get();
+    const pairs = new Map<string, CallTimeline['pairs'][number]>();
+    for (const p of this.store.commPairs(projectId, Date.now() - commWindowMin * 60_000)) {
+      const ids = [p.callerId, p.calleeId].sort() as [string, string];
+      const pair = pairs.get(ids.join()) ?? { names: [name(ids[0]), name(ids[1])], messages: 0, tokens: 0 };
+      pairs.set(ids.join(), { ...pair, messages: pair.messages + p.messages, tokens: pair.tokens + p.tokens });
+    }
+    return {
+      calls: this.store.listCalls(projectId).map((c) => ({ ...c, caller: name(c.callerId), callee: name(c.calleeId) })),
+      agents: this.store.listInstances().filter((i) => i.projectId === projectId).map((i) => {
+        const { factor: _, ...talk } = this.talk(i);
+        return { id: i.id, name: i.name, ...talk };
+      }),
+      pairs: [...pairs.values()].sort((a, b) => b.messages - a.messages),
+      windowMin: commWindowMin,
+    };
+  }
+
+  /** How much an agent has talked lately, against its limits. */
+  private talk(agent: AgentInstance) {
+    const s = this.settings.get();
+    const factor = (this.store.getSetting(`commLimit:${agent.id}`) as number | undefined) ?? 1;
+    const since = Math.max(Date.now() - s.commWindowMin * 60_000, this.commReset.get(agent.id) ?? 0);
+    return { ...this.store.commTotals(agent.id, since), factor, maxMessages: s.commMaxMessages * factor, maxTokens: s.commMaxTokens * factor };
   }
 
   /** Checks the guards and records the call, whether or not it is allowed. */
@@ -144,11 +177,8 @@ export class Calls {
 
   /** Pauses the conversation when an agent has talked too much lately. */
   private async checkTalk(agent: AgentInstance, call: Call, signal: AbortSignal): Promise<void> {
-    const s = this.settings.get();
-    const factor = (this.store.getSetting(`commLimit:${agent.id}`) as number | undefined) ?? 1;
-    const since = Math.max(Date.now() - s.commWindowMin * 60_000, this.commReset.get(agent.id) ?? 0);
-    const { messages, tokens } = this.store.commTotals(agent.id, since);
-    if (messages <= s.commMaxMessages * factor && tokens <= s.commMaxTokens * factor) return;
+    const { factor, messages, tokens, maxMessages, maxTokens } = this.talk(agent);
+    if (messages <= maxMessages && tokens <= maxTokens) return;
     const decision = await this.approvals.request({
       kind: 'communication', projectId: call.projectId, instanceId: call.callerId, runId: call.kind === 'ask' ? call.callerRunId : null,
       summary: `${agent.name} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,

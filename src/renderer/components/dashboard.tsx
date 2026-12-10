@@ -5,13 +5,14 @@ import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
+import { Calls } from './calls';
 import { PermissionEditor } from './permissions';
 
-export function Dashboard({ project, state, openLibrary }: { project: Project; state: AppState; openLibrary: () => void }) {
+export function Dashboard({ project, state, focus, openLibrary }: { project: Project; state: AppState; focus?: string; openLibrary: () => void }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<'calls' | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState(false);
-  const agent = agents.find((a) => a.id === selected) ?? agents[0];
+  const agent = selected === 'calls' ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
   return (
     <main className="split">
       <section className="list">
@@ -25,8 +26,10 @@ export function Dashboard({ project, state, openLibrary }: { project: Project; s
           </button>
         ))}
         <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent</button>
+        <div className="side-head">Project</div>
+        <button className="nav" aria-current={selected === 'calls'} onClick={() => setSelected('calls')}>Calls</button>
       </section>
-      {agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'calls' ? <Calls project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library. It gets its own copy of the code on its own branch.</p>

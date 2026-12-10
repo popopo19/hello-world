@@ -1,5 +1,5 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, PermissionSet, Project, RepoInfo, Run, StoredEvent,
+  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, PermissionSet, Project, RepoInfo, Run, StoredEvent,
   TemplateConfig, TemplateVersion,
 } from './types';
 
@@ -27,6 +27,7 @@ export interface Api {
   listRuns(agentId: string): Run[];
   runEvents(runId: string): StoredEvent[];
   resolveApproval(id: string, decision: ApprovalDecision): void;
+  callTimeline(projectId: string): CallTimeline;
   branchChanges(agentId: string): { diff: string; uncommitted: string };
 }
 

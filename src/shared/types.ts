@@ -102,6 +102,17 @@ export interface Call {
   parentCallId: string | null; callerRunId: string | null; runId: string | null;
   createdAt: number; endedAt: number | null;
 }
+/** A call with the agents' names, which outlive the agents. */
+export interface NamedCall extends Call { caller: string; callee: string }
+export interface CallTimeline {
+  /** Newest first. */
+  calls: NamedCall[];
+  /** Counting restarts when the user lets an agent keep talking. */
+  agents: { id: string; name: string; messages: number; tokens: number; maxMessages: number; maxTokens: number }[];
+  /** Both directions together, over the window. */
+  pairs: { names: [string, string]; messages: number; tokens: number }[];
+  windowMin: number;
+}
 export interface MemoryEntry {
   id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
 }

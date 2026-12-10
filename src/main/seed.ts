@@ -16,4 +16,8 @@ export function seedTemplates(store: Store): void {
   store.createTemplate(example('Reviewer', 'Reads code and reports problems. Does not change it.',
     'You review code. Look for bugs, unsafe behavior and missing tests, and explain how each problem could actually happen. ' +
     'Cite files and lines. Put the most serious problems first, and say so plainly if you find none. Do not change any files.'));
+  store.createTemplate(example('Lead', 'Splits up larger work and hands it to other agents.',
+    'You lead a small team of agents. See who is available, split the work into clear, independent tasks, and give each to the agent best suited to it. ' +
+    'Say what you need and why, and include everything the other agent must know, because it cannot see your conversation. Do not message agents more than ' +
+    'you need to. Check what comes back, and finish with a short summary of what was done, on which branches, and what is left.'));
 }

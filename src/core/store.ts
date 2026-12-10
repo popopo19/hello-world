@@ -101,6 +101,10 @@ export class Store {
       overrides: parsePermissions(JSON.parse(r.overrides)),
     };
   }
+  /** Works for deleted agents too. */
+  instanceName(id: string): string {
+    return this.one('SELECT name FROM agent_instances WHERE id = ?', id)!.name;
+  }
   listInstances(): AgentInstance[] {
     return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
   }
@@ -220,6 +224,13 @@ export class Store {
     const r = this.one(`SELECT COUNT(*) messages, COALESCE(SUM(tokens), 0) tokens FROM calls
       WHERE (caller_id = ? OR callee_id = ?) AND created_at > ?`, instanceId, instanceId, since)!;
     return { messages: r.messages, tokens: r.tokens };
+  }
+
+  /** Calls between each caller and callee. */
+  commPairs(projectId: string, since: number): { callerId: string; calleeId: string; messages: number; tokens: number }[] {
+    return this.all(`SELECT caller_id, callee_id, COUNT(*) messages, COALESCE(SUM(tokens), 0) tokens FROM calls
+      WHERE project_id = ? AND created_at > ? GROUP BY caller_id, callee_id`, projectId, since)
+      .map((r) => ({ callerId: r.caller_id, calleeId: r.callee_id, messages: r.messages, tokens: r.tokens }));
   }
 
   // Memory

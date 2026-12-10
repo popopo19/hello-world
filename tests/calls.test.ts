@@ -311,3 +311,38 @@ describe('merging', () => {
     expect(fs.existsSync(path.join(b, 'n.txt')) && fs.existsSync(path.join(b, 'm.txt'))).toBe(true);
   });
 });
+
+describe('what the user sees', () => {
+  it('lists calls and counts them by agent and by pair, in both directions', async () => {
+    const mine = (self: FakeRuntime) => self.input.endsWith('go'); // memory can mention earlier calls
+    const t = await team({
+      a: async (self, c) => (mine(self) ? ask('b')(self, c) : 'hi'), b: async (self, c) => (mine(self) ? ask('a')(self, c) : 'hi'), c: async () => 'idle',
+    });
+    await t.start('a').finished;
+    await t.start('b').finished;
+    const seen = t.app.calls.timeline(t.project.id);
+    expect(seen.calls).toMatchObject([{ caller: 'b', callee: 'a', status: 'done' }, { caller: 'a', callee: 'b', status: 'done' }]);
+    expect(seen.pairs).toMatchObject([{ messages: 2 }]);
+    expect(seen.pairs[0]!.names.toSorted()).toEqual(['a', 'b']);
+    const of = (name: string) => seen.agents.find((x) => x.name === name);
+    expect(of('a')).toMatchObject({ messages: 2, maxMessages: 30 });
+    expect(of('c')).toMatchObject({ messages: 0 });
+  });
+  it('still names an agent that has been removed', async () => {
+    const t = await team({ a: ask('b'), b: async () => 'hi' });
+    await t.start('a').finished;
+    await t.app.deleteAgent(t.ids.b!, { discardUncommitted: true });
+    const seen = t.app.calls.timeline(t.project.id);
+    expect(seen.calls).toMatchObject([{ caller: 'a', callee: 'b' }]);
+    expect(seen.agents.map((x) => x.name)).not.toContain('b');
+  });
+  it('rejects an answer that does not fit the request', async () => {
+    const t = await team({ a: ask('b'), b: async () => 'hi' }, perms());
+    const { finished } = t.start('a');
+    await t.asks();
+    expect(() => t.answer({ approved: true, scope: 'queue' })).toThrow(/does not fit/);
+    expect(t.pending()).toHaveLength(1);
+    t.answer({ approved: false });
+    await finished;
+  });
+});
