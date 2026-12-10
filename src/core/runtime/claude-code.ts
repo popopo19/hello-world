@@ -1,15 +1,15 @@
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { BRIDGE } from '../mcp/bridge-path';
 import { AGENT_TOOLS } from '../mcp/tools';
 import { runtimeSandboxArgs } from '../sandbox/bwrap';
+import { findBinary } from './install';
 import type { Usage } from '../../shared/types';
 import type { RuntimeAdapter, RuntimeCapabilities, RuntimeContext, RuntimeEvent } from './types';
 
-const BRIDGE = fileURLToPath(new URL('../mcp/bridge.mjs', import.meta.url));
 /** Tools the agent has. Bash is left out on purpose: commands go through our sandboxed run_command. */
 export const CLAUDE_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
 
@@ -151,14 +151,9 @@ export async function claudeComplete(prompt: string, model: string, apiKey?: str
 }
 
 function claudeBinary(): string {
-  // Started from a desktop icon, the app may not have ~/.local/bin on its PATH.
-  const local = path.join(os.homedir(), '.local/bin/claude');
-  if (fs.existsSync(local)) return fs.realpathSync(local);
-  try {
-    return fs.realpathSync(execFileSync('/usr/bin/bash', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim());
-  } catch {
-    throw new Error('Claude Code is not installed, or "claude" is not on PATH.');
-  }
+  const found = findBinary('claude');
+  if (!found) throw new Error('Claude Code is not installed, or "claude" is not on PATH.');
+  return found;
 }
 
 /** One line of stream-json to zero or more events. Unknown messages are ignored. */

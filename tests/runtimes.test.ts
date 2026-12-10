@@ -1,0 +1,205 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { aiderArgs, aiderModel, parseAiderUsage } from '../src/core/runtime/aider';
+import { BuiltinRuntime } from '../src/core/runtime/builtin';
+import { codexArgs, parseCodexLine, sinceLast } from '../src/core/runtime/codex';
+import { createChat } from '../src/core/runtime/models';
+import type { RuntimeContext } from '../src/core/runtime/types';
+import { perms, setup, tempDir } from './helpers';
+
+/** A model server that says what it is told to. */
+async function server(answer: (body: any, n: number) => { status?: number; body: unknown }) {
+  const seen: any[] = [];
+  const s = http.createServer((req, res) => {
+    let text = '';
+    req.on('data', (d) => (text += d)).on('end', () => {
+      const body = JSON.parse(text);
+      seen.push({ ...body, auth: req.headers.authorization, url: req.url });
+      const a = answer(body, seen.length);
+      res.writeHead(a.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(a.body));
+    });
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => s.once('listening', r));
+  onTestFinished(() => { s.closeAllConnections(); s.close(); });
+  return { seen, url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1` };
+}
+const says = (content: string) => ({ body: { choices: [{ message: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 3 } } });
+const calls = (...c: [string, unknown][]) => ({
+  body: {
+    choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: c.map(([name, args], i) => ({ id: `c${i}`, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } })) } }],
+    usage: { prompt_tokens: 10, completion_tokens: 3 },
+  },
+});
+
+async function withModel(answer: Parameters<typeof server>[0], permissions = perms({ read_files: 'allow', write_files: 'allow' })) {
+  const srv = await server(answer);
+  const s = await setup({ permissions, runtime: () => new BuiltinRuntime(), complete: async () => ({ text: 'note', usage: [] }) });
+  s.app.settings.set({ ...s.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: srv.url }] });
+  s.app.store.updateTemplate(s.t.id, { provider: 'mine', model: 'llama' });
+  return { ...s, ...srv, go: (text = 'go', resume?: string) => s.app.startRun(s.agent.id, text, resume).finished };
+}
+
+describe('built-in runtime', () => {
+  it('works a task through with a local model, for free', async () => {
+    const t = await withModel((_b, n) => [
+      calls(['list_files', {}], ['read_file', { path: 'a.txt' }]),
+      calls(['edit_file', { path: 'a.txt', old_text: 'original', new_text: 'better' }]),
+      calls(['write_file', { path: 'new/dir/b.txt', content: 'b' }]),
+      says('All done.'),
+    ][n - 1]!);
+    const run = await t.go();
+    expect(run).toMatchObject({ status: 'succeeded', output: 'All done.' });
+    expect(fs.readFileSync(path.join(t.agent.worktreePath, 'a.txt'), 'utf8')).toBe('better\n');
+    expect(fs.readFileSync(path.join(t.agent.worktreePath, 'new/dir/b.txt'), 'utf8')).toBe('b');
+    const results = t.seen[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
+    expect(results).toEqual(['a.txt', 'original\n']);
+    expect(t.seen[0].tools.map((x: any) => x.function.name)).not.toContain('permission_prompt');
+    expect(t.app.store.usageRows()).toMatchObject([{ model: 'llama', inputTokens: 40, outputTokens: 12, costUsd: 0 }]);
+  });
+  it('is held to the same permissions', async () => {
+    const t = await withModel((_b, n) => n === 1
+      ? calls(['write_file', { path: '../../escape.txt', content: 'x' }], ['write_file', { path: 'ok.txt', content: 'x' }], ['read_file', { path: '.git' }])
+      : says('ok'), perms({ read_files: 'allow' }));
+    t.app.approvals.on('requested', (r) => t.app.approvals.resolve(r.id, { approved: false }));
+    await t.go();
+    const [escape, ungranted] = t.seen[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
+    expect(escape).toContain('outside your worktree');
+    expect(ungranted).toContain('Denied by the user');
+    expect(fs.existsSync(path.join(t.agent.worktreePath, 'ok.txt'))).toBe(false);
+  });
+  it('copes with a model that calls tools badly', async () => {
+    const t = await withModel((_b, n) => n === 1 ? calls(['nope', {}], ['read_file', '{broken'], ['read_file', { wrong: 1 }], ['read_file', { path: 'missing' }]) : says('sorry'));
+    expect((await t.go()).status).toBe('succeeded');
+    const results = t.seen[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
+    expect(results).toHaveLength(4);
+    for (const r of results) expect(r).toMatch(/^Error/);
+  });
+  it('continues a conversation', async () => {
+    const t = await withModel((_b, n) => says(`answer ${n}`));
+    const first = await t.go('one');
+    await t.go('two', first.id);
+    expect(t.seen[1].messages.map((m: any) => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+  });
+  it('recovers a conversation stopped in the middle of a tool call', async () => {
+    const t = await withModel((_b, n) => n === 1 ? calls(['run_command', { command: 'ls', reason: 'r' }]) : says('fine'));
+    const running = t.app.startRun(t.agent.id, 'go');
+    await vi.waitFor(() => expect(t.app.approvals.list()).toHaveLength(1));
+    await t.app.cancelRun(t.agent.id);
+    const first = await running.finished;
+    expect(first.status).toBe('cancelled');
+    expect((await t.go('again', first.id)).output).toBe('fine');
+    const last = t.seen[1].messages;
+    expect(last.filter((m: any) => m.role === 'tool')).toHaveLength(1);
+  });
+  it.each([
+    [401, { error: { message: 'no' } }, /rejected the API key/], [429, { error: { message: 'slow down' } }, /rate limiting.*slow down/], [500, { error: 'oops' }, /500.*oops/],
+  ])('fails clearly on %i', async (status, body, message) => {
+    const t = await withModel(() => ({ status, body }));
+    const run = await t.go();
+    expect(run.status).toBe('failed');
+    expect(run.error).toMatch(message);
+  });
+  it('fails clearly when the server is off, or the key is missing', async () => {
+    const t = await withModel(() => says(''));
+    t.app.settings.set({ ...t.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: 'http://127.0.0.1:1/v1' }] });
+    expect((await t.go()).error).toMatch(/Could not reach 127.0.0.1:1.*running/);
+    for (const [provider, message] of [['openai', /openai API key/], ['anthropic', /Anthropic API key/], ['gone', /Unknown model provider/]] as const) {
+      t.app.store.updateTemplate(t.t.id, { provider });
+      expect((await t.go()).error).toMatch(message);
+    }
+  });
+});
+
+describe('Anthropic models', () => {
+  it('work through the official SDK, and keep thinking only in an unchanged conversation', async () => {
+    const seen: any[] = [];
+    const s = http.createServer((req, res) => {
+      let text = '';
+      req.on('data', (d) => (text += d)).on('end', () => {
+        seen.push(JSON.parse(text));
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const send = (type: string, o: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
+        send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [], stop_reason: null, usage: { input_tokens: 5, output_tokens: 0, cache_read_input_tokens: 7 } } });
+        send('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } });
+        send('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'sig' } });
+        send('content_block_stop', { index: 0 });
+        send('content_block_start', { index: 1, content_block: { type: 'tool_use', id: 't1', name: 'read_file', input: {} } });
+        send('content_block_delta', { index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":"a"}' } });
+        send('content_block_stop', { index: 1 });
+        send('message_delta', { delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 9 } });
+        send('message_stop', {});
+        res.end();
+      });
+    }).listen(0, '127.0.0.1');
+    await new Promise((r) => s.once('listening', r));
+    onTestFinished(() => { s.closeAllConnections(); s.close(); });
+    const chat = createChat({ provider: 'anthropic', model: 'haiku', apiKey: 'k', baseUrl: `http://127.0.0.1:${(s.address() as AddressInfo).port}` }, 'sys', [{ name: 'read_file', description: 'd', schema: { type: 'object' } }]);
+    chat.addUser('hi');
+    const turn = await chat.step(new AbortController().signal);
+    expect(turn).toEqual({ text: '', calls: [{ id: 't1', name: 'read_file', input: { path: 'a' } }], usage: { model: 'claude-haiku-5-5', inputTokens: 5, cachedTokens: 7, outputTokens: 9, costUsd: null } });
+    expect(seen[0]).toMatchObject({ model: 'claude-haiku-5-5', system: 'sys', cache_control: { type: 'ephemeral' } });
+    expect(chat.unanswered()).toEqual(['t1']);
+    chat.addResults([{ id: 't1', output: 'x', isError: false }]);
+    expect(chat.messages[1].content[0].type).toBe('thinking');
+    chat.forgetReasoning();
+    expect(chat.messages[1].content.map((b: any) => b.type)).toEqual(['tool_use']);
+  });
+});
+
+const context: RuntimeContext = {
+  worktree: '/w', systemPrompt: 'Be "nice"\nalways', model: 'gpt-x', mcpSocket: '/s', stateDir: '/d', provider: 'openai', permissions: perms(), toolPaths: [],
+};
+
+describe('codex', () => {
+  it('is left with no way to act except our tools', () => {
+    const args = codexArgs(context);
+    for (const f of ['shell_tool', 'unified_exec', 'hooks']) expect(args[args.indexOf(f) - 1]).toBe('--disable');
+    expect(args).toContain('sandbox_mode="read-only"');
+    expect(args).toContain('--ignore-user-config');
+    expect(args).toContain('developer_instructions="Be \\"nice\\"\\nalways"');
+    expect(codexArgs(context, 'abc').slice(0, 2)).toEqual(['exec', 'resume']);
+    expect(codexArgs(context, 'abc').slice(-3)).toEqual(['--', 'abc', '-']);
+  });
+  it('reads its events', () => {
+    const p = (m: object) => parseCodexLine(JSON.stringify(m), 'gpt-x');
+    expect(p({ type: 'thread.started', thread_id: 't' }).events).toEqual([{ type: 'session', sessionId: 't' }]);
+    expect(p({ type: 'item.completed', item: { id: 'i', type: 'mcp_tool_call', tool: 'read_file', result: { content: [{ type: 'text', text: 'hi' }] }, error: null } }).events)
+      .toEqual([{ type: 'tool_result', id: 'i', output: 'hi', isError: false }]);
+    expect(p({ type: 'turn.completed', usage: { input_tokens: 200, cached_input_tokens: 80, output_tokens: 14 } }))
+      .toEqual({ finished: true, events: [{ type: 'usage', usage: { model: 'gpt-x', inputTokens: 120, cachedTokens: 80, outputTokens: 14, costUsd: null } }] });
+    expect(p({ type: 'turn.failed', error: { message: 'nope' } }).error).toBe('nope');
+    expect(parseCodexLine('junk', 'm').events).toEqual([]);
+  });
+});
+
+it('codex totals are counted once per thread', () => {
+  const file = path.join(tempDir(), 'u.json');
+  const total = (n: number) => ({ model: 'm', inputTokens: n, cachedTokens: n, outputTokens: n, costUsd: null });
+  expect(sinceLast(file, 'a', total(10)).inputTokens).toBe(10);
+  expect(sinceLast(file, 'a', total(25)).inputTokens).toBe(15);
+  expect(sinceLast(file, 'b', total(5)).outputTokens).toBe(5);
+});
+
+describe('aider', () => {
+  it('cannot run commands or commit', () => {
+    for (const a of ['--no-suggest-shell-commands', '--no-auto-test', '--no-auto-lint', '--no-auto-commits', '--load=/dev/null', '--no-notifications']) expect(aiderArgs(context)).toContain(a);
+  });
+  it('names models the way Aider expects', () => {
+    expect(aiderModel(context)).toBe('openai/gpt-x');
+    expect(aiderModel({ provider: 'mine', model: 'llama', baseUrl: 'http://x' })).toBe('openai/llama');
+  });
+  it('reads its usage', () => {
+    expect(parseAiderUsage('x\nTokens: 4.2k sent, 1.2k cache hit, 310 received. Cost: $0.02 message, $0.05 session.', context))
+      .toEqual({ model: 'gpt-x', inputTokens: 3000, cachedTokens: 1200, outputTokens: 310, costUsd: 0.05 });
+    expect(parseAiderUsage('nothing', context)).toBeNull();
+  });
+  it('only runs where acting without asking has been allowed', async () => {
+    const { AiderRuntime } = await import('../src/core/runtime/aider');
+    const s = await setup({ runtime: () => new AiderRuntime(), permissions: perms({ read_files: 'allow' }) });
+    expect(() => s.app.startRun(s.agent.id, 'x')).toThrow(/only runs if you allow: write files, read default branch/);
+    expect(s.app.store.getInstance(s.agent.id).status).toBe('idle');
+  });
+});

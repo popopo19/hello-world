@@ -9,7 +9,11 @@ import { openDb } from './db';
 import { startRunServer } from './mcp/server';
 import { access, effectivePermissions } from './permissions/capabilities';
 import { PermissionGate } from './permissions/gate';
+import { AiderRuntime } from './runtime/aider';
+import { BuiltinRuntime } from './runtime/builtin';
 import { claudeComplete, ClaudeCodeRuntime } from './runtime/claude-code';
+import { CodexRuntime } from './runtime/codex';
+import { createChat } from './runtime/models';
 import type { RuntimeAdapter, RuntimeFactory } from './runtime/types';
 import { SettingsStore } from './settings';
 import { Store } from './store';
@@ -80,7 +84,9 @@ export class Orchestrator extends EventEmitter<Events> {
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.gate = new PermissionGate(this.store, this.approvals);
     this.calls = new Calls(this, this.store, this.approvals, this.settings);
-    this.runtimes = opts.runtimes ?? { 'claude-code': () => new ClaudeCodeRuntime() };
+    this.runtimes = opts.runtimes ?? {
+      'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
+    };
     this.memory = new Memory(this.store, this.settings, opts.complete ?? ((t, p) => this.complete(t, p)), (id, u) => this.recordUsage(id, u));
     const sync = (r: ApprovalRequest) => { this.syncStatus(r); this.changed(); };
     this.approvals.on('requested', sync);
@@ -457,7 +463,15 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private async complete(template: AgentTemplate, prompt: string): ReturnType<Completer> {
-    if (template.runtime !== 'claude-code') throw new Error('No summary model.');
+    if (template.runtime !== 'claude-code') {
+      const chat = createChat({
+        provider: template.provider, model: template.model, apiKey: await this.opts.apiKey?.(template.provider),
+        baseUrl: this.settings.get().servers.find((s) => s.id === template.provider)?.baseUrl,
+      }, 'You write short, factual notes.', []);
+      chat.addUser(prompt);
+      const { text, usage } = await chat.step(AbortSignal.any([this.closing, AbortSignal.timeout(180_000)]));
+      return { text, usage: [usage] };
+    }
     return claudeComplete(prompt, this.settings.get().summaryModel, await this.opts.apiKey?.('anthropic'), this.closing);
   }
 

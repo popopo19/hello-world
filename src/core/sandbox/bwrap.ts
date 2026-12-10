@@ -55,6 +55,8 @@ export interface RuntimeSandbox {
   /** Left out for a process that needs no project files. */
   worktree?: string;
   readOnly?: boolean;
+  /** Files in the worktree that appear empty. */
+  hidden?: string[];
   toolPaths?: string[];
   env: Record<string, string>;
   roBinds: [from: string, to: string][];
@@ -72,6 +74,7 @@ export function runtimeSandboxArgs(s: RuntimeSandbox, argv: string[]): string[] 
     ...s.roBinds.flatMap(([from, to]) => ['--ro-bind', from, to]),
     ...(s.toolPaths?.length ? toolPathArgs(s.toolPaths) : []),
     ...(s.worktree ? worktreeArgs(s.worktree, !s.readOnly) : ['--chdir', '/tmp']),
+    ...(s.hidden ?? []).flatMap((f) => ['--ro-bind', '/dev/null', f]),
     ...Object.entries(s.env).flatMap(([k, v]) => ['--setenv', k, v]),
     ...argv,
   ];

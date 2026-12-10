@@ -16,6 +16,7 @@
     "demo": "tsx scripts/milestone1.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.2.0",
     "react": "^19.3.1",

@@ -115,7 +115,7 @@ export class Workspaces {
   }
 
   status(t: Tree): Promise<string> {
-    return inTree(t, ['status', '--porcelain', '--ignore-submodules=all']);
+    return inTree(t, ['status', '--porcelain', '--ignore-submodules=all', '--', '.', ':(exclude,top).aider*']);
   }
 
   /** Commits everything in the worktree to the agent's own branch. Returns the commit id. */
@@ -125,7 +125,7 @@ export class Workspaces {
     if (nested) throw new Error(`Cannot commit: ${nested} is a nested git repository. Remove it first.`);
     const head = (await inTree(t, ['symbolic-ref', 'HEAD'])).trim();
     if (head !== `refs/heads/${t.branch}`) throw new Error(`Cannot commit: the worktree is on ${head}, not ${t.branch}.`);
-    await inTree(t, ['add', '-A']);
+    await inTree(t, ['add', '-A', '--', '.', ':(exclude,top).aider*']);
     if (!(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
     await inTree(t, ['commit', '--quiet', '--no-verify', '-F', '-'], {
       input: message,
