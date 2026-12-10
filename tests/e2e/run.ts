@@ -489,7 +489,7 @@ try {
     }
     const confirm = dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ });
     await confirm.click();
-    await page.waitForFunction((t) => { const l = document.querySelector('[role=dialog] ul.lost') as HTMLElement | null; return !!l && l.innerText !== t; }, before, { timeout: 20000 }); // the new numbers, shown first
+    await page.waitForFunction((t) => { const l = document.querySelector('dialog ul.lost') as HTMLElement | null; return !!l && l.innerText !== t; }, before, { timeout: 20000 }); // the new numbers, shown first
     assert.notEqual(await dialog.locator('ul.lost').innerText(), before);
     assert.equal(await dialog.count(), 1); // nothing was restored yet
     await confirm.click();
