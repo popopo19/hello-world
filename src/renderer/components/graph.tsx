@@ -39,28 +39,29 @@ export function AgentGraph({ agentId }: { agentId: string }) {
 function RecoveryBanner({ agentId }: { agentId: string }) {
   const [info, setInfo] = useState<{ cp: CheckpointInfo; ended: string; runId: string } | null>(null);
   const [open, setOpen] = useState(false);
-  // Set after a successful restore: hide the banner for this run until a newer run exists.
-  const [handled, setHandled] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
+    const show = (v: typeof info) => { setInfo(v); if (!v) setOpen(false); };
     const go = async () => {
       try {
         const [runs, cp] = await Promise.all([api.listRuns(agentId), api.getLastCheckpoint(agentId)]);
         const last = runs[runs.length - 1]; // oldest first
         const bad = last && (last.status === 'failed' || last.status === 'cancelled');
-        if (live) setInfo(bad && cp ? { cp, ended: last.status, runId: last.id } : null);
-      } catch { if (live) setInfo(null); }
+        // Already restored since that run ended: nothing left to offer. Worked out from stored times, so it survives leaving the tab.
+        const restored = !!last && cp?.restoredAt != null && last.endedAt != null && cp.restoredAt >= last.endedAt;
+        if (live) show(bad && cp && !restored ? { cp, ended: last.status, runId: last.id } : null);
+      } catch { if (live) show(null); }
     };
     void go();
     const stop = onEvent((e) => { if (e.type === 'changed' || e.type === 'graph:changed') void go(); });
     return () => { live = false; stop(); };
   }, [agentId]);
-  if (!info || handled === info.runId) return null;
+  if (!info) return null;
   return (
     <div className="banner recovery" role="status">
       <span>The last run {info.ended === 'cancelled' ? 'was cancelled' : 'failed'}. Last checkpoint: <Markdown text={info.cp.groupLabel} /> at {new Date(info.cp.at).toLocaleTimeString()}</span>
       <button onClick={() => setOpen(true)}>Resume from here</button>
-      {open && <RestoreDialog agentId={agentId} checkpointId={info.cp.checkpointId} label={info.cp.groupLabel} title="Resume from here" onDone={() => setHandled(info.runId)} onClose={() => setOpen(false)} />}
+      {open && <RestoreDialog key={info.cp.checkpointId} agentId={agentId} checkpointId={info.cp.checkpointId} label={info.cp.groupLabel} title="Resume from here" onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -164,6 +165,7 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
   const { busy, act } = useAction();
   const gone = useRef(false);
   useEffect(() => {
+    setPreview(null); setFailed('');
     api.previewRestore(agentId, checkpointId).then((p) => { if (!gone.current) setPreview(p); }, (e: Error) => setFailed(e.message));
     return () => { gone.current = true; };
   }, [agentId, checkpointId]);
@@ -172,7 +174,7 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
     [preview.groupsLost, 'later step', 'later steps', 'are removed from the graph'],
     [preview.filesChanged, 'file', 'files', 'are changed back to how they were then'],
     [preview.commitsLost, 'commit', 'commits', 'are removed from the agent’s branch'],
-    [preview.handedTasks, 'task given to other agents', 'tasks given to other agents', 'carry on, but are no longer in this graph'],
+    [preview.handedTasks, 'task this agent already gave to another agent', 'tasks this agent already gave to other agents', 'keep running and are not stopped, but will no longer show in this graph'],
     [preview.callsInFlight, 'call still in progress', 'calls still in progress', 'are lost'],
   ] as const;
   return (
@@ -183,7 +185,7 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
         <div className="output"><Markdown text={preview.description} /></div>
         <p className="warn"><b>This will change:</b></p>
         <ul className="lost">
-          {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ') : what}</li>)}
+          {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ').replace(/^keep running and are /, 'keeps running and is ') : what}</li>)}
           {lost!.every(([n]) => n === 0) && <li>Nothing else.</li>}
         </ul>
         <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>
