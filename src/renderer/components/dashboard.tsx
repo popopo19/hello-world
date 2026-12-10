@@ -8,6 +8,7 @@ import { Activity } from './activity';
 import { Board } from './board';
 import { Calls } from './calls';
 import { Doc } from './doc';
+import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { AgentGraph, ProjectGraph } from './graph';
 import { loadSetup } from './library';
@@ -16,6 +17,7 @@ import { PermissionEditor } from './permissions';
 import { warnings } from './runtime';
 
 const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board', doc: 'Project doc' } as const;
+const VIEW_ICONS = { calls: 'calls', graph: 'graph', board: 'board', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
@@ -40,7 +42,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
         <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
         <div className="side-head">Project</div>
-        {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}>{VIEWS[v]}</button>)}
+        {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
       {selected === 'calls' ? <Calls project={project} /> : selected === 'graph' ? <ProjectGraph projectId={project.id} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
@@ -131,7 +133,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         <small className="clip"><code>{agent.branch}</code>{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
           {(['activity', 'changes', 'graph', 'memory', 'permissions'] as const).map((t) => (
-            <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t[0]!.toUpperCase() + t.slice(1)}</button>
+            <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
       </header>
