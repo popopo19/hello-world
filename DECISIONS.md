@@ -122,6 +122,15 @@ Settled with the user. A per-project switch that stops the app asking about perm
 - **Turn-off race.** If an approval was released by YOLO but YOLO is off by the time the gate wakes, the automatic answer is dropped and the user is asked again.
 - **Never shown to agents.** The audit detail "auto-allowed (YOLO)" is for the window only; it must never appear in a tool result, prompt or environment.
 
+## UI restyle (milestone 9)
+Settled with the user. Styling only: no layout, text, behaviour, IPC or core changes.
+- **Direction.** Clean, Vercel-style, near-monochrome. Primary buttons are solid black (light theme) or white (dark theme). Green is used only for status dots, links and focus rings. Amber means waiting for the user; red means danger.
+- **Tokens** (all at the top of `:root` in `src/renderer/style.css`, set with `light-dark()`; nothing else holds a colour). Light / dark: page `#fafafa` / `#111111`, pane `#ffffff` / `#0a0a0a`, text `#171717` / `#ededed`, muted text `#666666` / `#a1a1a1`, border `#eaeaea` / `#2a2a2a`, accent green `#0a7a4a` / `#3ecf8e`, waiting `#8f5200` / `#f5b544`, danger `#c4262e` / `#ff7b7b`. YOLO red `#b00020` in both. Fonts: the system UI and monospace stacks (no downloaded fonts), 14px base. Radii 4 / 6 / 8px. Roomy spacing (panes 32–40px, rows 10–16px).
+- **Hard limits.** The YOLO bar is solid red with white text on every screen; while a dialog is open a solid red band stays above the dimmed page and the dialog gets a red top edge. Waiting and approval items are amber and stand out. Destructive buttons ("Restore to here", delete, discard) are red. Focus rings are always visible and keyboard use is unchanged. Markdown rendering is unchanged: no images, no raw HTML.
+- **Contrast.** `node scripts/contrast.mjs` checks every text pair at 4.5:1 or more in both themes (3:1 for non-text marks). Add a pair there when adding a colour.
+- **Icons** are inline SVG (`components/icons.tsx`). No remote fonts, images or scripts. Graph arrowheads use the theme's muted colour.
+- **Screenshots** from `scripts/screenshots.ts` go to the git-ignored `screenshots/`; PNGs are not committed.
+
 ## Defaults from the spec that you had not decided
 - **App closed during a run:** it stops cleanly, and your next message continues it.
 - **Conflicts when merging:** nothing changes, and you are told which files conflict.

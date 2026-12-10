@@ -116,7 +116,7 @@ function GraphView({ graph, filter, empty }: { graph: ActivityGraph | null; filt
       <div className="graph-scroll">
         <div className="graph-canvas" style={{ width: layout.width, height: layout.height }}>
           <svg width={layout.width} height={layout.height} aria-hidden="true">
-            <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor" /></marker></defs>
+            <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path className="arrowhead" d="M0 0 L8 4 L0 8 z" /></marker></defs>
             {layout.edges.map((e) => <path key={e.id} d={e.path} className="edge" data-kind={e.kind} data-discarded={e.discarded || undefined} markerEnd="url(#arrow)" />)}
           </svg>
           {layout.items.map((p) => (

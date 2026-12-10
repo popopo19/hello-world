@@ -3,6 +3,7 @@ import type { AppState } from '../shared/api';
 import { api, onEvent } from './client';
 import { Inbox } from './components/approval';
 import { Dashboard } from './components/dashboard';
+import { Icon } from './components/icons';
 import { Library } from './components/library';
 import { NewProject } from './components/new-project';
 import { Settings } from './components/settings';
@@ -42,12 +43,12 @@ export function App() {
         <nav className="side">
           <div className="brand">friendship</div>
           <button className="nav" aria-current={page === 'approvals'} onClick={() => setPage('approvals')}>
-            <span>Approvals</span>
+            <span className="lab"><Icon name="inbox" />Approvals</span>
             {waiting > 0 && <span className="badge">{waiting}</span>}
           </button>
-          <button className="nav" aria-current={!project && !['approvals', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}>Agent library</button>
-          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}>Usage</button>
-          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}>Settings</button>
+          <button className="nav" aria-current={!project && !['approvals', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}><span className="lab"><Icon name="library" />Agent library</span></button>
+          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}><span className="lab"><Icon name="usage" />Usage</span></button>
+          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}><span className="lab"><Icon name="settings" />Settings</span></button>
           <div className="side-head">Projects</div>
           {state.projects.map((p) => {
             const here = state.approvals.filter((a) => a.projectId === p.id).length +
