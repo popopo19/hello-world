@@ -2,11 +2,12 @@ import type { AccessMode, AgentInstance, CallStatus, Capability, InstanceStatus,
 
 export const AVAILABLE: { group: string; id: Capability; label: string; help: string }[] = [
   { group: 'Files and commands', id: 'read_files', label: 'Read files', help: 'In its own worktree' },
+  { group: 'Files and commands', id: 'read_project', label: 'Read your project folder', help: 'Read-only, including files not in git yet' },
   { group: 'Files and commands', id: 'write_files', label: 'Write files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
   { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs' },
   { group: 'Git', id: 'git_commit', label: 'Commit', help: 'To its own branch' },
-  { group: 'Git', id: 'read_default_branch', label: 'Read git history', help: "Includes every branch and the repo's git config" },
+  { group: 'Git', id: 'read_default_branch', label: 'Read git history', help: "Every branch, including other agents' work, and the repo's git config" },
   { group: 'Git', id: 'merge', label: 'Merge', help: "Any agent's work, into the project's main branch" },
   { group: 'Other agents', id: 'list_agents', label: 'See other agents', help: 'Who they are, and if they are busy' },
   { group: 'Other agents', id: 'ask_agent', label: 'Message other agents', help: 'And wait for the reply' },

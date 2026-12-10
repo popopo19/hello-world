@@ -34,6 +34,7 @@ export class Store {
   }
   updateTemplate(id: string, patch: Partial<TemplateConfig>): AgentTemplate {
     return this.db.transaction(() => {
+      this.requireTemplate(id);
       const { id: _id, version, ...config } = this.getTemplate(id);
       const parsed = parseTemplate({ ...config, ...patch });
       this.insertVersion(id, version + 1, parsed);
@@ -53,6 +54,16 @@ export class Store {
     return { ...parseTemplate(JSON.parse(r.config)), id, version: r.version };
   }
 
+  /** Throws if it has been deleted from the library. */
+  requireTemplate(id: string): void {
+    if (!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0', id)) throw new Error('That agent is no longer in the library.');
+  }
+  /** Hidden, not erased: past runs still point at it. */
+  archiveTemplate(id: string): void {
+    this.exec('UPDATE agent_templates SET archived = 1 WHERE id = ?', id);
+  }
+  /** Counts deleted ones too. */
+  hasHadTemplates(): boolean { return !!this.one('SELECT 1 FROM agent_templates'); }
   listTemplates(): AgentTemplate[] {
     return this.all('SELECT id FROM agent_templates WHERE archived = 0').map((r) => this.getTemplate(r.id))
       .sort((a, b) => a.name.localeCompare(b.name));

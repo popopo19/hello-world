@@ -44,6 +44,19 @@ async function withModel(answer: Parameters<typeof server>[0], permissions = per
 }
 
 describe('built-in runtime', () => {
+  it('reads the project folder when allowed', async () => {
+    let repo = '';
+    const t = await withModel((_b, n) => [calls(['list_files', { path: repo }], ['read_file', { path: `${repo}/new.txt` }], ['write_file', { path: `${repo}/new.txt`, content: 'no' }]), says('ok')][n - 1]!,
+      perms({ read_files: 'allow', read_project: 'allow', write_files: 'allow' }));
+    repo = t.repo;
+    fs.writeFileSync(path.join(repo, 'new.txt'), 'fresh');
+    await t.go();
+    const [list, read, write] = t.seen[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
+    expect(list.split('\n').sort()).toEqual([`${repo}/a.txt`, `${repo}/new.txt`]);
+    expect(read).toBe('fresh');
+    expect(write).toContain('only read');
+    expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('fresh');
+  });
   it('works a task through with a local model, for free', async () => {
     const t = await withModel((_b, n) => [
       calls(['list_files', {}], ['read_file', { path: 'a.txt' }]),

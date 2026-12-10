@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { addDecision, replaceSection, SECTIONS } from '../context/doc';
 import type { Orchestrator } from '../orchestrator';
 import type { Action, Verdict } from '../permissions/gate';
-import { checkPath } from '../permissions/paths';
+import { checkPath, projectFolder } from '../permissions/paths';
 import { access } from '../permissions/capabilities';
 import { runCommand } from '../sandbox/bwrap';
 import { agentIdentity } from '../workspace/git';
@@ -149,6 +149,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       const r = await runCommand({
         worktree: instance.worktreePath, network: a.network, writable: access(p, 'write_files') === 'allow',
         gitCommonDir: access(p, 'read_default_branch') === 'allow' ? await app.workspaces.commonDir(project) : undefined,
+        projectFolder: access(p, 'read_project') === 'allow' ? projectFolder(project.repoPath, instance.worktreePath) ?? undefined : undefined,
         toolPaths: app.settings.get().toolPaths,
       }, a.command, { timeoutMs: a.timeout_seconds * 1000, signal });
       return { text: [r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), isError: r.exitCode !== 0 };
@@ -172,6 +173,36 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     input: { agent: z.string().optional(), reason: why }, off: 'merge',
     needs: (a) => capability('merge', `merge ${(a.agent ? agentNamed(a.agent) : instance).branch} into ${project.defaultBranch}`, a.reason),
     run: async (a) => `Merged as ${await app.workspaces.merge(project, (a.agent ? agentNamed(a.agent) : instance).branch, agentIdentity(instance.name))}.`,
+  });
+
+  tool('read_agent_work', {
+    description: `Read what another agent has committed, without needing access to its worktree. Without path: its commits, files, and diff against ${project.defaultBranch}. ` +
+      'With path: that whole file as it is on its branch. Use this to review or build on their work.',
+    input: {
+      agent: z.string(), path: z.string().min(1).optional(),
+      offset: z.number().int().min(1).default(1).describe('First line'), limit: z.number().int().min(1).max(2000).default(1000),
+    },
+    off: 'read_default_branch',
+    needs: (a) => { agentNamed(a.agent); return capability('read_default_branch', `read ${a.agent}'s work${a.path ? `: ${a.path}` : ''}`); },
+    run: async (a) => {
+      const other = agentNamed(a.agent);
+      const page = (s: string) => {
+        const lines = s.split('\n');
+        let end = a.offset - 1, size = 0;
+        while (end < lines.length && end - a.offset + 1 < a.limit && (size += lines[end]!.length + 1) <= 60_000) end++;
+        // A single line can be too long to show at all.
+        if (end === a.offset - 1 && end < lines.length) return `${lines[end]!.slice(0, 60_000)}\n[rest of line ${end + 1} not shown]`;
+        return lines.slice(a.offset - 1, end).join('\n') + (end < lines.length ? `\n[${lines.length - end} more lines; continue with offset ${end + 1}]` : '');
+      };
+      if (a.path) return page(await app.workspaces.fileAt(project, other, a.path));
+      const { dirty } = await app.workspaces.progress(project, other);
+      const { commits, files } = await app.workspaces.overview(project, other);
+      return page([
+        ...(dirty ? [`Note: ${other.name} also has uncommitted changes, which are not shown. Ask it to commit them.`, ''] : []),
+        `Branch ${other.branch}`, '', `Commits not in ${project.defaultBranch}:`, commits || '(none)', '', 'Files:', files || '(none)', '',
+        `Diff against ${project.defaultBranch}:`, await app.workspaces.diff(project, other) || '(none)',
+      ].join('\n'));
+    },
   });
 
   tool('list_agents', {
@@ -260,7 +291,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
     // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
     const at = (p: string, op: 'read' | 'write') => {
-      const c = checkPath(instance.worktreePath, p, op);
+      const c = checkPath(instance.worktreePath, p, op, projectFolder(project.repoPath, instance.worktreePath));
       if (!c.ok) throw new Error(c.message);
       return c.path;
     };
@@ -271,7 +302,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       return fs.readFileSync(full, 'utf8');
     };
     tool('read_file', {
-      description: 'Read a text file in your worktree. Paths are relative to it.',
+      description: 'Read a text file. Paths are relative to your worktree.',
       input: { path: z.string(), offset: z.number().int().min(1).default(1).describe('First line'), limit: z.number().int().min(1).max(2000).default(2000) },
       off: 'read_files', needs: (a) => file('read', 'read_file', a.path),
       run: (a) => inTurn(async () => {
@@ -302,17 +333,19 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       }),
     });
     tool('list_files', {
-      description: 'List files under a folder in your worktree, skipping .git and node_modules.', input: { path: z.string().default('.') },
+      description: 'List files under a folder, skipping .git and node_modules. Paths are relative to your worktree.', input: { path: z.string().default('.') },
       off: 'read_files', needs: (a) => file('read', 'list_files', a.path),
       run: (a) => inTurn(async () => {
         const root = at(a.path, 'read');
         const found: string[] = [];
+        const top = fs.realpathSync(instance.worktreePath);
+        const shown = (full: string) => (full.startsWith(top + '/') ? path.relative(top, full) : full);
         const queue = [root];
         for (let dir = queue.shift(); dir !== undefined && found.length < 1000; dir = queue.shift()) {
           for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
             if (e.name === '.git' || e.name === 'node_modules') continue;
             const full = path.join(dir, e.name);
-            if (e.isDirectory()) queue.push(full); else found.push(path.relative(fs.realpathSync(instance.worktreePath), full));
+            if (e.isDirectory()) queue.push(full); else found.push(shown(full));
           }
         }
         return found.slice(0, 1000).join('\n') + (found.length >= 1000 ? '\n[more files not shown]' : '') || 'No files.';

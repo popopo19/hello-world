@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { access, commandAccess, effectivePermissions, parsePermissions } from '../src/core/permissions/capabilities';
 import { commandMatches } from '../src/core/permissions/commands';
-import { checkPath } from '../src/core/permissions/paths';
+import { checkPath, projectFolder } from '../src/core/permissions/paths';
 import type { Action } from '../src/core/permissions/gate';
 import { claudeToolActions } from '../src/core/mcp/server';
 import { CAPABILITIES, type ApprovalDecision } from '../src/shared/types';
@@ -62,6 +63,37 @@ describe('worktree confinement', () => {
   it('allows absolute paths inside the worktree', () => {
     const { wt } = tree();
     expect(checkPath(wt, path.join(wt, 'a.txt'), 'write').ok).toBe(true);
+  });
+});
+
+describe('the project folder', () => {
+  it('can be read when shared, but never written, and its git data and links out stay hidden', async () => {
+    const { repo, agent, dir } = await setup();
+    fs.writeFileSync(path.join(dir, 'secret'), '');
+    fs.symlinkSync(path.join(dir, 'secret'), path.join(repo, 'link'));
+    const check = (p: string, op: 'read' | 'write' = 'read') => checkPath(agent.worktreePath, p, op, repo);
+    expect(check(path.join(repo, 'a.txt'))).toMatchObject({ ok: true, shared: true });
+    expect(check('a.txt')).toMatchObject({ ok: true, shared: false });
+    for (const p of ['link', '.git/config', '../secret']) expect(check(path.join(repo, p)).ok).toBe(false);
+    expect(check(path.join(repo, 'a.txt'), 'write').ok).toBe(false);
+    expect(checkPath(agent.worktreePath, path.join(repo, 'a.txt'), 'read').ok).toBe(false);
+  });
+  it('is never the home folder, a login, or one holding the worktree', async () => {
+    const { repo, agent, dir } = await setup();
+    expect(projectFolder(repo, agent.worktreePath)).toBe(repo);
+    for (const p of [os.homedir(), '/', dir, path.join(os.homedir(), '.claude'), path.join(os.homedir(), '.ssh/x')]) expect(projectFolder(p, agent.worktreePath)).toBeNull();
+  });
+  it('asks, can be allowed, and can be turned off', async () => {
+    const { app, agent, repo } = await setup({ permissions: perms({ read_files: 'allow' }) });
+    const { run } = app.startRun(agent.id, 'x');
+    const read = () => app.gate.authorize(run.id, { kind: 'file', op: 'read', path: path.join(repo, 'a.txt'), tool: 'Read' });
+    const first = read();
+    expect(app.approvals.list()).toMatchObject([{ payload: { missing: ['read_project'] } }]);
+    app.approvals.resolve(app.approvals.list()[0]!.id, { approved: true, scope: 'always' });
+    expect(await first).toEqual({ ok: true });
+    expect(await read()).toEqual({ ok: true });
+    app.setOverrides(agent.id, perms({ read_project: 'deny' }));
+    expect(await read()).toMatchObject({ ok: false, message: expect.stringContaining('turned off') });
   });
 });
 

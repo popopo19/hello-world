@@ -2,6 +2,7 @@ import type { NamedCall, Project } from '../../shared/types';
 import { api } from '../client';
 import { useLive } from '../hooks';
 import { CALL, count, duration, when } from '../labels';
+import { Markdown } from './markdown';
 
 export function Calls({ project }: { project: Project }) {
   const data = useLive(project.id, () => api.callTimeline(project.id));
@@ -50,9 +51,9 @@ function CallView({ call, parent }: { call: NamedCall; parent?: NamedCall }) {
         {call.tokens > 0 && `, ${count(call.tokens)} tokens`}
         {parent && `, while working for ${parent.caller}`}
       </small>
-      <div className="say">{call.message}</div>
+      <Markdown text={call.message} />
       <p className="hint">Why: {call.reason}</p>
-      {result && <details className="tool" data-error={call.error ? true : undefined}><summary><span className="tool-name">{call.error ? 'Error' : 'Reply'}</span> <code>{result.split('\n')[0]}</code></summary><pre className="output">{result}</pre></details>}
+      {result && <details className="tool" data-error={call.error ? true : undefined}><summary><span className="tool-name">{call.error ? 'Error' : 'Reply'}</span> <code>{result.split('\n')[0]}</code></summary>{call.error ? <pre className="output">{result}</pre> : <div className="output"><Markdown text={result} /></div>}</details>}
     </article>
   );
 }

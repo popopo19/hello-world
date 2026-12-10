@@ -1,7 +1,7 @@
 /** Domain types shared by the core and (from milestone 2) the renderer. */
 
 export const CAPABILITIES = [
-  'read_files', 'write_files', 'run_commands', 'network',
+  'read_files', 'read_project', 'write_files', 'run_commands', 'network',
   'git_commit', 'read_default_branch', 'merge',
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',

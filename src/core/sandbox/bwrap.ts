@@ -28,6 +28,14 @@ export function toolPathArgs(paths: string[] = []): string[] {
   return [...found.flatMap((p) => ['--ro-bind', p, p]), '--setenv', 'PATH', [...bins, '/usr/bin'].join(':')];
 }
 
+/** The user's project folder, read-only and without its git data. */
+function projectArgs(folder?: string): string[] {
+  if (!folder) return [];
+  const dotGit = path.join(folder, '.git');
+  const stat = fs.lstatSync(dotGit, { throwIfNoEntry: false });
+  return ['--ro-bind', folder, folder, ...(!stat ? [] : stat.isDirectory() ? ['--tmpfs', dotGit] : ['--ro-bind', '/dev/null', dotGit])];
+}
+
 function worktreeArgs(worktree: string, writable: boolean): string[] {
   const dotGit = path.join(worktree, '.git');
   return [writable ? '--bind' : '--ro-bind', worktree, worktree, '--ro-bind', dotGit, dotGit, '--chdir', worktree];
@@ -39,12 +47,14 @@ export interface CommandSandbox {
   network: boolean;
   /** The repo's .git folder, if the agent may read history. Mounted read-only. */
   gitCommonDir?: string;
+  /** The user's project folder, if the agent may read it. */
+  projectFolder?: string;
   toolPaths?: string[];
 }
 
 export function commandSandboxArgs(s: CommandSandbox, command: string): string[] {
   return [
-    ...base(s.network), ...toolPathArgs(s.toolPaths),
+    ...base(s.network), ...toolPathArgs(s.toolPaths), ...projectArgs(s.projectFolder),
     ...(s.gitCommonDir ? ['--ro-bind', s.gitCommonDir, s.gitCommonDir, '--setenv', 'GIT_OPTIONAL_LOCKS', '0'] : []),
     ...worktreeArgs(s.worktree, s.writable),
     '/usr/bin/bash', '-c', command,
@@ -55,6 +65,7 @@ export interface RuntimeSandbox {
   /** Left out for a process that needs no project files. */
   worktree?: string;
   readOnly?: boolean;
+  projectFolder?: string;
   /** Files in the worktree that appear empty. */
   hidden?: string[];
   toolPaths?: string[];
@@ -70,6 +81,7 @@ export function runtimeSandboxArgs(s: RuntimeSandbox, argv: string[]): string[] 
   return [
     ...base(true),
     ...s.files.flatMap(([fd, to]) => ['--perms', '0600', '--file', String(fd), to]),
+    ...projectArgs(s.projectFolder),
     ...s.binds.flatMap(([from, to]) => ['--bind', from, to]),
     ...s.roBinds.flatMap(([from, to]) => ['--ro-bind', from, to]),
     ...(s.toolPaths?.length ? toolPathArgs(s.toolPaths) : []),

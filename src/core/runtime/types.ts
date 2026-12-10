@@ -16,6 +16,8 @@ export interface RuntimeContext {
   /** For servers the user added. */
   baseUrl?: string;
   permissions: PermissionSet;
+  /** The user's project folder, unless the agent may never read it. Each read is still checked. */
+  projectFolder?: string;
   /** Stop before spending more than this. */
   maxCostUsd?: number;
   toolPaths: string[];

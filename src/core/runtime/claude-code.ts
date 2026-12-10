@@ -31,6 +31,8 @@ export function claudeArgs(context: RuntimeContext, sessionId?: string): string[
     }),
     // Resumed sessions get the current template's prompt, not the recorded one.
     '--system-prompt-snapshot', 'off',
+    // Still asks our handler for each read; this only makes the folder reachable.
+    ...(context.projectFolder ? [`--add-dir=${context.projectFolder}`] : []),
     `--model=${context.model}`,
     `--append-system-prompt=${context.systemPrompt}`,
     ...(context.maxCostUsd !== undefined ? [`--max-budget-usd=${context.maxCostUsd.toFixed(4)}`] : []),
@@ -57,7 +59,7 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
     const sessions = path.join(context.stateDir, 'claude-sessions');
     fs.mkdirSync(sessions, { recursive: true, mode: 0o700 });
     const child = this.child = spawnClaude(claudeArgs(context, sessionId), {
-      worktree: context.worktree, apiKey: context.apiKey,
+      worktree: context.worktree, projectFolder: context.projectFolder, apiKey: context.apiKey,
       // The agent's sessions are kept apart from the user's.
       binds: [[sessions, path.join(os.homedir(), '.claude/projects')]],
       roBinds: [[BRIDGE, '/opt/friendship/bridge.mjs'], [context.mcpSocket, '/opt/friendship/mcp.sock']],
@@ -96,7 +98,7 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
 }
 
 function spawnClaude(args: string[], o: {
-  worktree?: string; apiKey?: string; binds?: [string, string][]; roBinds?: [string, string][];
+  worktree?: string; projectFolder?: string; apiKey?: string; binds?: [string, string][]; roBinds?: [string, string][];
 }): ChildProcess {
   const home = os.homedir();
   const config = path.join(home, '.claude');
@@ -105,6 +107,7 @@ function spawnClaude(args: string[], o: {
   try {
     return spawn('/usr/bin/bwrap', runtimeSandboxArgs({
       worktree: o.worktree,
+      projectFolder: o.projectFolder,
       files: [[3, path.join(home, '.claude.json')]],
       // ~/.claude must be writable for login refresh.
       binds: [[config, config], ...(o.binds ?? [])],

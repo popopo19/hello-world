@@ -194,7 +194,7 @@ export class Calls {
     const { ahead, dirty } = await this.app.workspaces.progress(project, callee).catch(() => ({ ahead: 0, dirty: false }));
     if (!ahead && !dirty) return '';
     const parts = [ahead && `${ahead} commit${ahead === 1 ? '' : 's'} not yet in ${project.defaultBranch}`, dirty && 'uncommitted changes'].filter(Boolean);
-    return `[${callee.name}'s branch ${callee.branch} has ${parts.join(' and ')}.]`;
+    return `[${callee.name}'s branch ${callee.branch} has ${parts.join(' and ')}. read_agent_work shows what is committed.]`;
   }
 
   private fail(call: Call, error: Error): void {

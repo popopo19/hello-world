@@ -3,6 +3,7 @@ import type { Project } from '../../shared/types';
 import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
+import { Markdown } from './markdown';
 
 export function Board({ project }: { project: Project }) {
   const posts = useLive(project.id, () => api.listPosts(project.id));
@@ -20,7 +21,7 @@ export function Board({ project }: { project: Project }) {
         {posts?.toReversed().map((p) => (
           <article key={p.id} className="entry">
             <div className="row"><b>{p.instanceId ? p.author : 'You'}</b><small>{when(p.createdAt)}</small></div>
-            <div className="say">{p.text}</div>
+            <Markdown text={p.text} />
             {p.tags.length > 0 && <small>{p.tags.map((t) => `#${t}`).join(' ')}</small>}
           </article>
         ))}

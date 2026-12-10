@@ -17,6 +17,18 @@ class ScriptedAgent implements RuntimeAdapter {
     const task = input.includes('another agent on this project') ? 'answer' : input.trim().split('\n').at(-1)!;
     yield { type: 'session', sessionId: resumed ?? 'e2e-session' };
     yield { type: 'text', text: resumed ? 'Picking up where I left off.' : 'Starting.' };
+    if (task === 'markdown') {
+      for (const n of [1, 2, 3, 4]) {
+        yield { type: 'tool_use', id: `r${n}`, tool: 'Read', input: { file_path: `src/file${n}.ts` } };
+        yield { type: 'tool_result', id: `r${n}`, output: 'x', isError: false };
+      }
+      yield { type: 'text', text: [
+        '# Plan', 'I read the **four files**. The bug is in `file2.ts`, which [the docs](https://example.com/) warn about, see [here](src/file2.ts).', '',
+        '- [x] Find the bug', '- [ ] Fix it', '', '| File | Problem |', '|---|---|', '| `file2.ts` | Off by one |', '',
+        '## The fix', '1. Change the constant', '2. Run the tests', '', '```ts', 'const a = 1;', '```', '', '> Check this first.', '',
+        '<b>raw</b> ![a chart](https://example.com/x.png) [bad](javascript:alert(1))',
+      ].join('\n') };
+    }
     if (task === 'wait') await sleep(60_000, null, { signal: this.stop.signal });
     if (task === 'fail') throw new Error('The model is unavailable.');
     if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }

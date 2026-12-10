@@ -1,8 +1,8 @@
 import type { Approvals } from '../approvals';
 import type { Store } from '../store';
-import type { AccessMode, AuditEntry, Capability, PermissionSet } from '../../shared/types';
+import type { AccessMode, AgentInstance, AuditEntry, Capability, PermissionSet } from '../../shared/types';
 import { access, commandAccess, effectivePermissions } from './capabilities';
-import { checkPath } from './paths';
+import { checkPath, type PathCheck, projectFolder } from './paths';
 
 export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
@@ -27,7 +27,7 @@ export class PermissionGate {
     const log = (outcome: AuditEntry['outcome'], detail = '') =>
       this.store.audit({ instanceId: instance.id, runId, action: summary, outcome, detail });
 
-    const hardRule = () => action.kind === 'file' ? checkPath(instance.worktreePath, action.path, action.op) : null;
+    const hardRule = () => action.kind === 'file' ? this.checkFile(instance, action) : null;
     const stop = (): Verdict | null => {
       if (signal?.aborted || this.store.getRun(runId).status !== 'running') return blocked('Blocked: this run has ended.');
       const rule = hardRule();
@@ -78,6 +78,10 @@ export class PermissionGate {
     }
   }
 
+  private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>): PathCheck {
+    return checkPath(instance.worktreePath, a.path, a.op, projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath));
+  }
+
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
     const p = this.permissions(runId);
     const needs: { capability: Capability; access: AccessMode }[] = [];
@@ -85,6 +89,8 @@ export class PermissionGate {
       case 'file': {
         const capability = action.op === 'read' ? 'read_files' : 'write_files';
         needs.push({ capability, access: access(p, capability) });
+        const where = this.checkFile(this.store.getInstance(this.store.getRun(runId).instanceId), action);
+        if (where.ok && where.shared) needs.push({ capability: 'read_project', access: access(p, 'read_project') });
         break;
       }
       case 'command':

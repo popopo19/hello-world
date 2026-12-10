@@ -346,3 +346,43 @@ describe('what the user sees', () => {
     await finished;
   });
 });
+
+describe("reading another agent's work", () => {
+  const read = (args: object) => (_s: FakeRuntime, c: RuntimeContext) =>
+    withTools(c.mcpSocket, async (call) => (await call('read_agent_work', { agent: 'b', ...args })).text);
+  // As a reviewer is often set up: may read history, may not run anything.
+  const reviewer = perms({ read_default_branch: 'allow', run_commands: 'deny' });
+  async function reviewing(args: object, permissions = reviewer) {
+    const t = await team({ a: read(args), b: async () => '' }, permissions);
+    const b = t.app.store.getInstance(t.ids.b!);
+    fs.writeFileSync(path.join(b.worktreePath, 'new.txt'), 'one\ntwo\nthree');
+    await t.app.commitAsUser(t.ids.b!, 'Add new');
+    fs.writeFileSync(path.join(b.worktreePath, 'draft.txt'), 'unfinished');
+    return { ...t, b, out: async () => (await t.start('a').finished).output! };
+  }
+  it('shows commits, files and the diff, and mentions what is not committed', async () => {
+    const out = await (await reviewing({})).out();
+    for (const s of ['Add new', 'a.txt\nnew.txt', '+two', 'uncommitted changes']) expect(out).toContain(s);
+    expect(out).not.toContain('unfinished');
+  });
+  it('shows one file, or part of it', async () => {
+    expect(await (await reviewing({ path: 'new.txt' })).out()).toBe('one\ntwo\nthree');
+    expect(await (await reviewing({ path: './new.txt', offset: 2, limit: 1 })).out()).toMatch(/^two\n\[1 more lines; continue with offset 3\]$/);
+  });
+  it('accepts a path in the other worktree, which is how agents tell each other', async () => {
+    const t = await reviewing({ path: 'PLACEHOLDER' });
+    expect(await t.app.workspaces.fileAt(t.project, t.b, path.join(t.b.worktreePath, 'new.txt'))).toContain('one');
+  });
+  it.each(['draft.txt', '../x', '/etc/passwd', '.git/config', '.'])('does not show %s', async (p) => {
+    expect(await (await reviewing({ path: p })).out()).toMatch(/no file|is not in/);
+  });
+  it('needs permission', async () => {
+    const t = await reviewing({}, perms());
+    const { finished } = t.start('a');
+    await t.asks();
+    expect(t.pending()[0]).toMatchObject({ payload: { missing: ['read_default_branch'] } });
+    t.answer({ approved: false });
+    expect((await finished).output).toContain('Denied');
+    expect(await (await reviewing({}, perms({ read_default_branch: 'deny' }))).out()).toMatch(/not found/i);
+  });
+});

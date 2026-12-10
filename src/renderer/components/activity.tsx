@@ -4,6 +4,7 @@ import { api, onEvent } from '../client';
 import { NumberInput, useAction } from '../hooks';
 import { duration, RUN, shorten } from '../labels';
 import { ApprovalCard } from './approval';
+import { Markdown } from './markdown';
 
 export function Activity({ agent, approvals, overdue, visible }: { agent: AgentInstance; approvals: ApprovalRequest[]; overdue: string[]; visible: boolean }) {
   const [runs, setRuns] = useState<Run[] | null>(null);
@@ -82,7 +83,7 @@ function Composer(props: {
   };
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-      <textarea rows={3} aria-label={`Task for ${props.agent.name}`} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea rows={2} aria-label={`Task for ${props.agent.name}`} value={text} onChange={(e) => setText(e.target.value)}
         placeholder={canResume && !fresh ? `Reply to ${props.agent.name}` : `Give ${props.agent.name} a task`}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
       <div className="row">
@@ -118,9 +119,17 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
   return (
     <article className="run">
       <div className="task">{run.input}</div>
-      {events.map(({ id, event }) =>
-        event.type === 'text' ? <div key={id} className="say">{event.text}</div>
-        : event.type === 'tool_use' ? <Tool key={id} agent={agent} use={event} result={results.get(event.id)} /> : null)}
+      {blocks(events).map((b) => {
+        if (b.text !== undefined) return <Markdown key={b.id} text={b.text} />;
+        const tools = b.tools.map((use) => <Tool key={use.id} agent={agent} use={use} result={results.get(use.id)} />);
+        return tools.length < 3 ? <div key={b.id} className="tools">{tools}</div> : (
+          <details key={b.id} className="tools">
+            <summary>{tools.length} steps, last: {toolName(b.tools.at(-1)!)}{b.tools.some((u) => !results.has(u.id)) && run.status === 'running' && '…'}
+              {b.tools.some((u) => results.get(u.id)?.isError) && <span className="bad"> (some failed)</span>}</summary>
+            {tools}
+          </details>
+        );
+      })}
       {run.status !== 'running' && (
         <div className="outcome" data-status={run.status}>
           {RUN[run.status]}{run.endedAt && ` in ${duration(run.endedAt - run.startedAt)}`}
@@ -131,12 +140,27 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
   );
 }
 
+type Block = { id: number; text: string } | { id: number; text?: undefined; tools: Use[] };
+
+/** What the agent said, with the tools it used in between gathered together. */
+function blocks(events: StoredEvent[]): Block[] {
+  const out: Block[] = [];
+  for (const { id, event } of events) {
+    const last = out.at(-1);
+    if (event.type === 'text') { if (event.text.trim()) out.push({ id, text: event.text }); }
+    else if (event.type === 'tool_use') { if (last && last.text === undefined) last.tools.push(event); else out.push({ id, tools: [event] }); }
+  }
+  return out;
+}
+
+const toolName = (u: Use) => u.tool.replace(/^mcp__friendship__/, '').replaceAll('_', ' ');
+
 type Use = Extract<RuntimeEvent, { type: 'tool_use' }>;
 type Result = Extract<RuntimeEvent, { type: 'tool_result' }>;
 
 function Tool({ agent, use, result }: { agent: AgentInstance; use: Use; result?: Result }) {
   const input = (use.input ?? {}) as Record<string, unknown>;
-  const name = use.tool.replace(/^mcp__friendship__/, '').replaceAll('_', ' ');
+  const name = toolName(use);
   const main = [input.command, input.file_path, input.pattern, input.message, input.path].find((v) => typeof v === 'string') as string | undefined;
   return (
     <details className="tool" data-error={result?.isError || undefined}>

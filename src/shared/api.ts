@@ -17,6 +17,8 @@ export interface Api {
   getState(): AppState;
   createTemplate(config: TemplateConfig): AgentTemplate;
   updateTemplate(id: string, config: TemplateConfig): AgentTemplate;
+  /** Refused while a project uses it. */
+  deleteTemplate(id: string): void;
   templateVersions(id: string): TemplateVersion[];
   /** Opens a folder picker. null = the user cancelled. */
   pickRepo(): RepoInfo | null;

@@ -61,7 +61,7 @@ export function App() {
           ? <Inbox state={state} open={(a) => show(a.projectId, a.id)} />
           : page === 'usage' ? <Usage state={state} />
           : page === 'settings' ? <Settings />
-          : <Library templates={state.templates} />}
+          : <Library state={state} />}
       </div>
       {creating && (
         <NewProject onClose={() => setCreating(false)}

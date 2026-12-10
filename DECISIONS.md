@@ -9,7 +9,8 @@ Choices the spec does not cover, or where you settled an ambiguity.
 
 ## Permissions
 - **Three states:** granted, not granted (asks), and turned off (blocked without asking).
-- **Some rules cannot be granted.** Agent file tools never leave the worktree, symlinks included.
+- **Some rules cannot be granted.** Agents never write outside their worktree, symlinks included.
+- **Reading your project folder is a grant** (`read_project`), so agents can see files you have not committed. It is read-only and leaves out `.git`. It is unavailable if the folder is your home folder or holds a login.
 - **Grants are read on every action,** so revoking one works mid-run. The template version stays fixed for the run; agent overrides are live.
 - **"Always" is narrow.** For a command it allows that exact command, not all commands.
 - **Command allowlist:** an exact command, or a prefix ending in ` *`. A wildcard never matches shell syntax, so `npm test *` does not allow `npm test; rm x`.
@@ -25,10 +26,12 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **The app makes commits, when an agent calls `git_commit`.** Worktrees share the repo's `.git`, so an agent running git itself could move `main`. Agents never get write access to it.
 - **The app runs git without hooks, and ignores your global git config,** because agents control the files. So pre-commit hooks and Git LFS do not run on agent commits.
 - **Nested git repos are refused** at commit time; their config could run programs.
+- **Agents review each other through `read_agent_work`,** which shows committed work only and needs `read_default_branch`, but not permission to run commands.
 - **`read_default_branch` exposes all history,** including other agents' branches and `.git/config`. If a remote URL contains a token, do not grant it.
 - **Deleting an agent keeps its branch.** Reusing the name creates `name-2`.
 
 ## Data
+- **An agent in the library can be deleted only when no project uses it.**
 - **Deleted agents are hidden, not erased,** so past runs and logs stay readable.
 - **After a crash,** running runs become cancelled and waiting approvals are dropped. Sessions can be resumed.
 - **Costs on a Claude subscription are estimates** reported by the CLI.
@@ -40,6 +43,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Example agents (Implementer, Reviewer) ship with nothing allowed.** So does Lead, added in milestone 3.
 - **A new task continues the agent's last conversation** unless you tick "Start fresh". A fresh start still gets the agent's memory.
 - **An agent override can also be "Ask me",** to take back something its template allows.
+- **What agents write is shown as Markdown.** Images in it are never loaded, because an image's address could carry project data out. Raw HTML is shown as text, and web links open in your browser.
 - **Data lives in `~/.local/share/friendship`,** or `FRIENDSHIP_DATA_DIR`.
 
 ## Calls between agents (milestone 3)

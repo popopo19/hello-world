@@ -113,6 +113,17 @@ describe('command sandbox', () => {
     expect((await run(agent.worktreePath, cmd, { network: true })).output).toBe('hi');
     server.close();
   });
+  it('shows the project folder only when granted, read-only and without git data', async () => {
+    const { agent, repo } = await setup();
+    fs.writeFileSync(path.join(repo, 'new.txt'), 'fresh');
+    expect((await run(agent.worktreePath, `cat ${repo}/new.txt`)).exitCode).not.toBe(0);
+    const o = { projectFolder: repo };
+    expect((await run(agent.worktreePath, `cat ${repo}/new.txt`, o)).output).toBe('fresh');
+    expect((await run(agent.worktreePath, `ls -A ${repo}/.git`, o)).output).toBe('');
+    expect((await run(agent.worktreePath, `echo x > ${repo}/new.txt`, o)).exitCode).not.toBe(0);
+    expect((await run(agent.worktreePath, 'echo ok > mine.txt', o)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('fresh');
+  });
   it('shows git history only when granted, and read-only', async () => {
     const { agent, app, project, repo } = await setup();
     expect((await run(agent.worktreePath, 'git show main:a.txt')).exitCode).not.toBe(0);

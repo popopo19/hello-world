@@ -6,6 +6,7 @@ import { migrate, openDb } from '../src/core/db';
 import { MIGRATIONS } from '../src/core/db/migrations';
 import { claudeArgs, parseClaudeLine } from '../src/core/runtime/claude-code';
 import { Store } from '../src/core/store';
+import { seedTemplates } from '../src/main/seed';
 import { perms, setup, sh, tempDir, withTools } from './helpers';
 
 describe('database', () => {
@@ -32,6 +33,29 @@ describe('database', () => {
     expect(other.getRun(run.id).status).toBe('cancelled');
     expect(other.getInstance(agent.id).status).toBe('idle');
     expect(other.listApprovals('pending')).toHaveLength(0);
+  });
+});
+
+describe('deleting an agent from the library', () => {
+  it('is refused while a project uses it, then keeps history', async () => {
+    const { app, agent, project, t } = await setup({ loop: async () => 'ok' });
+    const run = await app.startRun(agent.id, 'x').finished;
+    expect(() => app.deleteTemplate(t.id)).toThrow('Worker in Demo');
+    expect(app.store.listTemplates()).toHaveLength(1);
+    await app.deleteAgent(agent.id, { discardUncommitted: true });
+    app.deleteTemplate(t.id);
+    expect(app.store.listTemplates()).toEqual([]);
+    expect(app.store.getRun(run.id).output).toBe('ok');
+    await expect(app.addAgent(project.id, t.id, 'Again')).rejects.toThrow(/no longer in the library/);
+    expect(() => app.store.updateTemplate(t.id, { name: 'x' })).toThrow(/no longer in the library/);
+    expect(() => app.deleteTemplate(t.id)).toThrow(/no longer in the library/);
+  });
+  it('does not bring the examples back once all are deleted', async () => {
+    const { app, agent, t } = await setup();
+    await app.deleteAgent(agent.id, { discardUncommitted: true });
+    app.deleteTemplate(t.id);
+    seedTemplates(app.store);
+    expect(app.store.listTemplates()).toEqual([]);
   });
 });
 

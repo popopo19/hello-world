@@ -3,6 +3,7 @@ import type { AgentInstance, MemoryEntry } from '../../shared/types';
 import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
+import { Markdown } from './markdown';
 
 const TYPE: Record<MemoryEntry['type'], string> = { summary: 'Task summary', fact: 'Saved by the agent', compacted: 'Merged from older entries' };
 
@@ -30,7 +31,7 @@ function Entry({ agent, entry }: { agent: AgentInstance; entry: MemoryEntry }) {
           <button className="link danger" disabled={busy} onClick={() => act(() => api.deleteMemory(agent.id, entry.id))}>Delete</button>
         </span>}
       </div>
-      {draft === null ? <div className="say">{entry.text}</div> : <>
+      {draft === null ? <Markdown text={entry.text} /> : <>
         <textarea aria-label="Memory" rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <div className="actions">
           <button onClick={() => setDraft(null)}>Cancel</button>

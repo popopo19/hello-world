@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session, shell } from 'electron';
 import { Orchestrator } from '../core/orchestrator';
 import type { Completer } from '../core/context/memory';
 import type { RuntimeFactory } from '../core/runtime/types';
@@ -54,7 +54,11 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Nothing opens inside the app. Web links the user clicks go to their browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url).catch(() => {});
+    return { action: 'deny' };
+  });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.focus(); });
 

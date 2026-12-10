@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { AppState } from '../../shared/api';
 import type { AgentTemplate, RuntimeInfo, SettingsView, TemplateConfig, TemplateVersion } from '../../shared/types';
 import { api } from '../client';
-import { NumberInput, useAction, useOnce } from '../hooks';
+import { Dialog, NumberInput, useAction, useOnce } from '../hooks';
 import { PermissionEditor } from './permissions';
 import { MODELS, providersFor, warnings } from './runtime';
 
@@ -14,29 +15,58 @@ const blank: TemplateConfig = {
 };
 const configOf = ({ id: _id, version: _version, ...config }: AgentTemplate): TemplateConfig => config;
 
-export function Library({ templates }: { templates: AgentTemplate[] }) {
+export function Library({ state }: { state: AppState }) {
+  const { templates } = state;
   const [selected, setSelected] = useState<string | null>(templates[0]?.id ?? null); // null = a new one
-  const template = templates.find((t) => t.id === selected);
+  // Falls back to the first one when the selected one has been deleted.
+  const template = selected === null ? undefined : templates.find((t) => t.id === selected) ?? templates[0];
+  const [deleting, setDeleting] = useState<AgentTemplate | null>(null);
   const setup = useOnce(loadSetup);
   return (
     <main className="split">
       <section className="list">
         <h1>Agent library</h1>
         {templates.map((t) => (
-          <button key={t.id} className="item" aria-current={t.id === selected} onClick={() => setSelected(t.id)}>
+          <button key={t.id} className="item" aria-current={t.id === template?.id} onClick={() => setSelected(t.id)}>
             <span className="row"><b className="clip">{t.name}</b><small>v{t.version}</small></span>
             <small className="clip">{t.description}</small>
           </button>
         ))}
-        <button className="nav quiet" aria-current={selected === null} onClick={() => setSelected(null)}>+ New agent</button>
+        <button className="nav quiet" aria-current={!template} onClick={() => setSelected(null)}>+ New agent</button>
       </section>
       {/* Keyed by version too, so saving reloads the form from what was stored. */}
-      {setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={setSelected} />}
+      {setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={setSelected} onDelete={setDeleting} />}
+      {deleting && <DeleteTemplate template={deleting} state={state} onClose={() => setDeleting(null)} />}
     </main>
   );
 }
 
-function TemplateForm({ template, setup, onSaved }: { template?: AgentTemplate; setup: Setup; onSaved: (id: string) => void }) {
+function DeleteTemplate({ template, state, onClose }: { template: AgentTemplate; state: AppState; onClose: () => void }) {
+  const { busy, act } = useAction();
+  const users = state.agents.filter((a) => a.templateId === template.id);
+  if (users.length) {
+    return (
+      <Dialog title={`${template.name} is in use`} onClose={onClose}>
+        <p>Remove it from these projects first, on the agent's Permissions tab:</p>
+        <ul>{users.map((a) => <li key={a.id}>{a.name} in {state.projects.find((p) => p.id === a.projectId)?.name}</li>)}</ul>
+        <div className="actions"><button className="primary" onClick={onClose}>OK</button></div>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title={`Delete ${template.name}?`} onClose={onClose}>
+      <p>This deletes all its versions from your library and cannot be undone. Past tasks and their costs are kept.</p>
+      <div className="actions">
+        <button onClick={onClose}>Cancel</button>
+        <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTemplate(template.id); onClose(); })}>Delete agent</button>
+      </div>
+    </Dialog>
+  );
+}
+
+function TemplateForm({ template, setup, onSaved, onDelete }: {
+  template?: AgentTemplate; setup: Setup; onSaved: (id: string) => void; onDelete: (t: AgentTemplate) => void;
+}) {
   const { runtimes, view } = setup;
   const initial = template ? configOf(template) : { ...blank, expectedDurationMs: view.settings.expectedDurationMin * 60_000 };
   const [form, setForm] = useState(initial);
@@ -121,7 +151,10 @@ function TemplateForm({ template, setup, onSaved }: { template?: AgentTemplate; 
       </div>
       <footer className="row">
         <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
+        <span className="links">
+        {template && <button type="button" className="danger" onClick={() => onDelete(template)}>Delete agent…</button>}
         <button className="primary" disabled={busy || !dirty || !form.name.trim()}>{template ? `Save as v${versions[0] ? versions[0].version + 1 : template.version + 1}` : 'Create agent'}</button>
+        </span>
       </footer>
     </form>
   );

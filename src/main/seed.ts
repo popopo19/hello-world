@@ -9,7 +9,7 @@ const example = (name: string, description: string, systemPrompt: string): Templ
 
 /** Editable starting points. Only on first launch. */
 export function seedTemplates(store: Store): void {
-  if (store.listTemplates().length) return;
+  if (store.hasHadTemplates()) return;
   store.createTemplate(example('Implementer', 'Writes code for one task at a time.',
     'You are a careful software engineer. Understand the existing code before you change it. Keep changes small and focused on the task, ' +
     'follow the conventions around you, and check your work. Finish with a short summary of what you changed and anything left to do.'));

@@ -25,6 +25,7 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     }),
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),
     updateTemplate: (id, config) => thenChanged(store.updateTemplate(str.parse(id), parseTemplate(config))),
+    deleteTemplate: (id) => thenChanged(app.deleteTemplate(str.parse(id))),
     templateVersions: (id) => store.templateVersions(str.parse(id)),
     pickRepo: async () => {
       const folder = await opts.pickFolder();

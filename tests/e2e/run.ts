@@ -44,7 +44,7 @@ try {
   await step('example agents ship with nothing allowed', async () => {
     await button(/Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(17).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(18).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -100,11 +100,27 @@ try {
     await button('Stop').click();
     await page.getByText(/^Stopped in/).waitFor();
   });
+  await step('agents write in Markdown, safely', async () => {
+    await send('markdown');
+    const md = page.locator('.run').last().locator('.md');
+    await md.locator('h3', { hasText: 'Plan' }).waitFor();
+    assert.equal(await md.locator('td').count(), 2);
+    assert.equal(await md.locator('pre code.language-ts').innerText(), 'const a = 1;\n');
+    assert.equal(await md.locator('input[type=checkbox]:checked').count(), 1);
+    assert.equal(await md.locator('img, script, b').count(), 0);
+    assert.match((await md.allInnerTexts()).join(), /<b>raw<\/b>/);
+    assert.deepEqual(await md.locator('a').evaluateAll((els) => els.map((e) => (e as any).getAttribute('href'))), ['https://example.com/', 'https://example.com/x.png']);
+    await page.getByText('4 steps, last: Read').click();
+    await page.locator('details.tools .tool').nth(3).waitFor();
+    await page.locator('.run').last().getByText(/^Done in/).waitFor();
+    if (shots) await md.last().evaluate((e: any) => e.scrollIntoView());
+    await shot('markdown');
+  });
   await step('starting fresh does not', async () => {
     await page.getByLabel(/Start fresh/).check();
     await send('hi');
-    await page.getByText('All finished.').nth(1).waitFor();
-    assert.equal(await page.getByText('Picking up where I left off.').count(), 1);
+    await page.getByText('All finished.').nth(2).waitFor();
+    assert.equal(await page.getByText('Picking up where I left off.').count(), 2);
   });
   await step('a failure is shown', async () => {
     await send('fail');
@@ -192,7 +208,7 @@ try {
     await button('Edit').first().click();
     await page.getByLabel('Memory', { exact: true }).fill('Remember the milk.');
     await button('Save').click();
-    await page.locator('.entry .say', { hasText: 'Remember the milk.' }).waitFor();
+    await page.locator('.entry .md', { hasText: 'Remember the milk.' }).waitFor();
     await shot('memory');
     await button('Delete').first().click();
     await page.getByText('Remember the milk.').waitFor({ state: 'detached' });
@@ -301,6 +317,20 @@ try {
     await page.getByText(/does nothing: remember/).waitFor();
     assert.deepEqual(await page.getByLabel('Provider').locator('option').allInnerTexts(), ['Anthropic']);
     await shot('warnings');
+  });
+  await step('an agent can be deleted from the library, unless a project uses it', async () => {
+    await button('Delete agent…').click();
+    await page.getByText('Helper in sample').waitFor();
+    await button('OK').click();
+    await button(/^Reviewer/).click();
+    await button('Delete agent…').click();
+    await shot('delete');
+    await button('Cancel').click();
+    await button(/^Reviewer/).waitFor();
+    await button('Delete agent…').click();
+    await button('Delete agent').click();
+    await button(/^Reviewer/).waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

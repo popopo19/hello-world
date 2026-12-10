@@ -141,6 +141,26 @@ export class Workspaces {
       `refs/heads/${project.defaultBranch}...refs/heads/${t.branch}`], { cwd: project.repoPath });
   }
 
+  /** One file as committed on an agent's branch. */
+  async fileAt(project: Project, t: Tree, file: string): Promise<string> {
+    const p = path.posix.normalize(path.isAbsolute(file) ? path.relative(t.worktreePath, file) : file);
+    if (p === '.' || p === '..' || p.startsWith('../')) throw new Error(`${file} is not in ${t.branch}.`);
+    const ref = `refs/heads/${t.branch}`;
+    const kind = await git(['cat-file', '-t', `${ref}:${p}`], { cwd: project.repoPath }).catch(() => '');
+    if (kind.trim() !== 'blob') throw new Error(`There is no file ${p} committed on ${t.branch}.`);
+    return git(['cat-file', 'blob', `${ref}:${p}`], { cwd: project.repoPath });
+  }
+
+  /** The commits on an agent's branch that the default branch does not have, and every file on it. */
+  async overview(project: Project, t: Tree): Promise<{ commits: string; files: string }> {
+    const ref = `refs/heads/${t.branch}`;
+    const [commits, files] = await Promise.all([
+      git(['log', '--format=%h %s', `refs/heads/${project.defaultBranch}..${ref}`], { cwd: project.repoPath }),
+      git(['ls-tree', '-r', '--name-only', ref], { cwd: project.repoPath }),
+    ]);
+    return { commits: commits.trim(), files: files.trim() };
+  }
+
   /** How far the agent's branch is ahead, and whether there is uncommitted work. */
   async progress(project: Project, t: Tree): Promise<{ ahead: number; dirty: boolean }> {
     const n = await git(['rev-list', '--count', `refs/heads/${project.defaultBranch}..refs/heads/${t.branch}`], { cwd: project.repoPath });
