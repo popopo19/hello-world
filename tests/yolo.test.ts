@@ -9,7 +9,7 @@ import type { Action } from '../src/core/permissions/gate';
 import { commandSandboxArgs } from '../src/core/sandbox/bwrap';
 import type { RuntimeContext } from '../src/core/runtime/types';
 import { createHandlers, dispatch } from '../src/main/handlers';
-import { perms, setup, tempDir } from './helpers';
+import { perms, setup, tempDir, withTools } from './helpers';
 
 const write = (p: string): Action => ({ kind: 'file', op: 'write', path: p, tool: 'Write' });
 const read = (p: string): Action => ({ kind: 'file', op: 'read', path: p, tool: 'Read' });
@@ -226,6 +226,67 @@ describe('YOLO mode', () => {
     expect(names).toContain('HOME');
     expect(names.filter((n) => /yolo/i.test(n))).toEqual([]);
     expect(args.some((a) => /yolo/i.test(a))).toBe(false);
+  });
+
+  it('covers the agent tools that ask: merge, project doc, memory, board and handing out tasks', async () => {
+    let results: Record<string, string> = {};
+    let memoryId = '';
+    const s = await setup({
+      loop: (c) => withTools(c.mcpSocket, async (call) => {
+        const out: Record<string, string> = {};
+        out.merge = (await call('merge_branch', { reason: 'ready' })).text;
+        out.doc = (await call('update_project_doc', { section: 'Decisions', content: 'Use A', reason: 'fast' })).text;
+        out.edit = (await call('edit_memory', { id: memoryId, text: 'new text' })).text;
+        out.post = (await call('post_update', { text: 'Half done' })).text;
+        out.assign = (await call('assign_task', { name: 'Helper', task: 'do it', reason: 'r' })).text;
+        results = out;
+        return 'ok';
+      }),
+    });
+    await s.app.addAgent(s.project.id, s.t.id, 'Helper');
+    memoryId = s.app.store.addMemory(s.agent.id, 'fact', 'old text').id;
+    fs.writeFileSync(path.join(s.agent.worktreePath, 'n.txt'), 'n');
+    await s.app.commitAsUser(s.agent.id, 'change');
+    s.app.setYolo(s.project.id, true);
+    const started = s.app.startRun(s.agent.id, 'go');
+    await started.finished;
+    const runId = started.run.id;
+    expect(s.app.approvals.list()).toHaveLength(0);
+    expect(results.merge).toContain('Merged');
+    expect(fs.readFileSync(path.join(s.repo, 'n.txt'), 'utf8')).toBe('n');
+    expect(s.app.store.getDoc(s.project.id)).toContain('**Use A**');
+    expect(s.app.store.listMemory(s.agent.id).map((m) => m.text)).toContain('new text');
+    expect(s.app.store.listPosts(s.project.id).map((p) => p.text)).toContain('Half done');
+    for (const k of ['doc', 'edit', 'post', 'assign']) expect(results[k], k).not.toMatch(/denied|blocked|error|cannot/i);
+    expect(results.assign).toMatch(/^Task id: /);
+    const auto = s.app.store.listAudit(runId).filter((e) => e.autoAllowed).map((e) => e.action);
+    for (const part of ['merge ', 'project doc', 'change a memory', 'message board', 'a task']) {
+      expect(auto.some((a) => a.includes(part)), part).toBe(true);
+    }
+  });
+
+  it('allows a command that is not on the list, but not one whose permission is off, whatever the list says', async () => {
+    const listed = await running(perms({}, ['make *']));
+    listed.app.setYolo(listed.project.id, true);
+    expect(await listed.ask(command('make all'))).toEqual({ ok: true });
+    expect(listed.audit().find((e) => e.action.includes('make all'))).toMatchObject({ outcome: 'allowed' });
+    expect(listed.audit().find((e) => e.action.includes('make all'))!.autoAllowed).toBeFalsy(); // the list allowed it
+    expect(await listed.ask(command('rm -rf build'))).toEqual({ ok: true });
+    expect(listed.audit().find((e) => e.action.includes('rm -rf'))).toMatchObject({ autoAllowed: true });
+    const off = await running(perms({ run_commands: 'deny' }, ['make *']));
+    off.app.setYolo(off.project.id, true);
+    expect((await off.ask(command('make all'))).ok).toBe(false);
+    expect((await off.ask(command('rm -rf build'))).ok).toBe(false);
+    expect(off.app.approvals.list()).toHaveLength(0);
+  });
+
+  it('shows the auto-allowed mark on the graph, and not on what was allowed by a grant', async () => {
+    const r = await running(perms({ git_commit: 'allow' }));
+    r.app.setYolo(r.project.id, true);
+    await r.ask(commit);
+    await r.ask(write('new.txt'));
+    const events = r.app.activity.projectGraph(r.project.id).nodes.filter((n) => n.kind === 'event');
+    expect(events.map((n) => [n.label, !!n.autoAllowed])).toEqual([['Committed: x', false], ['Created new.txt', true]]);
   });
 
   it('gives agents nothing to see or switch it', async () => {

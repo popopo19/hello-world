@@ -597,6 +597,47 @@ try {
     await side('sample').click();
     assert.equal(await sw.isChecked(), false);
   });
+  await step('the Graph tab marks what YOLO mode allowed as auto-allowed, and only that', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const state: any = ((await call('getState')) as any).value;
+    const agentId: string = state.agents.find((a: any) => a.name === 'Implementer').id;
+    const projectId: string = state.agents.find((a: any) => a.name === 'Implementer').projectId;
+    await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
+    assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
+    try {
+      const expandAll = async () => {
+        const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
+        while (await buttons.count()) await buttons.first().click();
+      };
+      const events = page.locator('.gbox.event');
+      const badges = page.locator('.gbox.event .auto-badge');
+      // Before: earlier work was not allowed by YOLO, so it carries no badge.
+      await page.locator('.item', { hasText: 'Implementer' }).click();
+      await page.getByRole('tab', { name: 'Graph' }).click();
+      await ownGroups().first().waitFor();
+      await expandAll();
+      await events.first().waitFor();
+      assert.equal(await badges.count(), 0);
+      const eventsBefore = await events.count();
+      assert.equal(((await call('startRun', agentId, 'commit')) as any).ok, true);
+      let last = '';
+      for (let i = 0; i < 300; i++) {
+        const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
+        last = ((await call('listRuns', agentId)) as any).value.at(-1).status;
+        if (s === 'idle' && last === 'succeeded') break;
+        await page.waitForTimeout(100);
+      }
+      assert.equal(last, 'succeeded');
+      assert.equal(await page.locator('.approval').count(), 0);
+      await expandAll();
+      await badges.first().waitFor({ timeout: 20000 });
+      assert.ok((await events.count()) > eventsBefore);
+      assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
+    } finally {
+      await call('yoloSet', projectId, false);
+      await call('setOverrides', agentId, { modes: {}, commands: [] });
+    }
+  });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
