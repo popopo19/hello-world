@@ -885,7 +885,14 @@ describe('getLastCheckpoint', () => {
     await w.request('Then the other thing', () => w.write('y.txt', 'y\n'));
     const r: any = await dispatch(handlers(w), 'getLastCheckpoint', [w.agent.id]);
     expect(r.ok).toBe(true);
-    expect(r.value).toEqual({ checkpointId: w.cps()[1]!.id, groupLabel: expect.stringContaining('Then the other thing'), at: expect.any(Number) });
+    expect(r.value).toEqual({ checkpointId: w.cps()[1]!.id, groupLabel: expect.stringContaining('Then the other thing'), at: expect.any(Number), restoredAt: null });
+  });
+  it('says when the agent was last restored', async () => {
+    const w = await world();
+    await w.request('Fix the thing', () => w.write('x.txt', 'x\n'));
+    await w.app.activity.restore(w.agent.id, w.cps()[0]!.id, { confirm: true });
+    const r: any = await dispatch(handlers(w), 'getLastCheckpoint', [w.agent.id]);
+    expect(r.value.restoredAt).toEqual(expect.any(Number));
   });
   it('rejects an argument that is not an id', async () => {
     const w = await world();

@@ -155,13 +155,19 @@ try {
   await step('resuming from the last checkpoint after a failure makes the banner go away', async () => {
     await page.getByRole('tab', { name: 'Graph' }).click();
     const banner = page.locator('.banner.recovery');
-    await banner.getByText(/Last checkpoint:/).waitFor();
+    await banner.getByText(/The last run failed\. Last checkpoint:/).waitFor();
     await banner.getByRole('button', { name: 'Resume from here' }).click();
     const dialog = page.getByRole('dialog', { name: 'Resume from here' });
     await dialog.getByText('What stays:', { exact: true }).waitFor();
     await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
     await dialog.waitFor({ state: 'detached' });
     await banner.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    // Leaving the tab and coming back must not bring it back.
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.locator('.gbox.group').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('denying with a note reaches the agent', async () => {
@@ -464,6 +470,72 @@ try {
     await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.locator('[role=alert]').count(), 0);
+  });
+  await step('if things change while the restore dialog is open, it shows the new picture and waits for a second confirm', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
+    const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
+    await restore.last().click();
+    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    const before = await dialog.locator('ul.lost').innerText();
+    // Meanwhile the agent does more work, which a restore would now also throw away.
+    const started: any = await call('startRun', agentId, 'hi');
+    assert.equal(started.ok, true);
+    for (let i = 0; i < 100; i++) { // finished, and the agent is free again (its new checkpoint is saved by then)
+      const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
+      if (((await call('listRuns', agentId)) as any).value.at(-1).status === 'succeeded' && s === 'idle') break;
+      await page.waitForTimeout(100);
+    }
+    const confirm = dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ });
+    await confirm.click();
+    await page.waitForFunction((t) => { const l = document.querySelector('dialog ul.lost'); return !!l && l.textContent !== t; }, before.replace(/\n/g, '')); // the new numbers, shown first
+    assert.notEqual(await dialog.locator('ul.lost').innerText(), before);
+    assert.equal(await dialog.count(), 1); // nothing was restored yet
+    await confirm.click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[role=alert]').count(), 0);
+  });
+  await step('the resume banner follows the last run: shown after a failure, gone after a node restore, and not shown after a success', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
+    const lastStatus = async (status: string) => {
+      for (let i = 0; i < 300; i++) {
+        const idle = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status === 'idle';
+        if (status === 'cancelled' || (idle && ((await call('listRuns', agentId)) as any).value.at(-1).status === status)) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`The last run never became ${status}: ${JSON.stringify(((await call('listRuns', agentId)) as any).value.at(-1))}`);
+    };
+    const banner = page.locator('.banner.recovery');
+    assert.equal(((await call('startRun', agentId, 'fail')) as any).ok, true);
+    await lastStatus('failed');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await banner.getByText(/The last run failed\./).waitFor();
+    // Restoring through a node, not the banner, also clears it.
+    await page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' }).last().click();
+    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await banner.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.locator('.gbox.group').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
+    // A run that succeeds leaves nothing to resume.
+    assert.equal(((await call('startRun', agentId, 'hi')) as any).ok, true);
+    await lastStatus('succeeded');
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
+    // And a cancelled run shows it again.
+    assert.equal(((await call('startRun', agentId, 'wait')) as any).ok, true);
+    await page.locator('.dot[data-state=working]').waitFor();
+    await call('cancelRun', agentId);
+    await banner.getByText(/The last run was cancelled\./).waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

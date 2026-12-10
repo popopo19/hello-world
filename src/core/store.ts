@@ -366,6 +366,10 @@ export class Store {
     this.exec('INSERT INTO audit_log (at, instance_id, run_id, action, outcome, detail) VALUES (?,?,?,?,?,?)',
       Date.now(), e.instanceId, e.runId, e.action, e.outcome, e.detail);
   }
+  /** When the user last restored this agent to a checkpoint (from the audit log), or null. */
+  lastRestoreAt(instanceId: string): number | null {
+    return this.one(`SELECT MAX(at) t FROM audit_log WHERE instance_id = ? AND action LIKE 'restore checkpoint %'`, instanceId)?.t ?? null;
+  }
   listAudit(runId: string): AuditEntry[] {
     return this.all('SELECT * FROM audit_log WHERE run_id = ? ORDER BY id', runId).map((r) => ({
       id: r.id, at: r.at, instanceId: r.instance_id, runId: r.run_id, action: r.action, outcome: r.outcome, detail: r.detail,

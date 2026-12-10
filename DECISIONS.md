@@ -99,6 +99,13 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Other agents.** Tasks the agent handed out from the discarded part keep running; the graph marks that edge "from discarded history". Calls waiting on this agent, and its own unfinished questions, are cancelled, and the other agent is told in its next message.
 - **Discarded history is hidden,** except a call or task made in it, which stays as a flagged node so the other agent's work still has something to hang from.
 
+- **Known limits, plainly.**
+  - A restore always starts a fresh session. The agent gets a short transcript up to the checkpoint, not its full earlier conversation, so it may remember less than before.
+  - Aider shows no per-action events in the graph (it acts by itself and never asks our gate). Only its groups and checkpoints appear.
+  - The snapshot repository (`<data dir>/snapshots.git`) has no cleanup except keeping the newest 50 checkpoints per agent. Backups under `refs/friendship/discarded/*` and the objects they hold are never removed, so it only grows.
+  - Tasks this agent already handed to other agents before the checkpoint keep running when you restore; they are not stopped. They just no longer show in this graph. The dialog says so in those words.
+  - The agent panel has no recovery banner; "Resume from here" is only on the Graph tab, and only after a failed or cancelled run.
+
 ## Defaults from the spec that you had not decided
 - **App closed during a run:** it stops cleanly, and your next message continues it.
 - **Conflicts when merging:** nothing changes, and you are told which files conflict.

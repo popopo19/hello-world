@@ -318,7 +318,7 @@ export class Activity {
   lastCheckpointInfo(agentId: string): CheckpointInfo | null {
     const cp = this.lastCheckpoint(agentId);
     if (!cp) return null;
-    return { checkpointId: cp.id, groupLabel: this.label(this.store.getGroup(cp.groupId)!), at: cp.createdAt };
+    return { checkpointId: cp.id, groupLabel: this.label(this.store.getGroup(cp.groupId)!), at: cp.createdAt, restoredAt: this.store.lastRestoreAt(cp.instanceId) };
   }
 
   async restore(agentId: string, checkpointId: string, o: { confirm: unknown; stopFirst?: boolean }): Promise<void> {
