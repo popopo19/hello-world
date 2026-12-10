@@ -257,7 +257,8 @@ describe('YOLO mode', () => {
     expect(s.app.store.getDoc(s.project.id)).toContain('**Use A**');
     expect(s.app.store.listMemory(s.agent.id).map((m) => m.text)).toContain('new text');
     expect(s.app.store.listPosts(s.project.id).map((p) => p.text)).toContain('Half done');
-    expect(results.assign).not.toMatch(/denied|blocked/i);
+    for (const k of ['doc', 'edit', 'post', 'assign']) expect(results[k], k).not.toMatch(/denied|blocked|error|cannot/i);
+    expect(results.assign).toMatch(/^Task id: /);
     const auto = s.app.store.listAudit(runId).filter((e) => e.autoAllowed).map((e) => e.action);
     for (const part of ['merge ', 'project doc', 'change a memory', 'message board', 'a task']) {
       expect(auto.some((a) => a.includes(part)), part).toBe(true);
@@ -269,7 +270,7 @@ describe('YOLO mode', () => {
     listed.app.setYolo(listed.project.id, true);
     expect(await listed.ask(command('make all'))).toEqual({ ok: true });
     expect(listed.audit().find((e) => e.action.includes('make all'))).toMatchObject({ outcome: 'allowed' });
-    expect(listed.audit().find((e) => e.action.includes('make all'))!.autoAllowed).toBeUndefined(); // the list allowed it
+    expect(listed.audit().find((e) => e.action.includes('make all'))!.autoAllowed).toBeFalsy(); // the list allowed it
     expect(await listed.ask(command('rm -rf build'))).toEqual({ ok: true });
     expect(listed.audit().find((e) => e.action.includes('rm -rf'))).toMatchObject({ autoAllowed: true });
     const off = await running(perms({ run_commands: 'deny' }, ['make *']));

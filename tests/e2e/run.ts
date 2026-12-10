@@ -605,23 +605,37 @@ try {
     await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
     assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
     try {
-      assert.equal(((await call('startRun', agentId, 'commit')) as any).ok, true);
-      for (let i = 0; i < 300; i++) {
-        const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
-        if (s === 'idle' && ((await call('listRuns', agentId)) as any).value.at(-1).status === 'succeeded') break;
-        await page.waitForTimeout(100);
-      }
-      assert.equal(await page.locator('.approval').count(), 0);
+      const expandAll = async () => {
+        const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
+        while (await buttons.count()) await buttons.first().click();
+      };
+      const events = page.locator('.gbox.event');
+      const badges = page.locator('.gbox.event .auto-badge');
+      // Before: earlier work was not allowed by YOLO, so it carries no badge.
       await page.locator('.item', { hasText: 'Implementer' }).click();
       await page.getByRole('tab', { name: 'Graph' }).click();
-      await ownGroups().getByRole('button', { name: /Show actions/ }).last().click();
-      await page.locator('.gbox.event .auto-badge').first().waitFor({ timeout: 20000 });
-      assert.ok((await page.locator('.gbox.event .auto-badge').count()) >= 1);
-      // Earlier work, done before YOLO was on, carries no badge: there are more events than badges.
-      await ownGroups().getByRole('button', { name: /Show actions/ }).first().click();
-      assert.ok((await page.locator('.gbox.event').count()) > (await page.locator('.gbox.event .auto-badge').count()));
+      await ownGroups().first().waitFor();
+      await expandAll();
+      await events.first().waitFor();
+      assert.equal(await badges.count(), 0);
+      const eventsBefore = await events.count();
+      assert.equal(((await call('startRun', agentId, 'commit')) as any).ok, true);
+      let last = '';
+      for (let i = 0; i < 300; i++) {
+        const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
+        last = ((await call('listRuns', agentId)) as any).value.at(-1).status;
+        if (s === 'idle' && last === 'succeeded') break;
+        await page.waitForTimeout(100);
+      }
+      assert.equal(last, 'succeeded');
+      assert.equal(await page.locator('.approval').count(), 0);
+      await expandAll();
+      await badges.first().waitFor({ timeout: 20000 });
+      assert.ok((await events.count()) > eventsBefore);
+      assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
     } finally {
       await call('yoloSet', projectId, false);
+      await call('setOverrides', agentId, { modes: {}, commands: [] });
     }
   });
   assert.deepEqual(problems, []);
