@@ -84,6 +84,14 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     commitAgent: async (id, message) => thenChanged(await app.commitAsUser(str.parse(id), str.parse(message.trim()))),
     mergeAgent: async (id) => thenChanged(await app.mergeAsUser(str.parse(id))),
     rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
+    yoloList: () => app.yoloList(),
+    yoloSet: (projectId, on, confirm) => {
+      const id = str.parse(projectId);
+      const turnOn = z.boolean().parse(on);
+      if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
+      store.getProject(id); // must exist
+      return app.setYolo(id, turnOn);
+    },
     getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
     getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
     getLastCheckpoint: (id) => app.activity.lastCheckpointInfo(str.parse(id)),

@@ -2,6 +2,7 @@ import type { Approvals } from '../approvals';
 import type { Store } from '../store';
 import type { AccessMode, AgentInstance, AuditEntry, Capability, PermissionSet } from '../../shared/types';
 import { access, commandAccess, effectivePermissions } from './capabilities';
+import { Yolo } from './yolo';
 import { checkPath, type PathCheck, projectFolder } from './paths';
 
 export type Action =
@@ -24,8 +25,8 @@ export class PermissionGate {
     const run = this.store.getRun(runId);
     const instance = this.store.getInstance(run.instanceId);
     const summary = describe(action);
-    const log = (outcome: AuditEntry['outcome'], detail = '') =>
-      this.store.audit({ instanceId: instance.id, runId, action: summary, outcome, detail });
+    const log = (outcome: AuditEntry['outcome'], detail = '', autoAllowed = false) =>
+      this.store.audit({ instanceId: instance.id, runId, action: summary, outcome, detail, ...(autoAllowed ? { autoAllowed } : {}) });
 
     const hardRule = () => action.kind === 'file' ? this.checkFile(instance, action) : null;
     const stop = (): Verdict | null => {
@@ -40,14 +41,28 @@ export class PermissionGate {
     const early = stop();
     if (early && !early.ok) return refuse(early);
 
-    const missing = this.missing(runId, action).map((m) => m.capability);
+    const needs = this.missing(runId, action);
+    const missing = needs.map((m) => m.capability);
     if (!missing.length) { log('allowed'); this.allowed(runId, action); return { ok: true }; }
 
-    const decision = await this.approvals.request({
+    if (this.yolo.has(instance.projectId) && yoloCovers(needs)) {
+      const late = stop(); // decided; check again that nothing was revoked meanwhile
+      if (late && !late.ok) return refuse(late);
+      log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
+      this.allowed(runId, action, { autoAllowed: true });
+      return { ok: true };
+    }
+
+    const ask = () => this.approvals.request({
       kind: 'permission', projectId: instance.projectId, instanceId: instance.id, runId, summary,
       reason: 'reason' in action ? action.reason : '',
       payload: { missing, action },
     }, signal);
+    const stale = (d: Awaited<ReturnType<typeof ask>>) => d.approved && !!d.auto && !this.yolo.has(instance.projectId);
+    let decision = await ask();
+    // Released by YOLO, but YOLO was switched off before we got here: it is the user's call again.
+    if (stale(decision)) decision = await ask();
+    if (stale(decision)) return refuse({ ok: false, message: 'Blocked: waiting for the user to decide.' });
     if (!decision.approved) {
       log('denied', decision.message ?? '');
       return blocked(`Denied by the user: ${summary}.${decision.message ? ` ${decision.message}` : ''}`);
@@ -55,6 +70,11 @@ export class PermissionGate {
     // The world may have changed while we waited (revoked, cancelled, path swapped for a symlink).
     const late = stop();
     if (late && !late.ok) return refuse(late);
+    if (decision.auto) { // released by YOLO mode: leaves no grant behind
+      log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
+      this.allowed(runId, action, { autoAllowed: true });
+      return { ok: true };
+    }
     if (decision.scope === 'always') this.remember(instance.id, action, missing);
     if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
     log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
@@ -62,10 +82,29 @@ export class PermissionGate {
     return { ok: true };
   }
 
+  /** YOLO mode, owned by the app. Memory only. */
+  readonly yolo = new Yolo();
+
+  /** Turning YOLO on: waiting requests of the project that YOLO would have allowed are released. */
+  releaseYolo(projectId: string): void {
+    for (const r of this.approvals.list()) {
+      if (r.kind !== 'permission' || !r.runId || r.projectId !== projectId) continue;
+      try {
+        const action = r.payload.action as Action;
+        const run = this.store.getRun(r.runId);
+        if (run.status !== 'running') continue;
+        const instance = this.store.getInstance(run.instanceId);
+        if (action.kind === 'file' && !this.checkFile(instance, action).ok) continue;
+        const needs = this.missing(r.runId, action);
+        if (needs.length && yoloCovers(needs)) this.approvals.resolve(r.id, { approved: true, scope: 'once', auto: true });
+      } catch { /* leave it for the user */ }
+    }
+  }
+
   /** Told of every action that was allowed (never denied, blocked or still waiting). Cannot affect the verdict. */
-  onAllowed?: (runId: string, action: Action) => void;
-  private allowed(runId: string, action: Action): void {
-    try { this.onAllowed?.(runId, action); } catch { /* the graph is a record, not a gate */ }
+  onAllowed?: (runId: string, action: Action, how?: { autoAllowed?: boolean }) => void;
+  private allowed(runId: string, action: Action, how?: { autoAllowed?: boolean }): void {
+    try { this.onAllowed?.(runId, action, how); } catch { /* the graph is a record, not a gate */ }
   }
 
   /** Read fresh every time, so a revoked grant takes effect in the middle of a run. */
@@ -129,6 +168,11 @@ export class PermissionGate {
     this.store.setOverrides(instanceId, overrides);
     this.recheckPending();
   }
+}
+
+/** YOLO allows what would only have asked. Never what is turned off, and never network. */
+function yoloCovers(needs: { capability: Capability; access: AccessMode }[]): boolean {
+  return needs.every((n) => n.access === 'ask' && n.capability !== 'network');
 }
 
 function describe(a: Action): string {

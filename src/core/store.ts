@@ -16,7 +16,7 @@ export interface GroupRow {
 }
 export interface GraphEventRow {
   id: string; groupId: string; instanceId: string; kind: GraphEventKind; label: string;
-  target: string | null; targetInstanceId: string | null; callId: string | null; at: number;
+  target: string | null; targetInstanceId: string | null; callId: string | null; at: number; autoAllowed?: boolean;
 }
 export interface CheckpointRow {
   id: string; instanceId: string; groupId: string; n: number; ref: string; commitSha: string; branchHead: string;
@@ -363,8 +363,8 @@ export class Store {
 
   // Audit
   audit(e: Omit<AuditEntry, 'id' | 'at'>): void {
-    this.exec('INSERT INTO audit_log (at, instance_id, run_id, action, outcome, detail) VALUES (?,?,?,?,?,?)',
-      Date.now(), e.instanceId, e.runId, e.action, e.outcome, e.detail);
+    this.exec('INSERT INTO audit_log (at, instance_id, run_id, action, outcome, detail, auto_allowed) VALUES (?,?,?,?,?,?,?)',
+      Date.now(), e.instanceId, e.runId, e.action, e.outcome, e.detail, e.autoAllowed ? 1 : 0);
   }
   /** When the user last restored this agent to a checkpoint (from the audit log), or null. */
   lastRestoreAt(instanceId: string): number | null {
@@ -373,6 +373,7 @@ export class Store {
   listAudit(runId: string): AuditEntry[] {
     return this.all('SELECT * FROM audit_log WHERE run_id = ? ORDER BY id', runId).map((r) => ({
       id: r.id, at: r.at, instanceId: r.instance_id, runId: r.run_id, action: r.action, outcome: r.outcome, detail: r.detail,
+      ...(r.auto_allowed ? { autoAllowed: true } : {}),
     }));
   }
 
@@ -404,15 +405,15 @@ export class Store {
   }
   addGraphEvent(e: Omit<GraphEventRow, 'id' | 'at'>): GraphEventRow {
     const id = randomUUID(), at = Date.now();
-    this.exec('INSERT INTO graph_events (id, group_id, instance_id, kind, label, target, target_instance_id, call_id, at) VALUES (?,?,?,?,?,?,?,?,?)',
-      id, e.groupId, e.instanceId, e.kind, e.label, e.target, e.targetInstanceId, e.callId, at);
+    this.exec('INSERT INTO graph_events (id, group_id, instance_id, kind, label, target, target_instance_id, call_id, at, auto_allowed) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      id, e.groupId, e.instanceId, e.kind, e.label, e.target, e.targetInstanceId, e.callId, at, e.autoAllowed ? 1 : 0);
     return { ...e, id, at };
   }
   /** Oldest first. */
   groupEvents(groupId: string): GraphEventRow[] {
     return this.all('SELECT * FROM graph_events WHERE group_id = ? ORDER BY rowid', groupId).map((r) => ({
       id: r.id, groupId: r.group_id, instanceId: r.instance_id, kind: r.kind, label: r.label, target: r.target,
-      targetInstanceId: r.target_instance_id, callId: r.call_id, at: r.at,
+      targetInstanceId: r.target_instance_id, callId: r.call_id, at: r.at, ...(r.auto_allowed ? { autoAllowed: true } : {}),
     }));
   }
   /** Groups left open by a crash. */

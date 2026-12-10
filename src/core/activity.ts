@@ -108,13 +108,13 @@ export class Activity {
   }
 
   /** An allowed action. Called by the gate, after it has said yes. */
-  record(runId: string, action: Action): void {
+  record(runId: string, action: Action, how: { autoAllowed?: boolean } = {}): void {
     const group = this.store.groupForRun(runId);
     if (!group || group.closedAt !== null) return;
     const instance = this.store.getInstance(group.instanceId);
     const e = eventFor(action, instance.worktreePath);
     if (!e) return;
-    this.store.addGraphEvent({ groupId: group.id, instanceId: instance.id, kind: e.kind, label: e.label, target: e.target, targetInstanceId: null, callId: null });
+    this.store.addGraphEvent({ groupId: group.id, instanceId: instance.id, kind: e.kind, label: e.label, target: e.target, targetInstanceId: null, callId: null, ...(how.autoAllowed ? { autoAllowed: true } : {}) });
     this.touched(instance.id);
   }
 
@@ -202,7 +202,7 @@ export class Activity {
       edges.push({ id: `${kind}:${from}>${to}`, from, to, kind, ...(fromDiscarded ? { fromDiscarded } : {}) });
     const calls: { event: GraphEventRow; discarded: boolean }[] = [];
     const eventNode = (e: GraphEventRow, g: GroupRow, discarded: boolean): GraphNode => ({
-      id: `event:${e.id}`, kind: 'event', agentId: e.instanceId, label: e.label, eventKind: e.kind, groupId: g.id, at: e.at, ...(discarded ? { discarded } : {}),
+      id: `event:${e.id}`, kind: 'event', agentId: e.instanceId, label: e.label, eventKind: e.kind, groupId: g.id, at: e.at, ...(discarded ? { discarded } : {}), ...(e.autoAllowed ? { autoAllowed: true } : {}),
     });
     for (const a of agents) {
       nodes.push({ id: `agent:${a.id}`, kind: 'agent', agentId: a.id, label: a.name, at: 0 });
