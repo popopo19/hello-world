@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
+import { checkPath } from '../permissions/paths';
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'unnamed';
@@ -58,7 +59,10 @@ export function userIdentity(repoPath: string): Identity {
   return { name: get('user.name') || 'friendship', email: get('user.email') || 'user@friendship.invalid' };
 }
 
-const identityEnv = (i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
+/** Who snapshots are committed as. They are the app's, not the agent's. */
+const SNAPSHOT_IDENTITY: Identity = { name: 'friendship', email: 'checkpoint@friendship.invalid' };
+
+const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
 type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
@@ -241,6 +245,105 @@ export class Workspaces {
       await inTree(t, ['rebase', '--abort']).catch(() => {});
       throw new Error(`Could not update from ${project.defaultBranch}; nothing was changed. ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * What the worktree holds right now, as a tree, built in a temporary index so the agent's real index and
+   * branch are untouched. Untracked files are included; ignored files are not.
+   */
+  private async worktreeTree(t: Tree): Promise<{ tree: string; head: string }> {
+    const nested = findNestedGit(t.worktreePath);
+    if (nested) throw new Error(`Cannot snapshot: ${nested} is a nested git repository. Remove it first.`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+    const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
+    try {
+      const head = (await inTree(t, ['rev-parse', '--verify', `refs/heads/${t.branch}^{commit}`])).trim();
+      await inTree(t, ['read-tree', head], { env });
+      await inTree(t, ['add', '-A', '--', '.', ':(exclude,top).aider*'], { env });
+      return { tree: (await inTree(t, ['write-tree'], { env })).trim(), head };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Saves the worktree as a commit under a ref outside refs/heads, so it is never merged and never shows in the
+   * branch's log. The branch and its index do not move. The commit's parent is the branch tip, which keeps it reachable.
+   */
+  async snapshot(t: Tree, ref: string, message: string): Promise<{ commit: string; tree: string; head: string }> {
+    if (!ref.startsWith('refs/friendship/')) throw new Error('Snapshots live under refs/friendship/.');
+    const { tree, head } = await this.worktreeTree(t);
+    const commit = (await inTree(t, ['commit-tree', tree, '-p', head, '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
+    await inTree(t, ['update-ref', ref, commit]);
+    return { commit, tree, head };
+  }
+
+  /** Files that differ between the worktree now and a snapshot. A: only in the worktree. D, M, T: the snapshot has them differently. */
+  async changedSince(t: Tree, snapshot: string): Promise<{ status: 'A' | 'D' | 'M' | 'T'; path: string }[]> {
+    const { tree } = await this.worktreeTree(t);
+    return this.diffTrees(t, await this.treeOf(t, snapshot), tree);
+  }
+  private async treeOf(t: Tree, commit: string): Promise<string> {
+    return (await inTree(t, ['rev-parse', '--verify', `${commit}^{tree}`])).trim();
+  }
+  private async diffTrees(t: Tree, from: string, to: string) {
+    const out = (await inTree(t, ['diff-tree', '-r', '-z', '--no-renames', '--no-ext-diff', '--name-status', from, to])).split('\0');
+    const changes: { status: 'A' | 'D' | 'M' | 'T'; path: string }[] = [];
+    for (let i = 0; i + 1 < out.length; i += 2) {
+      const s = out[i]!.trim();
+      if (s === 'A' || s === 'D' || s === 'M' || s === 'T') changes.push({ status: s, path: out[i + 1]! });
+    }
+    return changes;
+  }
+
+  /** Where a ref points, or null. */
+  async refTarget(t: Tree, ref: string): Promise<string | null> {
+    return (await inTree(t, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).catch(() => '')).trim() || null;
+  }
+
+  /** How many commits the branch has beyond a given commit. */
+  async commitsSince(project: Project, t: Tree, commit: string): Promise<number> {
+    return Number((await git(['rev-list', '--count', `${commit}..refs/heads/${t.branch}`], { cwd: project.repoPath })).trim());
+  }
+
+  /**
+   * Puts the agent's worktree files back to a snapshot and moves its branch back to head. Only paths inside the
+   * worktree are touched (checked like the file tools are, symlinks included) and nothing changes if any is not.
+   * What is lost is first saved under backupRef.
+   */
+  async rewind(t: Tree, o: { snapshot: string; branchHead: string; backupRef: string }): Promise<void> {
+    if (!o.backupRef.startsWith('refs/friendship/discarded/')) throw new Error('Backups live under refs/friendship/discarded/.');
+    const backup = await this.snapshot(t, o.backupRef, 'Saved before restoring a checkpoint');
+    const snapTree = await this.treeOf(t, o.snapshot);
+    const changes = await this.diffTrees(t, snapTree, backup.tree);
+    const root = fs.realpathSync(t.worktreePath);
+    for (const c of changes) {
+      const rel = path.posix.normalize(c.path);
+      if (rel.startsWith('/') || rel === '..' || rel.startsWith('../')) throw new Error(`Cannot restore: ${c.path} is not inside the worktree.`);
+      // The last part may be a link, which is replaced rather than followed; every folder above it must be inside.
+      const where = checkPath(root, path.dirname(rel), 'write');
+      if (!where.ok) throw new Error(`Cannot restore ${c.path}: ${where.message}`);
+    }
+    const remove = changes.filter((c) => c.status === 'A').map((c) => c.path);
+    const restore = changes.filter((c) => c.status !== 'A').map((c) => c.path);
+    for (const p of remove) {
+      fs.rmSync(path.join(root, p), { force: true }); // never follows a link at the end
+      for (let d = path.dirname(path.join(root, p)); d !== root && d.startsWith(root + path.sep); d = path.dirname(d)) {
+        try { fs.rmdirSync(d); } catch { break; }
+      }
+    }
+    if (restore.length) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+      const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
+      try {
+        await inTree(t, ['read-tree', snapTree], { env });
+        await inTree(t, ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    await inTree(t, ['update-ref', `refs/heads/${t.branch}`, o.branchHead]);
+    await inTree(t, ['read-tree', o.branchHead]); // the real index matches the branch again; the files show as uncommitted changes
   }
 
   /** Removes the worktree and keeps the branch. Refuses to lose uncommitted work unless told to. */

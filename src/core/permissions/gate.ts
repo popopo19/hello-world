@@ -41,7 +41,7 @@ export class PermissionGate {
     if (early && !early.ok) return refuse(early);
 
     const missing = this.missing(runId, action).map((m) => m.capability);
-    if (!missing.length) { log('allowed'); return { ok: true }; }
+    if (!missing.length) { log('allowed'); this.allowed(runId, action); return { ok: true }; }
 
     const decision = await this.approvals.request({
       kind: 'permission', projectId: instance.projectId, instanceId: instance.id, runId, summary,
@@ -58,7 +58,14 @@ export class PermissionGate {
     if (decision.scope === 'always') this.remember(instance.id, action, missing);
     if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
     log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
+    this.allowed(runId, action);
     return { ok: true };
+  }
+
+  /** Told of every action that was allowed (never denied, blocked or still waiting). Cannot affect the verdict. */
+  onAllowed?: (runId: string, action: Action) => void;
+  private allowed(runId: string, action: Action): void {
+    try { this.onAllowed?.(runId, action); } catch { /* the graph is a record, not a gate */ }
   }
 
   /** Read fresh every time, so a revoked grant takes effect in the middle of a run. */

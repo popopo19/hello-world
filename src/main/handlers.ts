@@ -84,6 +84,14 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     commitAgent: async (id, message) => thenChanged(await app.commitAsUser(str.parse(id), str.parse(message.trim()))),
     mergeAgent: async (id) => thenChanged(await app.mergeAsUser(str.parse(id))),
     rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
+    getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
+    getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
+    previewRestore: (agentId, checkpointId) => app.previewRestore(str.parse(agentId), str.parse(checkpointId)),
+    restoreCheckpoint: async (req) => {
+      const r = z.strictObject({ agentId: str, checkpointId: str, confirm: z.literal(true), stopFirst: z.boolean().optional() }).parse(req);
+      await app.restoreCheckpoint(r.agentId, r.checkpointId, { confirm: r.confirm, stopFirst: r.stopFirst });
+      opts.changed();
+    },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       return {
