@@ -69,6 +69,10 @@ export interface Api {
   previewRestore(agentId: string, checkpointId: string): RestorePreview;
   /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
   restoreCheckpoint(req: { agentId: string; checkpointId: string; confirm: true; stopFirst?: boolean }): void;
+  /** Ids of the projects with YOLO mode on. */
+  yoloList(): string[];
+  /** Turning on needs confirm === true. Returns the projects with YOLO on. */
+  yoloSet(projectId: string, on: boolean, confirm?: boolean): string[];
 }
 
 export type ApiResult = { ok: true; value: unknown } | { ok: false; error: string };
@@ -80,7 +84,9 @@ export type AppEvent =
   | { type: 'open-agent'; projectId: string; agentId: string }
   | { type: 'run-event'; runId: string; stored: StoredEvent }
   /** An agent's activity graph changed. */
-  | { type: 'graph:changed'; projectId: string; agentId: string };
+  | { type: 'graph:changed'; projectId: string; agentId: string }
+  /** The projects with YOLO mode on. */
+  | { type: 'yolo:changed'; projectIds: string[] };
 
 export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;

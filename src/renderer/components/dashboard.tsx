@@ -8,6 +8,7 @@ import { Activity } from './activity';
 import { Board } from './board';
 import { Calls } from './calls';
 import { Doc } from './doc';
+import { YoloSwitch } from './yolo';
 import { AgentGraph, ProjectGraph } from './graph';
 import { loadSetup } from './library';
 import { MemoryTab } from './memory';
@@ -18,7 +19,7 @@ const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board',
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
-export function Dashboard({ project, state, focus, openLibrary }: { project: Project; state: AppState; focus?: string; openLibrary: () => void }) {
+export function Dashboard({ project, state, focus, openLibrary, yolo }: { project: Project; state: AppState; focus?: string; openLibrary: () => void; yolo: boolean }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState<'agent' | 'team' | null>(null);
@@ -28,6 +29,7 @@ export function Dashboard({ project, state, focus, openLibrary }: { project: Pro
       <section className="list">
         <h1 className="clip">{project.name}</h1>
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
+        <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
         {agents.map((a) => (
           <button key={a.id} className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>

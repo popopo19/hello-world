@@ -96,6 +96,8 @@ export interface Usage {
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
+  /** Allowed without asking because YOLO mode was on. */
+  autoAllowed?: boolean;
 }
 
 export type CallStatus = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
@@ -142,6 +144,8 @@ export interface GraphNode {
   eventKind?: GraphEventKind; groupId?: string; at: number; checkpointId?: string;
   /** Rewound away: kept in the database, but hidden by default. */
   discarded?: boolean; running?: boolean;
+  /** Allowed without asking because YOLO mode was on. */
+  autoAllowed?: boolean;
 }
 export interface GraphEdge {
   id: string; from: string; to: string; kind: 'contains' | 'request' | 'call' | 'task' | 'next';
