@@ -38,6 +38,11 @@ export function YoloSwitch({ project, on }: { project: Project; on: boolean }) {
             <li>committing</li>
             <li>reading the project folder</li>
             <li>calling other agents</li>
+            <li>assigning tasks to other agents</li>
+            <li>posting updates to the board</li>
+            <li>editing the project doc</li>
+            <li>editing memory</li>
+            <li>merging an agent's branch into main</li>
           </ul>
           <p>Anything already waiting for your approval is allowed too.</p>
           <p>It stays inside each agent's own worktree and sandbox. The network is <b>not</b> allowed, and anything you turned off stays blocked. Other projects are not affected.</p>

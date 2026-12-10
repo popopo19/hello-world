@@ -108,7 +108,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 
 
 ## YOLO mode (milestone 8)
-Settled with the user. A per-project switch that stops the app asking about permissions.
+Settled with the user. A per-project switch that stops the app asking about permissions. Merged to main (66b8143).
 - **What it does.** While it is on for a project, anything that would have asked the user is allowed straight away: commands (even ones not on the list), reading and writing files, git commit, merge, project folder and default branch reads, board and memory, and asking or giving tasks to other agents. Everything still goes through `gate.ts`; there is no other way round it.
 - **What it never does.** A permission the user turned off stays blocked, without asking. The hard rules run first and are unchanged (worktree boundary, symlinks, the ungrantable home folder and logins). Network is not covered: a command that needs network still asks. The sandbox is untouched.
 - **Memory only.** The switch is a set of project ids held by the gate. It is never written to the database, so it is off after every app start. A project that no longer exists drops out of it.
