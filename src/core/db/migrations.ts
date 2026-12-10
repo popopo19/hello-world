@@ -94,4 +94,42 @@ export const MIGRATIONS: string[] = [
   `,
   // Whether the caller has been told how a call ended. NULL = nothing to tell. See CallReport.
   `ALTER TABLE calls ADD COLUMN report TEXT;`,
+  // Activity graph and checkpoints (milestone 7). Rewound history is flagged, never deleted.
+  `
+  CREATE TABLE graph_groups (
+    id TEXT PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id), run_id TEXT NOT NULL REFERENCES runs(id),
+    request TEXT NOT NULL, summary TEXT, discarded INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, closed_at INTEGER
+  );
+  CREATE INDEX groups_by_instance ON graph_groups(instance_id);
+  CREATE INDEX groups_by_run ON graph_groups(run_id);
+  CREATE TABLE graph_events (
+    id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES graph_groups(id), instance_id TEXT NOT NULL,
+    kind TEXT NOT NULL, label TEXT NOT NULL, target TEXT, target_instance_id TEXT, call_id TEXT, at INTEGER NOT NULL
+  );
+  CREATE INDEX events_by_group ON graph_events(group_id);
+  CREATE TABLE checkpoints (
+    id TEXT PRIMARY KEY, agent_instance_id TEXT NOT NULL REFERENCES agent_instances(id),
+    group_id TEXT NOT NULL REFERENCES graph_groups(id), n INTEGER NOT NULL,
+    ref TEXT NOT NULL, commit_sha TEXT NOT NULL, branch_head TEXT NOT NULL,
+    session_ref TEXT, event_seq INTEGER NOT NULL, discarded INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  );
+  CREATE INDEX checkpoints_by_agent ON checkpoints(agent_instance_id, n);
+  -- 1 = the next run starts a fresh session (after a rewind), whatever it was asked to resume.
+  ALTER TABLE agent_instances ADD COLUMN fresh_session INTEGER NOT NULL DEFAULT 0;
+  -- Things to tell an agent at the start of its next run.
+  CREATE TABLE agent_notices (
+    id INTEGER PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id), text TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  `,
+  // Checkpoints: groups are ordered by when they closed (what a checkpoint number follows), and old snapshots can be pruned.
+  `
+  ALTER TABLE graph_groups ADD COLUMN closed_seq INTEGER;
+  UPDATE graph_groups SET closed_seq = rowid WHERE closed_at IS NOT NULL;
+  ALTER TABLE checkpoints ADD COLUMN pruned INTEGER NOT NULL DEFAULT 0;
+  `,
+  // YOLO mode: actions the app allowed without asking are marked, in the audit log and on the graph.
+  `
+  ALTER TABLE audit_log ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE graph_events ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

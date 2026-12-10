@@ -19,6 +19,9 @@ export class Calls {
   /** Tasks whose reply is being worked on, including what the callee handed on to others. */
   private held = new Set<string>();
   private reporting = new Set<string>();
+  /** Calls being delivered, so a rewind can cancel them, and why one was cancelled. */
+  private controllers = new Map<string, AbortController>();
+  private cancelled = new Map<string, string>();
 
   constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore) {}
 
@@ -105,15 +108,27 @@ export class Calls {
       this.fail(call, e as Error);
       throw e;
     }
+    this.app.activity.recordCall(call);
     this.app.changed();
     return call;
+  }
+
+  /** Cancels calls the user's rewind made pointless. The reason is what the agents see. */
+  cancel(calls: Call[], reason: string): void {
+    for (const c of calls) {
+      const live = this.controllers.get(c.id);
+      if (live) { this.cancelled.set(c.id, reason); live.abort(); }
+      else this.fail(c, new Error(reason)); // not being delivered by this process
+    }
   }
 
   private async deliver(call: Call, callerSignal: AbortSignal): Promise<string> {
     const caller = this.store.getInstance(call.callerId);
     const callee = this.store.getInstance(call.calleeId);
     const timeout = new AbortController();
-    const signal = AbortSignal.any([callerSignal, timeout.signal, this.app.closing]);
+    const cancel = new AbortController();
+    this.controllers.set(call.id, cancel);
+    const signal = AbortSignal.any([callerSignal, timeout.signal, this.app.closing, cancel.signal]);
     const { callTimeoutMin } = this.settings.get();
     let askingUser = false;
     let elapsed = 0;
@@ -144,11 +159,14 @@ export class Calls {
       if (call.kind === 'task') this.store.setReport(call.id, 'due');
       return reply;
     } catch (e) {
-      const error = timeout.signal.aborted ? new Error(`Timed out: ${callee.name} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
+      const rewound = this.cancelled.get(call.id);
+      const error = rewound ? new StoppedByUser(rewound) : timeout.signal.aborted ? new Error(`Timed out: ${callee.name} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
       this.fail(call, error);
-      if (call.kind === 'task') this.store.setReport(call.id, e instanceof StoppedByUser ? 'later' : 'due');
+      if (call.kind === 'task') this.store.setReport(call.id, rewound || e instanceof StoppedByUser ? 'later' : 'due');
       throw error;
     } finally {
+      this.controllers.delete(call.id);
+      this.cancelled.delete(call.id);
       clearInterval(clock);
       if (call.kind === 'ask') this.wait(caller.id, callee.id, false); else this.held.delete(call.id);
       this.app.changed();

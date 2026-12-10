@@ -3,12 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "description": "Desktop orchestrator for AI coding agents, deny by default",
+  "desktopName": "friendship.desktop",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "install-app": "npm run -s build && node scripts/install-app.mjs",
     "start": "npm run -s build && electron .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

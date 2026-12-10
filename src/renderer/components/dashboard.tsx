@@ -8,25 +8,28 @@ import { Activity } from './activity';
 import { Board } from './board';
 import { Calls } from './calls';
 import { Doc } from './doc';
+import { YoloSwitch } from './yolo';
+import { AgentGraph, ProjectGraph } from './graph';
 import { loadSetup } from './library';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
 import { warnings } from './runtime';
 
-const VIEWS = { calls: 'Calls', board: 'Message board', doc: 'Project doc' } as const;
+const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board', doc: 'Project doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
-export function Dashboard({ project, state, focus, openLibrary }: { project: Project; state: AppState; focus?: string; openLibrary: () => void }) {
+export function Dashboard({ project, state, focus, openLibrary, yolo }: { project: Project; state: AppState; focus?: string; openLibrary: () => void; yolo: boolean }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<'agent' | 'team' | null>(null);
   const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
   return (
     <main className="split">
       <section className="list">
         <h1 className="clip">{project.name}</h1>
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
+        <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
         {agents.map((a) => (
           <button key={a.id} className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
@@ -34,19 +37,25 @@ export function Dashboard({ project, state, focus, openLibrary }: { project: Pro
             <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
           </button>
         ))}
-        <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent</button>
+        <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
+        <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}>{VIEWS[v]}</button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'calls' ? <Calls project={project} /> : selected === 'graph' ? <ProjectGraph projectId={project.id} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
-          <p>Add one from your library. It gets its own copy of the code on its own branch.</p>
-          <button className="primary" onClick={() => setAdding(true)}>Add agent</button>
+          <p>Add one from your library, or a whole team at once. Each gets its own copy of the code on its own branch.</p>
+          <div className="actions">
+            <button onClick={() => setAdding('team')}>Add team</button>
+            <button className="primary" onClick={() => setAdding('agent')}>Add agent</button>
+          </div>
         </section>
       )}
-      {adding && <AddAgent project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)}
-        onAdded={(a) => { setSelected(a.id); setAdding(false); }} />}
+      {adding === 'agent' && <AddAgent project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(null)}
+        onAdded={(a) => { setSelected(a.id); setAdding(null); }} />}
+      {adding === 'team' && <AddTeam project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(null)}
+        onAdded={(a) => { setSelected(a.id); setAdding(null); }} />}
     </main>
   );
 }
@@ -55,10 +64,10 @@ function Status({ agent }: { agent: AgentInstance }) {
   return <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span>;
 }
 
-function AddAgent(props: { project: Project; state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: AgentInstance) => void }) {
-  const { templates, teams } = props.state;
-  const [teamId, setTeamId] = useState('');
-  const team = teams.find((t) => t.id === teamId);
+interface AddProps { project: Project; state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: AgentInstance) => void }
+
+function AddAgent(props: AddProps) {
+  const { templates } = props.state;
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [name, setName] = useState(templates[0]?.name ?? '');
   const { busy, act } = useAction();
@@ -68,19 +77,44 @@ function AddAgent(props: { project: Project; state: AppState; openLibrary: () =>
         <p>Your library is empty. Create an agent there first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(team ? (await api.addTeam(props.project.id, team.id))[0]! : await api.addAgent(props.project.id, templateId, name))); }}>
-          <label className="field"><span>Agent or team</span>
-            <select value={teamId || templateId} onChange={(e) => {
-              if (teams.some((t) => t.id === e.target.value)) return setTeamId(e.target.value);
-              setTeamId('');
-              setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
-              <optgroup label="Agents">{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
-              {teams.length > 0 && <optgroup label="Teams">{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name))); }}>
+          <label className="field"><span>Agent</span>
+            <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          {team ? <p className="hint">Adds {team.members.map((m) => m.name).join(', ') || 'no agents'}. Any the project already has are skipped.</p>
-            : <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>}
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || (team ? !team.members.length : !name.trim())}>{team ? 'Add team' : 'Add agent'}</button></div>
+          <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Add agent</button></div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+function AddTeam(props: AddProps) {
+  const { teams } = props.state;
+  const [teamId, setTeamId] = useState(teams[0]?.id ?? '');
+  const team = teams.find((t) => t.id === teamId) ?? teams[0];
+  const { busy, act } = useAction();
+  const taken = new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
+  const names = (there: boolean) => (team?.members ?? []).filter((m) => taken.has(m.name.toLowerCase()) === there).map((m) => m.name).join(', ');
+  const fresh = names(false);
+  const already = names(true);
+  return (
+    <Dialog title="Add team" onClose={props.onClose}>
+      {!team ? <>
+        <p>You have no teams yet. Create one in the agent library first.</p>
+        <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
+      </> : (
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id))[0]!)); }}>
+          <label className="field"><span>Team</span>
+            <select value={team.id} onChange={(e) => setTeamId(e.target.value)}>
+              {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this team.' : 'This team has no agents.'}
+            {fresh && already && ` Already in this project: ${already}.`}</p>
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh}>Add team</button></div>
         </form>
       )}
     </Dialog>
@@ -88,7 +122,7 @@ function AddAgent(props: { project: Project; state: AppState; openLibrary: () =>
 }
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'graph' | 'memory' | 'permissions'>('activity');
   const template = state.templates.find((t) => t.id === agent.templateId);
   return (
     <section className="pane agent">
@@ -96,7 +130,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
         <small className="clip"><code>{agent.branch}</code>{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
-          {(['activity', 'changes', 'memory', 'permissions'] as const).map((t) => (
+          {(['activity', 'changes', 'graph', 'memory', 'permissions'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
@@ -107,6 +141,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
           overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
+      {tab === 'graph' && <div className="tab-body scroll"><AgentGraph agentId={agent.id} /></div>}
       {tab === 'memory' && <MemoryTab agent={agent} />}
       {tab === 'permissions' && template && <AgentSettings agent={agent} template={template} />}
     </section>
