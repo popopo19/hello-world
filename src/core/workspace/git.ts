@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
 
@@ -168,18 +169,45 @@ export class Workspaces {
     const commit = (await inRepo(['commit-tree', tree, '-p', base, '-p', tip, '-F', '-'], {
       input: `Merge branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
     })).trim();
+    await this.advance(project, base, commit);
+    return commit.slice(0, 8);
+  }
+
+  /** Commits one file straight to the default branch. */
+  async publishFile(project: Project, file: string, content: string, author: Identity): Promise<string> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+    const inRepo = (args: string[], input?: string) =>
+      git(args, { cwd: project.repoPath, input, env: { ...identityEnv(author), GIT_INDEX_FILE: path.join(dir, 'index') } });
+    try {
+      const base = (await inRepo(['rev-parse', `refs/heads/${project.defaultBranch}`])).trim();
+      const blob = (await inRepo(['hash-object', '-w', '--stdin'], content)).trim();
+      await inRepo(['read-tree', base]);
+      await inRepo(['update-index', '--add', '--cacheinfo', `100644,${blob},${file}`]);
+      const tree = (await inRepo(['write-tree'])).trim();
+      if (tree === (await inRepo(['rev-parse', `${base}^{tree}`])).trim()) throw new Error(`${file} in ${project.defaultBranch} is already up to date.`);
+      const commit = (await inRepo(['commit-tree', tree, '-p', base, '-F', '-'], `Update ${file}\n`)).trim();
+      await this.advance(project, base, commit);
+      return commit.slice(0, 8);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Moves the default branch forward, and its files if it is checked out. */
+  private async advance(project: Project, base: string, commit: string): Promise<void> {
+    const inRepo = (args: string[]) => git(args, { cwd: project.repoPath });
+    const target = `refs/heads/${project.defaultBranch}`;
     // A branch that is checked out must be moved by updating those files too.
     const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
       .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
     if (checkout) {
       if ((await git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all'], { cwd: checkout })).trim()) {
-        throw new Error(`${checkout} has uncommitted changes. Commit or stash them, then merge.`);
+        throw new Error(`${checkout} has uncommitted changes. Commit or stash them, then try again.`);
       }
       await git(['merge', '--ff-only', '--quiet', commit], { cwd: checkout });
     } else {
       await inRepo(['update-ref', target, commit, base]);
     }
-    return commit.slice(0, 8);
   }
 
   /** Replays the agent's work on top of the latest default branch. A conflict changes nothing. */

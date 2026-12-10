@@ -1,6 +1,6 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, PermissionSet, Project, RepoInfo, Run, StoredEvent,
-  TemplateConfig, TemplateVersion,
+  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, TemplateConfig, TemplateVersion, UsageRow,
 } from './types';
 
 export interface AppState {
@@ -8,6 +8,8 @@ export interface AppState {
   projects: Project[];
   agents: AgentInstance[];
   approvals: ApprovalRequest[];
+  /** Runs taking longer than expected. */
+  overdue: { runId: string; instanceId: string }[];
 }
 
 /** Everything the window can ask the main process to do. */
@@ -22,12 +24,34 @@ export interface Api {
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
   setOverrides(agentId: string, overrides: PermissionSet): void;
-  startRun(agentId: string, input: string, resumeRunId?: string): Run;
+  /** expectedMinutes: when to say it is taking too long. */
+  startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number): Run;
+  keepWaiting(runId: string): void;
   cancelRun(agentId: string): void;
   listRuns(agentId: string): Run[];
   runEvents(runId: string): StoredEvent[];
   resolveApproval(id: string, decision: ApprovalDecision): void;
   callTimeline(projectId: string): CallTimeline;
+  listMemory(agentId: string): MemoryEntry[];
+  updateMemory(agentId: string, id: string, text: string): void;
+  deleteMemory(agentId: string, id: string): void;
+  listPosts(projectId: string): BoardPost[];
+  post(projectId: string, text: string): void;
+  getDoc(projectId: string): { content: string; revisions: DocRevision[] };
+  /** Refused if the doc is no longer what the user started from. */
+  saveDoc(projectId: string, startedFrom: string, content: string, reason: string): void;
+  /** Commits the doc to the default branch as PROJECT.md. Returns the commit id. */
+  publishDoc(projectId: string): string;
+  usage(): UsageRow[];
+  setProjectBudget(projectId: string, usd: number | null): void;
+  runtimes(): RuntimeInfo[];
+  getSettings(): SettingsView;
+  saveSettings(settings: Settings): void;
+  /** null removes it. */
+  setApiKey(provider: string, key: string | null): void;
+  commitAgent(agentId: string, message: string): string;
+  mergeAgent(agentId: string): string;
+  rebaseAgent(agentId: string): void;
   branchChanges(agentId: string): { diff: string; uncommitted: string };
 }
 
@@ -36,6 +60,8 @@ export type ApiResult = { ok: true; value: unknown } | { ok: false; error: strin
 export type AppEvent =
   /** Something in AppState, or a run's status, changed. */
   | { type: 'changed' }
+  /** The user clicked a notification about this agent. */
+  | { type: 'open-agent'; projectId: string; agentId: string }
   | { type: 'run-event'; runId: string; stored: StoredEvent };
 
 export interface Bridge {

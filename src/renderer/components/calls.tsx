@@ -1,26 +1,10 @@
-import { useContext, useEffect, useState } from 'react';
-import type { CallTimeline, NamedCall, Project } from '../../shared/types';
-import { api, onEvent } from '../client';
-import { ErrorContext } from '../hooks';
-import { CALL, duration } from '../labels';
-
-const count = (n: number) => n.toLocaleString();
+import type { NamedCall, Project } from '../../shared/types';
+import { api } from '../client';
+import { useLive } from '../hooks';
+import { CALL, count, duration, when } from '../labels';
 
 export function Calls({ project }: { project: Project }) {
-  const [data, setData] = useState<CallTimeline | null>(null);
-  const report = useContext(ErrorContext);
-  useEffect(() => {
-    let live = true;
-    let newest = 0; // answers can arrive out of order
-    const load = () => {
-      const mine = ++newest;
-      api.callTimeline(project.id).then((d) => { if (live && mine === newest) setData(d); }, (e: Error) => { if (live) report(e.message); });
-    };
-    load();
-    const stop = onEvent((e) => { if (e.type === 'changed') load(); });
-    return () => { live = false; stop(); };
-  }, [project.id, report]);
-
+  const data = useLive(project.id, () => api.callTimeline(project.id));
   if (!data) return <section className="pane" />;
   return (
     <section className="pane">
@@ -62,7 +46,7 @@ function CallView({ call, parent }: { call: NamedCall; parent?: NamedCall }) {
         <span className="status" data-call={call.status}>{CALL[call.status]}{call.endedAt !== null && ` in ${duration(call.endedAt - call.createdAt)}`}</span>
       </div>
       <small>
-        {new Date(call.createdAt).toLocaleString()}
+        {when(call.createdAt)}
         {call.tokens > 0 && `, ${count(call.tokens)} tokens`}
         {parent && `, while working for ${parent.caller}`}
       </small>

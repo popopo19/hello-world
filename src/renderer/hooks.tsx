@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { onEvent } from './client';
 
 /** Shows an error to the user. */
 export const ErrorContext = createContext<(message: string) => void>(() => {});
@@ -15,6 +16,41 @@ export function useAction() {
     try { await fn(); } catch (e) { report((e as Error).message); } finally { locked.current = false; setBusy(false); }
   }, [report]);
   return { busy, act };
+}
+
+/** Loads something, and again whenever the app's state changes. key = what it is about. */
+export function useLive<T>(key: string, load: () => Promise<T>): T | null {
+  const report = useContext(ErrorContext);
+  const [data, setData] = useState<T | null>(null);
+  const latest = useRef(load);
+  latest.current = load;
+  useEffect(() => {
+    let live = true;
+    let newest = 0; // answers can arrive out of order
+    const go = () => {
+      const mine = ++newest;
+      latest.current().then((d) => { if (live && mine === newest) setData(() => d); }, (e: Error) => { if (live) report(e.message); });
+    };
+    go();
+    const stop = onEvent((e) => { if (e.type === 'changed') go(); });
+    return () => { live = false; stop(); };
+  }, [key, report]);
+  return data;
+}
+
+/** Loads something once. */
+export function useOnce<T>(load: () => Promise<T>): T | null {
+  const report = useContext(ErrorContext);
+  const [data, setData] = useState<T | null>(null);
+  useEffect(() => { void load().then((d) => setData(() => d), (e: Error) => report(e.message)); }, []);
+  return data;
+}
+
+/** A number box. Keeps what is typed, and reports null while it is empty. */
+export function NumberInput({ value, onChange, ...rest }: { value: number | null; onChange: (n: number | null) => void } &
+  Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'>) {
+  return <input type="number" min={0} step="any" {...rest} defaultValue={value ?? ''}
+    onChange={(e) => onChange(e.target.value === '' ? null : e.target.valueAsNumber)} />;
 }
 
 export function Dialog(props: { title: string; onClose: () => void; children: React.ReactNode }) {

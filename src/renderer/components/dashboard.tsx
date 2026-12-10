@@ -1,18 +1,27 @@
 import { useEffect, useState } from 'react';
 import type { AppState } from '../../shared/api';
-import type { AgentInstance, Project } from '../../shared/types';
+import type { AgentInstance, AgentTemplate, Project } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, useAction } from '../hooks';
+import { Dialog, useAction, useOnce } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
+import { Board } from './board';
 import { Calls } from './calls';
+import { Doc } from './doc';
+import { loadSetup } from './library';
+import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
+import { warnings } from './runtime';
+
+const VIEWS = { calls: 'Calls', board: 'Message board', doc: 'Project doc' } as const;
+type View = keyof typeof VIEWS;
+const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
 export function Dashboard({ project, state, focus, openLibrary }: { project: Project; state: AppState; focus?: string; openLibrary: () => void }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
-  const [selected, setSelected] = useState<'calls' | string | undefined>(focus); // or an agent id
+  const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState(false);
-  const agent = selected === 'calls' ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
   return (
     <main className="split">
       <section className="list">
@@ -27,9 +36,9 @@ export function Dashboard({ project, state, focus, openLibrary }: { project: Pro
         ))}
         <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent</button>
         <div className="side-head">Project</div>
-        <button className="nav" aria-current={selected === 'calls'} onClick={() => setSelected('calls')}>Calls</button>
+        {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}>{VIEWS[v]}</button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'calls' ? <Calls project={project} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library. It gets its own copy of the code on its own branch.</p>
@@ -72,7 +81,7 @@ function AddAgent(props: { project: Project; state: AppState; openLibrary: () =>
 }
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions'>('activity');
   const template = state.templates.find((t) => t.id === agent.templateId);
   return (
     <section className="pane agent">
@@ -80,17 +89,19 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
         <small className="clip"><code>{agent.branch}</code>{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
-          {(['activity', 'changes', 'permissions'] as const).map((t) => (
+          {(['activity', 'changes', 'memory', 'permissions'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
       </header>
       {/* Stays mounted so a half-written task survives switching tabs. */}
       <div className="tab-body" hidden={tab !== 'activity'}>
-        <Activity agent={agent} approvals={state.approvals.filter((a) => a.instanceId === agent.id)} visible={tab === 'activity'} />
+        <Activity agent={agent} approvals={state.approvals.filter((a) => a.instanceId === agent.id)}
+          overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
       </div>
-      {tab === 'changes' && <Changes key={agent.status} agent={agent} project={project} />}
-      {tab === 'permissions' && template && <AgentSettings agent={agent} base={template.permissions} />}
+      {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
+      {tab === 'memory' && <MemoryTab agent={agent} />}
+      {tab === 'permissions' && template && <AgentSettings agent={agent} template={template} />}
     </section>
   );
 }
@@ -98,14 +109,36 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
 function Changes({ agent, project }: { agent: AgentInstance; project: Project }) {
   const [data, setData] = useState<{ diff: string; uncommitted: string } | null>(null);
   const { busy, act } = useAction();
+  const [message, setMessage] = useState('');
+  const [done, setDone] = useState('');
   const load = () => act(async () => setData(await api.branchChanges(agent.id)));
+  const git = (fn: () => Promise<string>) => act(async () => {
+    setDone('');
+    setDone(await fn());
+    setData(await api.branchChanges(agent.id));
+  });
+  const idle = agent.status === 'idle';
   useEffect(() => { void load(); }, []);
   if (!data) return <div className="scroll"><p className="hint">{busy ? 'Loading…' : ''}</p></div>;
   return (
     <div className="scroll">
       <div className="row"><h3>Not committed</h3><button onClick={load} disabled={busy}>Refresh</button></div>
-      {data.uncommitted ? <pre className="output">{data.uncommitted}</pre> : <p className="hint">Nothing.</p>}
-      <h3>Committed, not yet in {project.defaultBranch}</h3>
+      {data.uncommitted ? <>
+        <pre className="output">{data.uncommitted}</pre>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); void git(async () => { const id = await api.commitAgent(agent.id, message); setMessage(''); return `Committed as ${id}.`; }); }}>
+          <input aria-label="Commit message" placeholder="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
+          <button disabled={busy || !idle || !message.trim()}>Commit changes</button>
+        </form>
+      </> : <p className="hint">Nothing.</p>}
+      <div className="row section"><h3>Committed, not yet in {project.defaultBranch}</h3>
+        <span className="links">
+          <button disabled={busy || !idle} title={`Replay this work on top of the latest ${project.defaultBranch}`}
+            onClick={() => git(async () => { await api.rebaseAgent(agent.id); return `Up to date with ${project.defaultBranch}.`; })}>Update from {project.defaultBranch}</button>
+          <button className="primary" disabled={busy || !data.diff}
+            onClick={() => git(async () => `Merged into ${project.defaultBranch} as ${await api.mergeAgent(agent.id)}.`)}>Merge into {project.defaultBranch}</button>
+        </span>
+      </div>
+      {done && <p className="hint" role="status">{done}</p>}
       {data.diff ? <pre className="output diff">{data.diff.split('\n').map((line, i) => <span key={i} data-line={lineKind(line)}>{line + '\n'}</span>)}</pre> : <p className="hint">Nothing.</p>}
     </div>
   );
@@ -113,7 +146,9 @@ function Changes({ agent, project }: { agent: AgentInstance; project: Project })
 const lineKind = (l: string) =>
   /^(diff |index |\+\+\+ |--- |new file|deleted file)/.test(l) ? 'meta' : l.startsWith('@@') ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined;
 
-function AgentSettings({ agent, base }: { agent: AgentInstance; base: AgentInstance['overrides'] }) {
+function AgentSettings({ agent, template }: { agent: AgentInstance; template: AgentTemplate }) {
+  const base = template.permissions;
+  const setup = useOnce(loadSetup);
   const [draft, setDraft] = useState(agent.overrides);
   // "Always allow" can change these from outside; reload unless there are edits to lose.
   const [saved, setSaved] = useState(agent.overrides);
@@ -125,9 +160,11 @@ function AgentSettings({ agent, base }: { agent: AgentInstance; base: AgentInsta
   }
   const [confirming, setConfirming] = useState(false);
   const { busy, act } = useAction();
+  const problems = setup ? warnings(setup.runtimes.find((r) => r.id === template.runtime), template.runtime, template.provider, { ...base.modes, ...draft.modes }, setup.view) : [];
   return (
     <div className="scroll narrow">
       <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
+      {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
       <div className="actions">
         <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>

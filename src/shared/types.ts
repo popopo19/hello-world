@@ -136,6 +136,15 @@ export interface Settings {
   /** Folders made readable inside agents' sandboxes. */
   toolPaths: string[];
 }
+export interface SettingsView {
+  settings: Settings;
+  /** Providers with a saved API key. The keys themselves never leave the main process. */
+  keys: string[];
+  /** Why keys cannot be saved on this computer, if they cannot. */
+  keyProblem: string | null;
+}
+/** Providers with a fixed address. Others are servers the user adds. */
+export const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI', openrouter: 'OpenRouter' } as const;
 export interface RuntimeInfo {
   id: string; label: string; mcp: boolean; resume: boolean;
   /** Grants it cannot work without, because it does not ask before each action. */

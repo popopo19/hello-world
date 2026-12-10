@@ -5,22 +5,29 @@ import { Inbox } from './components/approval';
 import { Dashboard } from './components/dashboard';
 import { Library } from './components/library';
 import { NewProject } from './components/new-project';
+import { Settings } from './components/settings';
+import { Usage } from './components/usage';
 import { ErrorContext } from './hooks';
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [page, setPage] = useState<'library' | 'approvals' | string>('library'); // or a project id
-  const [focus, setFocus] = useState<string>(); // the agent to show when its project opens
+  const [page, setPage] = useState<'library' | 'approvals' | 'usage' | 'settings' | string>('library'); // or a project id
+  const [focus, setFocus] = useState<{ agentId: string; n: number }>(); // the agent to show when its project opens
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(() => api.getState().then(setState, (e: Error) => setError(e.message)), []);
+  const show = useCallback((projectId: string, agentId: string) => { setFocus((f) => ({ agentId, n: (f?.n ?? 0) + 1 })); setPage(projectId); }, []);
   useEffect(() => {
     void api.getState().then((s) => { setState(s); if (s.projects[0]) setPage(s.projects[0].id); }, (e: Error) => setError(e.message));
-    return onEvent((e) => { if (e.type === 'changed') void refresh(); });
-  }, [refresh]);
+    return onEvent((e) => {
+      if (e.type === 'changed') void refresh();
+      if (e.type === 'open-agent') show(e.projectId, e.agentId);
+    });
+  }, [refresh, show]);
 
   if (!state) return <main className="blank">{error ?? ''}</main>;
+  const waiting = state.approvals.length + state.overdue.length;
   const project = state.projects.find((p) => p.id === page);
 
   return (
@@ -30,25 +37,30 @@ export function App() {
           <div className="brand">friendship</div>
           <button className="nav" aria-current={page === 'approvals'} onClick={() => setPage('approvals')}>
             <span>Approvals</span>
-            {state.approvals.length > 0 && <span className="badge">{state.approvals.length}</span>}
+            {waiting > 0 && <span className="badge">{waiting}</span>}
           </button>
-          <button className="nav" aria-current={!project && page !== 'approvals'} onClick={() => setPage('library')}>Agent library</button>
+          <button className="nav" aria-current={!project && !['approvals', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}>Agent library</button>
+          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}>Usage</button>
+          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}>Settings</button>
           <div className="side-head">Projects</div>
           {state.projects.map((p) => {
-            const waiting = state.approvals.filter((a) => a.projectId === p.id).length;
+            const here = state.approvals.filter((a) => a.projectId === p.id).length +
+              state.overdue.filter((o) => state.agents.some((a) => a.id === o.instanceId && a.projectId === p.id)).length;
             return (
               <button key={p.id} className="nav" aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
                 <span className="clip">{p.name}</span>
-                {waiting > 0 && <span className="badge" title="Waiting for you">{waiting}</span>}
+                {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
               </button>
             );
           })}
           <button className="nav quiet" onClick={() => setCreating(true)}>+ New project</button>
         </nav>
         {project
-          ? <Dashboard key={project.id} project={project} state={state} focus={focus} openLibrary={() => setPage('library')} />
+          ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
           : page === 'approvals'
-          ? <Inbox state={state} open={(a) => { setFocus(a.id); setPage(a.projectId); }} />
+          ? <Inbox state={state} open={(a) => show(a.projectId, a.id)} />
+          : page === 'usage' ? <Usage state={state} />
+          : page === 'settings' ? <Settings />
           : <Library templates={state.templates} />}
       </div>
       {creating && (

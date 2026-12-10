@@ -43,7 +43,8 @@ try {
   });
   await step('example agents ship with nothing allowed', async () => {
     await button(/Implementer/).waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(10).fill('ask'));
+    await page.locator('.perm select').first().waitFor();
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(17).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -182,6 +183,124 @@ try {
     await page.locator('.call .output', { hasText: 'The answer is 42.' }).waitFor();
     assert.deepEqual(await page.locator('tbody tr').evaluateAll((rows) => rows.map((r) => (r as any).cells[1].textContent)), ['1 of 30', '1 of 30', '1']);
     await shot('calls');
+  });
+  await step('memory can be read, edited and deleted', async () => {
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.locator('.entry').first().waitFor();
+    const before = await page.locator('.entry').count();
+    await button('Edit').first().click();
+    await page.getByLabel('Memory', { exact: true }).fill('Remember the milk.');
+    await button('Save').click();
+    await page.locator('.entry .say', { hasText: 'Remember the milk.' }).waitFor();
+    await shot('memory');
+    await button('Delete').first().click();
+    await page.getByText('Remember the milk.').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.entry').count(), before - 1);
+  });
+  await step('work can be committed and merged', async () => {
+    fs.writeFileSync(path.join(dir, 'data/worktrees/sample/implementer-2/mine.txt'), 'by hand\n');
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByLabel('Commit message').fill('By hand');
+    await button('Commit changes').click();
+    await page.getByText(/^Committed as/).waitFor();
+    await page.getByText('+by hand').waitFor();
+    await shot('git');
+    await button('Merge into main').click();
+    await page.getByText(/^Merged into main as/).waitFor();
+    assert.equal(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8'), 'by hand\n');
+    await button('Update from main').click();
+    await page.getByText('Up to date with main.').waitFor();
+  });
+  await step('the message board takes posts', async () => {
+    await button('Message board').click();
+    await page.getByLabel('New post').fill('Release on Friday.');
+    await button('Post').click();
+    await page.locator('.entry', { hasText: 'Release on Friday.' }).waitFor();
+    await shot('board');
+  });
+  await step('the project doc saves, warns about a conflict, and can be committed', async () => {
+    await button('Project doc').click();
+    const box = page.getByLabel('Project doc', { exact: true });
+    await box.fill('# sample\n\nFirst version.\n');
+    await button('Save doc').click();
+    await page.locator('.doc details').waitFor();
+    await box.fill('# sample\n\nMine.\n');
+    await page.evaluate(async () => {
+      const bridge = (globalThis as any).friendship;
+      const id = (await bridge.invoke('getState', [])).value.projects[0].id;
+      const { content } = (await bridge.invoke('getDoc', [id])).value;
+      await bridge.invoke('saveDoc', [id, content, content + '\nTheirs.\n', 'elsewhere']);
+      const stale = await bridge.invoke('saveDoc', [id, content, 'lost', 'too late']);
+      if (stale.ok) throw new Error('A stale save was accepted.');
+    });
+    await page.getByText(/changed the doc while you were editing/).waitFor();
+    assert.ok(await button('Save doc').isDisabled());
+    await button('Load latest').click();
+    assert.match(await box.inputValue(), /Theirs/);
+    await shot('doc');
+    await button('Commit to main as PROJECT.md').click();
+    await page.getByText(/Committed as/).waitFor();
+    assert.match(fs.readFileSync(path.join(repo, 'PROJECT.md'), 'utf8'), /Theirs/);
+    assert.equal(git('status', '--porcelain').trim(), '');
+  });
+  await step('a slow task notifies, and you can keep waiting', async () => {
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await page.getByLabel('Expected minutes').fill('0.01');
+    await send('wait');
+    await button('Keep waiting').waitFor();
+    assert.match(fs.readFileSync(path.join(dir, 'data/notified.txt'), 'utf8'), /Implementer is taking longer/);
+    await button(/^Approvals/).click();
+    await button('Keep waiting').waitFor();
+    await shot('overdue');
+    await button('Open Implementer').click();
+    await page.getByRole('heading', { name: 'Implementer', level: 2 }).waitFor();
+    await button('Stop task').click();
+    await button('Keep waiting').waitFor({ state: 'detached' });
+  });
+  await step('usage is totalled, and a budget pauses work', async () => {
+    await button('Usage').click();
+    await page.getByRole('cell', { name: 'sonnet-e2e' }).waitFor();
+    await page.getByLabel('Budget for sample').fill('0.1');
+    await button('Save').click();
+    await page.locator('.budget button:disabled').waitFor();
+    await shot('usage');
+    await button(/^sample/).click();
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await send('hi');
+    await page.getByText(/The project sample has used/).waitFor();
+    await shot('budget');
+    await button('Continue without a limit').click();
+    await page.getByText(/^Done in/).last().waitFor();
+    await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
+  });
+  await step('settings save: a key is kept secret, and a server can be added', async () => {
+    await button('Settings').click();
+    await page.getByLabel('OpenAI API key').fill('sk-secret');
+    await page.locator('.key', { hasText: 'OpenAI' }).getByRole('button', { name: 'Save' }).click();
+    await page.locator('input[aria-label="OpenAI API key"][placeholder="Saved"]').waitFor();
+    const view = await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []));
+    assert.deepEqual(view.value.keys, ['openai']);
+    assert.ok(!JSON.stringify(view).includes('sk-secret'));
+    await button('Add server').click();
+    await page.getByLabel('Server id').fill('ollama');
+    await page.getByLabel('Server title').fill('Ollama');
+    await page.getByLabel('Server address').fill('http://localhost:11434/v1');
+    await page.getByLabel('Messages per agent').fill('12');
+    await button('Save settings').click();
+    await page.getByLabel('Ollama API key').waitFor();
+    assert.equal(await page.getByLabel('Messages per agent').inputValue(), '12');
+    await shot('settings');
+  });
+  await step('the library warns about what a runtime cannot do', async () => {
+    await button('Agent library').click();
+    await button(/^Helper/).click();
+    await page.getByLabel('Remember').selectOption('allow');
+    await page.getByLabel('Runtime').selectOption({ label: 'Limited' });
+    await page.getByText(/only runs if you allow: write files/).waitFor();
+    await page.getByText(/does nothing: remember/).waitFor();
+    assert.deepEqual(await page.getByLabel('Provider').locator('option').allInnerTexts(), ['Anthropic']);
+    await shot('warnings');
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

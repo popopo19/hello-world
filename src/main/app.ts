@@ -1,15 +1,38 @@
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } from 'electron';
 import { Orchestrator } from '../core/orchestrator';
 import type { RuntimeFactory } from '../core/runtime/types';
 import type { AppEvent } from '../shared/api';
 import { createHandlers, dispatch } from './handlers';
+import { ApiKeys, type Cipher } from './keys';
 import { seedTemplates } from './seed';
 
 const here = import.meta.dirname;
 
-export async function startApp(opts: { runtimes?: Record<string, RuntimeFactory>; pickFolder?: () => Promise<string | null> } = {}): Promise<void> {
+const systemCipher: Cipher = {
+  // Without a password manager, Electron would only scramble keys with a fixed password.
+  problem: () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend() !== 'basic_text' ? null
+    : 'API keys cannot be saved, because no system password manager (such as KWallet or GNOME Keyring) is available to protect them.',
+  encrypt: (text) => safeStorage.encryptString(text),
+  decrypt: (data) => safeStorage.decryptString(data),
+};
+
+interface AppOptions {
+  runtimes?: Record<string, RuntimeFactory>;
+  pickFolder?: () => Promise<string | null>;
+  cipher?: Cipher;
+  notify?: (title: string, body: string, onClick: () => void) => void;
+}
+
+function notifyDesktop(title: string, body: string, onClick: () => void): void {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body });
+  n.on('click', onClick);
+  n.show();
+}
+
+export async function startApp(opts: AppOptions = {}): Promise<void> {
   const dataDir = process.env.FRIENDSHIP_DATA_DIR ??
     path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'friendship');
   app.setName('friendship');
@@ -18,7 +41,8 @@ export async function startApp(opts: { runtimes?: Record<string, RuntimeFactory>
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   await app.whenReady();
 
-  const core = new Orchestrator({ dataDir, runtimes: opts.runtimes });
+  const core: Orchestrator = new Orchestrator({ dataDir, runtimes: opts.runtimes, apiKey: async (provider) => keys.get(provider) });
+  const keys = new ApiKeys(core.store, opts.cipher ?? systemCipher);
   seedTemplates(core.store);
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
@@ -35,9 +59,17 @@ export async function startApp(opts: { runtimes?: Record<string, RuntimeFactory>
   const changed = () => send({ type: 'changed' });
   core.on('event', (runId, stored) => send({ type: 'run-event', runId, stored }));
   core.on('changed', changed);
+  core.on('overdue', (run, agent) => (opts.notify ?? notifyDesktop)(
+    `${agent.name} is taking longer than expected`, run.input.slice(0, 200), () => {
+      if (win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+      send({ type: 'open-agent', projectId: agent.projectId, agentId: agent.id });
+    }));
 
   const handlers = createHandlers(core, {
-    changed,
+    keys, changed,
     pickFolder: opts.pickFolder ?? (async () => {
       const r = await dialog.showOpenDialog(win, { title: 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;

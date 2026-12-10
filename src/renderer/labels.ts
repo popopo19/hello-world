@@ -1,17 +1,23 @@
 import type { AccessMode, AgentInstance, CallStatus, Capability, InstanceStatus, RunStatus } from '../shared/types';
 
-/** Capabilities that do something today. The rest appear as their milestones land. */
-export const AVAILABLE: { id: Capability; label: string; help: string }[] = [
-  { id: 'read_files', label: 'Read files', help: 'In its own worktree' },
-  { id: 'write_files', label: 'Write files', help: 'In its own worktree' },
-  { id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
-  { id: 'network', label: 'Use the network', help: 'In commands it runs' },
-  { id: 'git_commit', label: 'Commit', help: 'To its own branch' },
-  { id: 'read_default_branch', label: 'Read git history', help: "Includes every branch and the repo's git config" },
-  { id: 'list_agents', label: 'See other agents', help: 'Who they are, and if they are busy' },
-  { id: 'ask_agent', label: 'Message other agents', help: 'And wait for the reply' },
-  { id: 'assign_task', label: 'Give other agents tasks', help: 'To do in the background' },
-  { id: 'get_task_status', label: 'Check on tasks', help: 'That it gave other agents' },
+export const AVAILABLE: { group: string; id: Capability; label: string; help: string }[] = [
+  { group: 'Files and commands', id: 'read_files', label: 'Read files', help: 'In its own worktree' },
+  { group: 'Files and commands', id: 'write_files', label: 'Write files', help: 'In its own worktree' },
+  { group: 'Files and commands', id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
+  { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs' },
+  { group: 'Git', id: 'git_commit', label: 'Commit', help: 'To its own branch' },
+  { group: 'Git', id: 'read_default_branch', label: 'Read git history', help: "Includes every branch and the repo's git config" },
+  { group: 'Git', id: 'merge', label: 'Merge', help: "Any agent's work, into the project's main branch" },
+  { group: 'Other agents', id: 'list_agents', label: 'See other agents', help: 'Who they are, and if they are busy' },
+  { group: 'Other agents', id: 'ask_agent', label: 'Message other agents', help: 'And wait for the reply' },
+  { group: 'Other agents', id: 'assign_task', label: 'Give other agents tasks', help: 'To do in the background' },
+  { group: 'Other agents', id: 'get_task_status', label: 'Check on tasks', help: 'That it gave other agents' },
+  { group: 'Memory', id: 'remember', label: 'Remember', help: 'Save facts for later tasks' },
+  { group: 'Memory', id: 'recall', label: 'Recall', help: 'Search its own memory' },
+  { group: 'Memory', id: 'edit_memory', label: 'Edit memory', help: 'Change and delete its own' },
+  { group: 'Project', id: 'read_board', label: 'Read the board', help: 'New posts are shown to it' },
+  { group: 'Project', id: 'post_update', label: 'Post to the board', help: 'For you and other agents' },
+  { group: 'Project', id: 'update_project_doc', label: 'Edit the project doc', help: 'Every agent is given it' },
 ];
 export const MODE: Record<AccessMode, string> = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
 export const STATUS: Record<InstanceStatus, string> = {
@@ -26,3 +32,7 @@ export function duration(ms: number): string {
 }
 /** Paths in the agent's own worktree read better without it. Paths elsewhere stay whole. */
 export const shorten = (text: string, agent?: AgentInstance) => (agent ? text.replaceAll(agent.worktreePath + '/', '') : text);
+
+export const count = (n: number) => n.toLocaleString();
+export const money = (n: number) => (n > 0 && n < 0.01 ? 'under $0.01' : `$${n.toFixed(2)}`);
+export const when = (at: number) => new Date(at).toLocaleString();

@@ -32,9 +32,21 @@ class ScriptedAgent implements RuntimeAdapter {
       await client.close();
       yield { type: 'tool_result', id: 't1', output: r.content[0].text, isError: !!r.isError };
     }
+    yield { type: 'usage', usage: { model: 'sonnet-e2e', inputTokens: 1200, outputTokens: 34, cachedTokens: 5, costUsd: 0.25 } };
     yield { type: 'text', text: 'All finished.' };
     yield { type: 'done', ok: true, output: 'All finished.' };
   }
 }
 
-void startApp({ runtimes: { 'claude-code': () => new ScriptedAgent() }, pickFolder: async () => process.env.E2E_REPO! });
+/** Like Aider: cannot use our tools, and cannot ask. */
+class LimitedAgent extends ScriptedAgent {
+  override capabilities() { return { ...super.capabilities(), label: 'Limited', mcp: false, requires: ['write_files'] as never[] }; }
+}
+
+void startApp({
+  runtimes: { 'claude-code': () => new ScriptedAgent(), limited: () => new LimitedAgent() },
+  // Not the real keyring, and no real notifications.
+  cipher: { problem: () => null, encrypt: (t) => Buffer.from([...t].reverse().join('')), decrypt: (d) => [...d.toString()].reverse().join('') },
+  notify: (title) => fs.appendFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'notified.txt'), title + '\n'),
+  pickFolder: async () => process.env.E2E_REPO!,
+});

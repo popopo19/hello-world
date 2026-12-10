@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AgentInstance, ApprovalRequest, Run, RuntimeEvent, StoredEvent } from '../../shared/types';
 import { api, onEvent } from '../client';
-import { useAction } from '../hooks';
+import { NumberInput, useAction } from '../hooks';
 import { duration, RUN, shorten } from '../labels';
 import { ApprovalCard } from './approval';
 
-export function Activity({ agent, approvals, visible }: { agent: AgentInstance; approvals: ApprovalRequest[]; visible: boolean }) {
+export function Activity({ agent, approvals, overdue, visible }: { agent: AgentInstance; approvals: ApprovalRequest[]; overdue: string[]; visible: boolean }) {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [events, setEvents] = useState<Record<string, StoredEvent[]>>({});
   const { busy, act } = useAction();
@@ -31,7 +31,7 @@ export function Activity({ agent, approvals, visible }: { agent: AgentInstance; 
     };
     const stop = onEvent((e) => {
       if (e.type === 'changed') void load();
-      else if (fetched.has(e.runId)) merge(e.runId, [e.stored]);
+      else if (e.type === 'run-event' && fetched.has(e.runId)) merge(e.runId, [e.stored]);
     });
     void load();
     return () => { live = false; stop(); };
@@ -55,11 +55,12 @@ export function Activity({ agent, approvals, visible }: { agent: AgentInstance; 
         {running && !approvals.length && <p className="working" role="status">Working</p>}
       </div>
       {approvals.map((a) => <ApprovalCard key={a.id} request={a} agent={agent} />)}
+      {overdue.map((id) => <Overdue key={id} agent={agent} runId={id} />)}
       <Composer agent={agent} running={running} last={runs?.at(-1)} busy={busy}
         onStop={() => act(() => api.cancelRun(agent.id))}
-        onSend={async (text, resume) => {
+        onSend={async (text, resume, minutes) => {
           let sent = false;
-          await act(async () => { await api.startRun(agent.id, text, resume); sent = true; following.current = true; });
+          await act(async () => { await api.startRun(agent.id, text, resume, minutes); sent = true; following.current = true; });
           return sent;
         }} />
     </>
@@ -68,14 +69,16 @@ export function Activity({ agent, approvals, visible }: { agent: AgentInstance; 
 
 function Composer(props: {
   agent: AgentInstance; running: boolean; last?: Run; busy: boolean;
-  onStop: () => void; onSend: (text: string, resumeRunId?: string) => Promise<boolean>;
+  onStop: () => void; onSend: (text: string, resumeRunId?: string, minutes?: number) => Promise<boolean>;
 }) {
   const [text, setText] = useState('');
   const [fresh, setFresh] = useState(false);
+  const [minutes, setMinutes] = useState<number | null>(null);
+  const [sent, setSent] = useState(0); // empties the minutes box
   const canResume = !!props.last?.sessionId;
   const send = async () => {
     if (!text.trim() || props.running || props.busy) return;
-    if (await props.onSend(text, canResume && !fresh ? props.last!.id : undefined)) { setText(''); setFresh(false); }
+    if (await props.onSend(text, canResume && !fresh ? props.last!.id : undefined, minutes ?? undefined)) { setText(''); setFresh(false); setMinutes(null); setSent(sent + 1); }
   };
   return (
     <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -86,9 +89,27 @@ function Composer(props: {
         {canResume ? <label className="check"><input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} /> Start fresh, without the earlier conversation</label> : <span />}
         {props.running
           ? <button type="button" className="danger" disabled={props.busy} onClick={props.onStop}>Stop</button>
-          : <button className="primary" disabled={props.busy || !text.trim()}>Send</button>}
+          : <span className="send">
+              <NumberInput key={sent} aria-label="Expected minutes" title="You are told if it takes longer" placeholder="Expected minutes" value={minutes} onChange={setMinutes} />
+              <button className="primary" disabled={props.busy || !text.trim()}>Send</button>
+            </span>}
       </div>
     </form>
+  );
+}
+
+export function Overdue({ agent, runId }: { agent: AgentInstance; runId: string }) {
+  const { busy, act } = useAction();
+  return (
+    <section className="approval" aria-label="Taking longer than expected">
+      <div className="row between">
+        <b>{agent.name} is taking longer than expected</b>
+        <span className="links">
+          <button className="danger" disabled={busy} onClick={() => act(() => api.cancelRun(agent.id))}>Stop task</button>
+          <button className="primary" disabled={busy} onClick={() => act(() => api.keepWaiting(runId))}>Keep waiting</button>
+        </span>
+      </div>
+    </section>
   );
 }
 

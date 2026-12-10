@@ -4,6 +4,7 @@ import type { AgentInstance, ApprovalDecision, ApprovalRequest } from '../../sha
 import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
+import { Overdue } from './activity';
 
 type Scope = Extract<ApprovalDecision, { approved: true }>['scope'];
 interface Wording { title: string; deny: string; note: boolean; other?: [label: string, scope: Scope, hint?: string]; approve: string }
@@ -55,7 +56,16 @@ export function Inbox({ state, open }: { state: AppState; open: (agent: AgentIns
   return (
     <main className="page">
       <h1>Approvals</h1>
-      {state.approvals.length === 0 && <p className="hint">Nothing needs you. Agents that need a decision wait here.</p>}
+      {state.approvals.length + state.overdue.length === 0 && <p className="hint">Nothing needs you. Agents that need a decision wait here.</p>}
+      {state.overdue.map((o) => {
+        const agent = state.agents.find((a) => a.id === o.instanceId);
+        return agent && (
+          <div key={o.runId} className="request">
+            <div className="row"><small>{state.projects.find((p) => p.id === agent.projectId)?.name}</small><button className="link" onClick={() => open(agent)}>Open {agent.name}</button></div>
+            <Overdue agent={agent} runId={o.runId} />
+          </div>
+        );
+      })}
       {[...state.approvals].sort((a, b) => a.createdAt - b.createdAt).map((r) => {
         const agent = state.agents.find((a) => a.id === r.instanceId);
         return (

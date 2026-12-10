@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { Orchestrator } from '../core/orchestrator';
 import { parsePermissions, parseTemplate } from '../core/permissions/capabilities';
+import { PROVIDERS } from '../shared/types';
+import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
 
 type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> };
@@ -12,13 +14,14 @@ const decisionSchema = z.discriminatedUnion('approved', [
 ]);
 
 /** Arguments come from the window, so each one is checked before use. */
-export function createHandlers(app: Orchestrator, opts: { pickFolder: () => Promise<string | null>; changed: () => void }): Handlers {
+export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFolder: () => Promise<string | null>; changed: () => void }): Handlers {
   const { store } = app;
   const thenChanged = <T>(value: T): T => { opts.changed(); return value; };
+  const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
     getState: () => ({
       templates: store.listTemplates(), projects: store.listProjects(),
-      agents: store.listInstances(), approvals: app.approvals.list(),
+      agents: store.listInstances(), approvals: app.approvals.list(), overdue: app.overdueRuns(),
     }),
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),
     updateTemplate: (id, config) => thenChanged(store.updateTemplate(str.parse(id), parseTemplate(config))),
@@ -34,13 +37,49 @@ export function createHandlers(app: Orchestrator, opts: { pickFolder: () => Prom
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
     setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),
-    startRun: (id, input, resume) =>
-      app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume)).run,
+    startRun: (id, input, resume, minutes) => {
+      const expected = z.number().positive().optional().parse(minutes);
+      return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000).run;
+    },
+    keepWaiting: (runId) => app.keepWaiting(str.parse(runId)),
     cancelRun: (id) => app.cancelRun(str.parse(id)),
     listRuns: (id) => store.listRuns(str.parse(id)),
     runEvents: (id) => store.listRunEvents(str.parse(id)),
     resolveApproval: (id, decision) => app.approvals.resolve(str.parse(id), decisionSchema.parse(decision)),
     callTimeline: (projectId) => app.calls.timeline(str.parse(projectId)),
+    listMemory: (id) => store.listMemory(str.parse(id)),
+    updateMemory: (agent, id, text) => {
+      if (!store.updateMemory(str.parse(agent), str.parse(id), str.parse(text.trim()))) throw new Error('That memory no longer exists.');
+      opts.changed();
+    },
+    deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
+    listPosts: (id) => store.listPosts(str.parse(id)),
+    post: (id, text) => thenChanged(store.addPost(str.parse(id), null, str.parse(text.trim()))),
+    getDoc: (id) => ({ content: store.getDoc(str.parse(id)), revisions: store.docRevisions(id) }),
+    saveDoc: (id, startedFrom, content, reason) => {
+      if (store.getDoc(str.parse(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');
+      store.setDoc(id, z.string().parse(content), 'User', z.string().parse(reason).trim() || 'Edited in the app.');
+      opts.changed();
+    },
+    publishDoc: (id) => app.publishDoc(str.parse(id)),
+    usage: () => store.usageRows(),
+    setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(str.parse(id), z.number().positive().nullable().parse(usd))),
+    runtimes: () => app.runtimeInfo(),
+    getSettings: () => ({ settings: app.settings.get(), keys: opts.keys.providers(), keyProblem: opts.keys.problem() }),
+    saveSettings: (settings) => {
+      app.settings.set(settings);
+      // A removed server's key goes with it.
+      const known = providerIds();
+      for (const p of opts.keys.providers()) if (!known.includes(p)) opts.keys.set(p, null);
+      opts.changed();
+    },
+    setApiKey: (provider, key) => {
+      if (!providerIds().includes(provider)) throw new Error('Unknown provider.');
+      opts.keys.set(provider, str.nullable().parse(key && key.trim()));
+    },
+    commitAgent: async (id, message) => thenChanged(await app.commitAsUser(str.parse(id), str.parse(message.trim()))),
+    mergeAgent: async (id) => thenChanged(await app.mergeAsUser(str.parse(id))),
+    rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       return {
