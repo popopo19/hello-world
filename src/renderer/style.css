@@ -43,6 +43,14 @@ textarea { resize: vertical; }
 textarea.mono { font-family: var(--mono); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+.frame { display: flex; flex-direction: column; height: 100%; }
+.frame > .shell { flex: 1; min-height: 0; height: auto; }
+.yolo-bar { background: #b00020; color: #fff; padding: 6px 14px; font-size: 14px; }
+.yolo-row { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 2px 0; }
+.yolo-row button { background: #fff; color: #b00020; border: 0; font-weight: 600; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.auto-badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #b00020; color: #fff; }
+.yolo-switch { margin: 8px 0; }
 .shell { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
 .side { padding: 16px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .brand { font-size: 18px; font-weight: 700; letter-spacing: -.02em; padding: 0 10px 14px; color: var(--accent); }

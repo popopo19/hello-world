@@ -106,6 +106,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
   - Tasks this agent already handed to other agents before the checkpoint keep running when you restore; they are not stopped. They just no longer show in this graph. The dialog says so in those words.
   - The agent panel has no recovery banner; "Resume from here" is only on the Graph tab, and only after a failed or cancelled run.
 
+
 ## YOLO mode (milestone 8)
 Settled with the user. A per-project switch that stops the app asking about permissions.
 - **What it does.** While it is on for a project, anything that would have asked the user is allowed straight away: commands (even ones not on the list), reading and writing files, git commit, merge, project folder and default branch reads, board and memory, and asking or giving tasks to other agents. Everything still goes through `gate.ts`; there is no other way round it.

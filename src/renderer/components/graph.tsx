@@ -1,3 +1,4 @@
+import { AutoBadge } from './yolo';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, onEvent } from '../client';
 import type { CheckpointInfo, RestorePreview } from '../../shared/types';
@@ -145,6 +146,7 @@ function Box({ p, open, reads, onOpen, onReads, onRestore }: {
           <button className="link" aria-expanded={open} onClick={() => onOpen(n.id)}>{open ? '▾ Hide actions' : '▸ Show actions'}</button>
           {n.running && <span className="status" data-status="running">Running</span>}
           {n.discarded && <span className="hint">discarded</span>}
+          {n.autoAllowed && <AutoBadge />}
           {n.checkpointId && !n.discarded && <button className="danger small" onClick={() => onRestore(n)}>Restore to here</button>}
         </div>
         <div className="glabel"><Markdown text={n.label} /></div>
@@ -154,6 +156,7 @@ function Box({ p, open, reads, onOpen, onReads, onRestore }: {
   return (
     <div className={`gbox ${p.type}`} style={style} data-event={n.eventKind} data-discarded={n.discarded || undefined}>
       {p.type === 'event' && n.eventKind && <span className="ekind">{n.eventKind}</span>}
+      {n.autoAllowed && <AutoBadge />}
       <div className="glabel"><Markdown text={n.label} /></div>
     </div>
   );
