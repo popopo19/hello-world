@@ -4,7 +4,7 @@ import path from 'node:path';
 import { BRIDGE } from '../mcp/bridge-path';
 import { findBinary, installFolders } from './install';
 import { SandboxedCli } from './process';
-import type { Usage } from '../../shared/types';
+import { sinceLast } from './running-total';
 import type { RuntimeAdapter, RuntimeCapabilities, RuntimeContext, RuntimeEvent } from './types';
 
 /** Codex's own ways of acting, all off: it works only through our tools, which check permissions. */
@@ -73,24 +73,12 @@ export class CodexRuntime implements RuntimeAdapter {
       for (const e of line.events) {
         if (e.type === 'session') thread = e.sessionId;
         if (e.type === 'text') output = e.text;
-        yield e.type === 'usage' ? { type: 'usage', usage: sinceLast(path.join(c.stateDir, 'codex-usage.json'), thread, e.usage) } : e;
+        yield e.type === 'usage' ? { type: 'usage', usage: sinceLast(c.stateDir, thread, e.usage) } : e;
       }
       if (line.finished) finished = true;
       if (line.error) error = line.error;
     }
   }
-}
-
-/** Codex reports a thread's running total, so a resumed thread must not count its past again. */
-export function sinceLast(file: string, thread: string, total: Usage): Usage {
-  let seen: Record<string, [number, number, number]> = {};
-  try { seen = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* first time */ }
-  const [input, cached, output] = seen[thread] ?? [0, 0, 0];
-  fs.writeFileSync(file, JSON.stringify({ ...seen, [thread]: [total.inputTokens, total.cachedTokens, total.outputTokens] }));
-  return {
-    ...total, inputTokens: Math.max(0, total.inputTokens - input), cachedTokens: Math.max(0, total.cachedTokens - cached),
-    outputTokens: Math.max(0, total.outputTokens - output),
-  };
 }
 
 export function parseCodexLine(line: string, model: string): { events: RuntimeEvent[]; finished?: boolean; error?: string } {

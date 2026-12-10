@@ -7,6 +7,7 @@ import { BRIDGE } from '../mcp/bridge-path';
 import { AGENT_TOOLS } from '../mcp/tools';
 import { runtimeSandboxArgs } from '../sandbox/bwrap';
 import { findBinary } from './install';
+import { sinceLast } from './running-total';
 import type { Usage } from '../../shared/types';
 import type { RuntimeAdapter, RuntimeCapabilities, RuntimeContext, RuntimeEvent } from './types';
 
@@ -73,10 +74,12 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
     child.stdin!.end(input);
 
     let finished = false;
+    let session = sessionId ?? '';
     try {
       for await (const line of readline.createInterface({ input: child.stdout! })) {
         for (const event of parseClaudeLine(line)) {
-          yield event;
+          if (event.type === 'session') session = event.sessionId;
+          yield event.type === 'usage' ? { type: 'usage', usage: sinceLast(context.stateDir, session, event.usage) } : event;
           if (event.type === 'done') finished = true;
         }
         if (finished) break;

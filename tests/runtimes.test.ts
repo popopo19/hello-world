@@ -5,8 +5,9 @@ import path from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { aiderArgs, aiderModel, parseAiderUsage } from '../src/core/runtime/aider';
 import { BuiltinRuntime } from '../src/core/runtime/builtin';
-import { codexArgs, parseCodexLine, sinceLast } from '../src/core/runtime/codex';
+import { codexArgs, parseCodexLine } from '../src/core/runtime/codex';
 import { createChat } from '../src/core/runtime/models';
+import { sinceLast } from '../src/core/runtime/running-total';
 import type { RuntimeContext } from '../src/core/runtime/types';
 import { perms, setup, tempDir } from './helpers';
 
@@ -175,12 +176,12 @@ describe('codex', () => {
   });
 });
 
-it('codex totals are counted once per thread', () => {
-  const file = path.join(tempDir(), 'u.json');
-  const total = (n: number) => ({ model: 'm', inputTokens: n, cachedTokens: n, outputTokens: n, costUsd: null });
-  expect(sinceLast(file, 'a', total(10)).inputTokens).toBe(10);
-  expect(sinceLast(file, 'a', total(25)).inputTokens).toBe(15);
-  expect(sinceLast(file, 'b', total(5)).outputTokens).toBe(5);
+it('a resumed session is charged only for what is new', () => {
+  const dir = tempDir();
+  const total = (n: number) => ({ model: 'm', inputTokens: n, cachedTokens: n, outputTokens: n, costUsd: n / 100 });
+  expect(sinceLast(dir, 'a', total(10)).inputTokens).toBe(10);
+  expect(sinceLast(dir, 'a', total(25))).toMatchObject({ inputTokens: 15, costUsd: 0.15 });
+  expect(sinceLast(dir, 'b', total(5)).outputTokens).toBe(5);
 });
 
 describe('aider', () => {
