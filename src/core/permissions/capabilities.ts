@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { CAPABILITIES, type Capability, type PermissionSet, type TemplateConfig } from '../../shared/types';
+import { CAPABILITIES, type AccessMode, type Capability, type PermissionSet, type TemplateConfig } from '../../shared/types';
 import { commandMatches } from './commands';
 
 // strict + a closed capability list: a typo in a grant is an error, never a silent no-op.
 const permissionSchema = z.strictObject({
-  modes: z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'deny'])),
+  modes: z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'ask', 'deny'])),
   commands: z.array(z.string().trim().min(1)),
 });
 const templateSchema = z.strictObject({
@@ -30,14 +30,12 @@ export function effectivePermissions(template: PermissionSet, overrides: Permiss
   };
 }
 
-export type Access = 'allow' | 'ask' | 'deny';
-
-export function access(p: PermissionSet, capability: Capability): Access {
+export function access(p: PermissionSet, capability: Capability): AccessMode {
   // Object.hasOwn: an unexpected name must not resolve through the prototype.
   return (Object.hasOwn(p.modes, capability) ? p.modes[capability] : undefined) ?? 'ask';
 }
 
-export function commandAccess(p: PermissionSet, command: string): Access {
+export function commandAccess(p: PermissionSet, command: string): AccessMode {
   const mode = access(p, 'run_commands');
   if (mode !== 'ask') return mode;
   return p.commands.some((entry) => commandMatches(entry, command)) ? 'allow' : 'ask';

@@ -113,6 +113,9 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
 }
 
 function claudeBinary(): string {
+  // Started from a desktop icon, the app may not have ~/.local/bin on its PATH.
+  const local = path.join(os.homedir(), '.local/bin/claude');
+  if (fs.existsSync(local)) return fs.realpathSync(local);
   try {
     return fs.realpathSync(execFileSync('/usr/bin/bash', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim());
   } catch {

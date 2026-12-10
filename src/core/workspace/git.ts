@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentInstance, Project } from '../../shared/types';
+import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'unnamed';
@@ -58,6 +58,21 @@ export class Workspaces {
       throw new Error(`${top} has no commits on a branch named "${defaultBranch}".`);
     });
     return top;
+  }
+
+  /** What the user needs to see to turn a folder into a project. */
+  async inspect(folder: string): Promise<RepoInfo> {
+    let path: string;
+    try {
+      path = (await git(['rev-parse', '--show-toplevel'], { cwd: folder })).trim();
+    } catch {
+      throw new Error(`${folder} is not a git repository. Run "git init" there and make a first commit.`);
+    }
+    const branches = (await git(['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], { cwd: path }))
+      .split('\n').filter((b) => b && !b.startsWith('agents/'));
+    if (!branches.length) throw new Error(`${path} has no commits yet. Make a first commit, then add it.`);
+    const current = (await git(['branch', '--show-current'], { cwd: path })).trim();
+    return { path, branches, current: branches.includes(current) ? current : branches[0]! };
   }
 
   async create(project: Project, agentName: string): Promise<Tree> {

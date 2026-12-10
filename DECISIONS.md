@@ -32,3 +32,13 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Deleted agents are hidden, not erased,** so past runs and logs stay readable.
 - **After a crash,** running runs become cancelled and waiting approvals are dropped. Sessions can be resumed.
 - **Costs on a Claude subscription are estimates** reported by the CLI.
+
+## Window (milestone 2)
+- **The core does not depend on Electron.** `src/main` is a thin layer, so the core is tested without a window.
+- **The window gets one typed bridge** and no Node access. The main process checks every argument and runs one copy of the app at a time.
+- **Permission requests appear on the dashboard now,** ahead of the milestone 3 inbox, because a paused agent needs an answer.
+- **Example agents (Implementer, Reviewer) ship with nothing allowed.** "Lead" comes with milestone 3, which gives it agents to call.
+- **A new task continues the agent's last conversation** unless you tick "Start fresh". Until memory arrives (milestone 4), a fresh start remembers nothing.
+- **Only permissions that work today are shown.** The others appear with their milestones.
+- **An agent override can also be "Ask me",** to take back something its template allows.
+- **Data lives in `~/.local/share/friendship`,** or `FRIENDSHIP_DATA_DIR`.

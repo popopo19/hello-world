@@ -30,7 +30,7 @@ const mainBefore = git('rev-parse', 'main');
 const app = new Orchestrator({ dataDir: path.join(dir, 'data') });
 process.once('SIGINT', () => void app.shutdown().then(() => process.exit(130)));
 
-app.on('event', (_run, e) => {
+app.on('event', (_run, { event: e }) => {
   if (e.type === 'text') console.log(`\n  ${e.text.replaceAll('\n', '\n  ')}`);
   if (e.type === 'tool_use') console.log(`  > ${e.tool} ${JSON.stringify(e.input).slice(0, 200)}`);
   if (e.type === 'tool_result') console.log(`    ${e.isError ? 'ERROR ' : ''}${e.output.trim().split('\n')[0]?.slice(0, 160)}`);

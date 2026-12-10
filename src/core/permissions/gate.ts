@@ -1,7 +1,7 @@
 import type { Approvals } from '../approvals';
 import type { Store } from '../store';
-import type { AuditEntry, Capability, PermissionSet } from '../../shared/types';
-import { access, commandAccess, effectivePermissions, type Access } from './capabilities';
+import type { AccessMode, AuditEntry, Capability, PermissionSet } from '../../shared/types';
+import { access, commandAccess, effectivePermissions } from './capabilities';
 import { checkPath } from './paths';
 
 export type Action =
@@ -78,9 +78,9 @@ export class PermissionGate {
     }
   }
 
-  private missing(runId: string, action: Action): { capability: Capability; access: Access }[] {
+  private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
     const p = this.permissions(runId);
-    const needs: { capability: Capability; access: Access }[] = [];
+    const needs: { capability: Capability; access: AccessMode }[] = [];
     switch (action.kind) {
       case 'file': {
         const capability = action.op === 'read' ? 'read_files' : 'write_files';

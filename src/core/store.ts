@@ -3,7 +3,7 @@ import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
   AgentInstance, AgentTemplate, ApprovalRequest, ApprovalStatus, AuditEntry, InstanceStatus,
-  PermissionSet, Project, Run, RunStatus, TemplateConfig, Usage,
+  PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
 type Row = Record<string, any>;
@@ -53,7 +53,20 @@ export class Store {
     return { ...parseTemplate(JSON.parse(r.config)), id, version: r.version };
   }
 
+  listTemplates(): AgentTemplate[] {
+    return this.all('SELECT id FROM agent_templates WHERE archived = 0').map((r) => this.getTemplate(r.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  /** Newest first. */
+  templateVersions(id: string): TemplateVersion[] {
+    return this.all('SELECT * FROM template_versions WHERE template_id = ? ORDER BY version DESC', id)
+      .map((r) => ({ version: r.version, createdAt: r.created_at, config: parseTemplate(JSON.parse(r.config)) }));
+  }
+
   // Projects
+  listProjects(): Project[] {
+    return this.all('SELECT id FROM projects ORDER BY name').map((r) => this.getProject(r.id));
+  }
   createProject(p: Omit<Project, 'id'>): Project {
     const id = randomUUID();
     this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
@@ -88,6 +101,9 @@ export class Store {
       overrides: parsePermissions(JSON.parse(r.overrides)),
     };
   }
+  listInstances(): AgentInstance[] {
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+  }
   hasInstanceNamed(projectId: string, name: string): boolean {
     return !!this.one('SELECT 1 FROM agent_instances WHERE project_id = ? AND name = ? AND deleted_at IS NULL', projectId, name);
   }
@@ -120,14 +136,23 @@ export class Store {
       startedAt: r.started_at, endedAt: r.ended_at,
     };
   }
+  /** The most recent runs, oldest first. */
+  listRuns(instanceId: string, limit = 20): Run[] {
+    return this.all('SELECT id FROM runs WHERE instance_id = ? ORDER BY started_at DESC, rowid DESC LIMIT ?', instanceId, limit)
+      .map((r) => this.getRun(r.id)).reverse();
+  }
   setRunSession(id: string, sessionId: string): void {
     this.exec('UPDATE runs SET session_id = ? WHERE id = ?', sessionId, id);
   }
   finishRun(id: string, status: RunStatus, output: string | null, error: string | null): void {
     this.exec('UPDATE runs SET status = ?, output = ?, error = ?, ended_at = ? WHERE id = ?', status, output, error, Date.now(), id);
   }
-  addRunEvent(runId: string, event: unknown): void {
-    this.exec('INSERT INTO run_events (run_id, at, event) VALUES (?,?,?)', runId, Date.now(), JSON.stringify(event));
+  addRunEvent(runId: string, event: RuntimeEvent): StoredEvent {
+    const { lastInsertRowid } = this.db.prepare('INSERT INTO run_events (run_id, at, event) VALUES (?,?,?)').run(runId, Date.now(), JSON.stringify(event));
+    return { id: Number(lastInsertRowid), event };
+  }
+  listRunEvents(runId: string): StoredEvent[] {
+    return this.all('SELECT id, event FROM run_events WHERE run_id = ? ORDER BY id', runId).map((r) => ({ id: r.id, event: JSON.parse(r.event) }));
   }
   addUsage(runId: string, u: Usage): void {
     this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)',

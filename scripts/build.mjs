@@ -1,0 +1,16 @@
+import fs from 'node:fs';
+import react from '@vitejs/plugin-react';
+import esbuild from 'esbuild';
+import { build } from 'vite';
+
+fs.rmSync('out', { recursive: true, force: true });
+const node = { bundle: true, platform: 'node', target: 'node24', packages: 'external', sourcemap: true, logLevel: 'warning' };
+await esbuild.build({ ...node, entryPoints: { index: 'src/main/index.ts', e2e: 'tests/e2e/main.ts' }, outdir: 'out/main', format: 'esm' });
+// A sandboxed preload must be CommonJS.
+await esbuild.build({ ...node, entryPoints: ['src/main/preload.ts'], outfile: 'out/main/preload.cjs', format: 'cjs' });
+fs.mkdirSync('out/mcp', { recursive: true });
+fs.copyFileSync('src/core/mcp/bridge.mjs', 'out/mcp/bridge.mjs');
+await build({
+  configFile: false, root: 'src/renderer', base: './', plugins: [react()], logLevel: 'warn',
+  build: { outDir: '../../out/renderer', emptyOutDir: true, modulePreload: { polyfill: false } },
+});

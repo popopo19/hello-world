@@ -9,10 +9,12 @@ export const CAPABILITIES = [
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
+export type AccessMode = 'allow' | 'ask' | 'deny';
+
 /** A capability that is not mentioned is not granted: using it asks the user. */
 export interface PermissionSet {
-  /** allow = granted. deny = blocked without asking. Absent = ask the user. */
-  modes: Partial<Record<Capability, 'allow' | 'deny'>>;
+  /** allow = granted. deny = blocked without asking. Absent = ask the user, or for an override, as the template says. */
+  modes: Partial<Record<Capability, AccessMode>>;
   /** Commands that may run without the blanket run_commands grant. See commands.ts. */
   commands: string[];
 }
@@ -32,9 +34,13 @@ export interface TemplateConfig {
 }
 export interface AgentTemplate extends TemplateConfig { id: string; version: number }
 
+export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
+
 export interface Project {
   id: string; name: string; slug: string; repoPath: string; defaultBranch: string;
 }
+
+export interface RepoInfo { path: string; branches: string[]; current: string }
 
 export type InstanceStatus = 'idle' | 'running' | 'waiting-for-approval' | 'paused';
 export interface AgentInstance {
@@ -62,6 +68,19 @@ export interface ApprovalRequest {
 export type ApprovalDecision =
   | { approved: true; scope: 'once' | 'always' }
   | { approved: false; message?: string };
+
+/** What an agent reports while it works. */
+export type RuntimeEvent =
+  | { type: 'session'; sessionId: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; tool: string; input: unknown }
+  | { type: 'tool_result'; id: string; output: string; isError: boolean }
+  /** The runtime refused a tool call, possibly before our permission gate saw it. */
+  | { type: 'refused'; id: string; tool: string; input: unknown }
+  | { type: 'usage'; usage: Usage }
+  /** Always the last event. */
+  | { type: 'done'; ok: boolean; output: string; error?: string };
+export interface StoredEvent { id: number; event: RuntimeEvent }
 
 export interface Usage {
   model: string; inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;

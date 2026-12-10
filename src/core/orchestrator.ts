@@ -11,7 +11,7 @@ import type { RuntimeAdapter, RuntimeEvent, RuntimeFactory } from './runtime/typ
 import { Store } from './store';
 import { uniqueSlug, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, type AgentInstance, type AgentTemplate, type ApprovalRequest, type PermissionSet, type Project, type Run,
+  CAPABILITIES, type AgentInstance, type AgentTemplate, type ApprovalRequest, type PermissionSet, type Project, type Run, type StoredEvent,
 } from '../shared/types';
 
 interface ActiveRun { runId: string; runtime: RuntimeAdapter; abort: AbortController; finished: Promise<Run> }
@@ -24,7 +24,7 @@ export interface OrchestratorOptions {
 }
 
 /** The app's core. Knows nothing about Electron. */
-export class Orchestrator extends EventEmitter<{ event: [runId: string, RuntimeEvent]; status: [instanceId: string] }> {
+export class Orchestrator extends EventEmitter<{ event: [runId: string, StoredEvent]; status: [instanceId: string] }> {
   readonly store: Store;
   readonly approvals: Approvals;
   readonly workspaces: Workspaces;
@@ -129,7 +129,7 @@ export class Orchestrator extends EventEmitter<{ event: [runId: string, RuntimeE
         };
         const events = sessionId ? runtime.resume(sessionId, input, context) : runtime.run(input, context);
         for await (const event of events) {
-          this.store.addRunEvent(runId, event);
+          const stored = this.store.addRunEvent(runId, event);
           if (event.type === 'session') this.store.setRunSession(runId, event.sessionId);
           if (event.type === 'usage') this.store.addUsage(runId, event.usage);
           if (event.type === 'refused' && !judged.has(event.id)) {
@@ -139,7 +139,7 @@ export class Orchestrator extends EventEmitter<{ event: [runId: string, RuntimeE
             });
           }
           if (event.type === 'done') result = event;
-          this.emit('event', runId, event);
+          this.emit('event', runId, stored);
         }
       }
     } catch (e) {
