@@ -115,7 +115,11 @@ Settled with the user. A per-project switch that stops the app asking about perm
 - **Turning on.** The window must send `confirm: true`; the handler rejects it otherwise. Requests already waiting for that project are released as "once" if YOLO would have allowed them (not turned off, not network, hard rules pass). Turning off revokes nothing.
 - **Audit.** Auto-allowed actions are logged as `allowed` with detail "auto-allowed (YOLO): <permissions>", and `autoAllowed` is set on the audit entry and on the graph event, so the window can show a badge. This needed one appended migration (an `auto_allowed` column on `audit_log` and `graph_events`). Questions and tasks to other agents are drawn on the graph by `recordCall`, which is not tagged; their audit entry is.
 - **Agents cannot see or change it.** No tool, environment variable, prompt text, tool result or error message mentions it. Only the window's `yoloList` and `yoloSet` calls reach it, and the window cannot mark an approval as automatic (the handler's schema is strict).
-- **Other prompts are not permissions.** Budget, interrupt and "too much talking" prompts are not covered by YOLO.
+- **Other prompts are not permissions.** Budget, interrupt and "too much talking" prompts are not covered by YOLO. They still ask while it is on, and turning it on does not release them.
+- **Writes stay read-only unless granted.** A command that needs to write files still runs read-only in the sandbox unless `write_files` is `allow`. YOLO does not change the sandbox.
+- **Aider's "requires" check is unchanged.** YOLO does not count as `allow` there.
+- **Turn-off race.** If an approval was released by YOLO but YOLO is off by the time the gate wakes, the automatic answer is dropped and the user is asked again.
+- **Never shown to agents.** The audit detail "auto-allowed (YOLO)" is for the window only; it must never appear in a tool result, prompt or environment.
 
 ## Defaults from the spec that you had not decided
 - **App closed during a run:** it stops cleanly, and your next message continues it.

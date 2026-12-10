@@ -78,7 +78,80 @@ describe('YOLO mode', () => {
     r.app.setYolo(r.project.id, true);
     const dataDir = path.join(r.dir, 'data');
     const fresh = new Orchestrator({ dataDir, runtimes: {} });
-    try { expect(fresh.yoloList()).toEqual([]); } finally { await fresh.shutdown(); }
+    try {
+      expect(fresh.store.getProject(r.project.id).name).toBe('Demo'); // the same database was reopened
+      expect(fresh.yoloList()).toEqual([]);
+    } finally { await fresh.shutdown(); }
+  });
+
+  it('does not override read_project or write_files turned off', async () => {
+    const r = await running(perms({ read_project: 'deny', write_files: 'deny' }));
+    r.app.setYolo(r.project.id, true);
+    expect((await r.ask(write('a.txt'))).ok).toBe(false);
+    expect((await r.ask(read(path.join(r.repo, 'a.txt')))).ok).toBe(false);
+    expect(r.app.approvals.list()).toHaveLength(0);
+  });
+
+  it('allows a shared project read that would ask, but not the ungrantable git data', async () => {
+    const r = await running();
+    r.app.setYolo(r.project.id, true);
+    expect(await r.ask(read(path.join(r.repo, 'a.txt')))).toEqual({ ok: true });
+    expect((await r.ask(read(path.join(r.repo, '.git', 'config')))).ok).toBe(false);
+    expect(r.app.approvals.list()).toHaveLength(0);
+  });
+
+  it('on release, skips requests that fail a hard rule or were turned off meanwhile', async () => {
+    const r = await running();
+    const a = r.ask(read(path.join(r.repo, '.git', 'config')));
+    await expect(a).resolves.toMatchObject({ ok: false }); // blocked up front, never queued
+    const b = r.ask(command('make'));
+    await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
+    const o = r.app.store.getInstance(r.agent.id).overrides;
+    r.app.store.setOverrides(r.agent.id, { ...o, modes: { ...o.modes, run_commands: 'deny' } });
+    r.app.setYolo(r.project.id, true);
+    expect(r.app.approvals.list()).toHaveLength(1); // left for the user
+    r.app.approvals.resolve(r.app.approvals.list()[0]!.id, { approved: true, scope: 'once' });
+    expect((await b).ok).toBe(false); // and the gate still honours the switch-off
+  });
+
+  it('does not release budget, interrupt or communication approvals', async () => {
+    const r = await running();
+    for (const kind of ['budget', 'interrupt', 'communication'] as const) {
+      void r.app.approvals.request({ kind, projectId: r.project.id, instanceId: r.agent.id, runId: r.run.id, summary: kind, reason: '', payload: {} });
+    }
+    r.app.setYolo(r.project.id, true);
+    expect(r.app.approvals.list().map((a) => a.kind).sort()).toEqual(['budget', 'communication', 'interrupt']);
+  });
+
+  it('asks the user again if YOLO is switched off just as it releases a request', async () => {
+    const r = await running();
+    r.app.setYolo(r.project.id, true);
+    // a request that was waiting when YOLO was on, answered automatically, then YOLO goes off at once
+    r.app.setYolo(r.project.id, false);
+    const v = r.ask(command('make'));
+    await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
+    const id = r.app.approvals.list()[0]!.id;
+    r.app.gate.yolo.set(r.project.id, true);
+    r.app.approvals.resolve(id, { approved: true, scope: 'once', auto: true });
+    r.app.gate.yolo.set(r.project.id, false); // before the gate wakes up
+    await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
+    expect(r.audit().some((e) => e.autoAllowed)).toBe(false);
+    r.app.approvals.resolve(r.app.approvals.list()[0]!.id, { approved: false });
+    expect((await v).ok).toBe(false);
+  });
+
+  it('lets one project run free while another still asks', async () => {
+    const r = await running();
+    const other = await r.app.createProject('Other', r.repo, 'main');
+    const agent2 = await r.app.addAgent(other.id, r.t.id, 'Second');
+    const run2 = r.app.startRun(agent2.id, 'go').run;
+    r.app.setYolo(r.project.id, true);
+    expect(await r.ask(command('ls'))).toEqual({ ok: true });
+    const v = r.app.gate.authorize(run2.id, command('ls'));
+    await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
+    expect(r.app.approvals.list()[0]!.projectId).toBe(other.id);
+    r.app.approvals.resolve(r.app.approvals.list()[0]!.id, { approved: false });
+    expect((await v).ok).toBe(false);
   });
 
   it('tags the audit entry and the graph event as auto-allowed', async () => {
@@ -146,9 +219,11 @@ describe('YOLO mode', () => {
 
   it('gives agents nothing to see or switch it', async () => {
     let tools: { name: string; description?: string }[] = [];
+    let seen = '';
     const s = await setup({
       permissions: perms({ read_files: 'allow' }),
       loop: async (c: RuntimeContext) => {
+        seen = JSON.stringify(c, (_k, v) => (typeof v === 'function' ? undefined : v));
         const client = new Client({ name: 'test', version: '1' });
         await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve('src/core/mcp/bridge.mjs'), c.mcpSocket] }));
         try { tools = (await client.listTools()).tools; } finally { await client.close(); }
@@ -159,5 +234,7 @@ describe('YOLO mode', () => {
     await s.app.startRun(s.agent.id, 'go').finished;
     expect(tools.length).toBeGreaterThan(5);
     expect(JSON.stringify(tools)).not.toMatch(/yolo/i);
+    expect(seen).toContain('Be useful.'); // the system prompt and the rest of the context were captured
+    expect(seen).not.toMatch(/yolo/i);
   });
 });

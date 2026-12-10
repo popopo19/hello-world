@@ -20,6 +20,9 @@ export function YoloBar({ projects }: { projects: Project[] }) {
 }
 
 /** The switch in a project's header. Turning on needs the user to confirm. */
+/** Edit here if merging is ever taken out of YOLO. */
+const MERGE_TEXT = 'merging into the project’s main branch (this changes the real repo, outside the agent’s worktree)';
+
 export function YoloSwitch({ project, on }: { project: Project; on: boolean }) {
   const [asking, setAsking] = useState(false);
   const { busy, act } = useAction();
@@ -37,10 +40,12 @@ export function YoloSwitch({ project, on }: { project: Project; on: boolean }) {
             <li>reading and writing files in their own worktree</li>
             <li>committing</li>
             <li>reading the project folder</li>
-            <li>calling other agents</li>
+            <li>calling other agents and handing them tasks</li>
+            <li>editing the project doc, memory and the message board</li>
+            <li>{MERGE_TEXT}</li>
           </ul>
           <p>Anything already waiting for your approval is allowed too.</p>
-          <p>It stays inside each agent's own worktree and sandbox. The network is <b>not</b> allowed, and anything you turned off stays blocked. Other projects are not affected.</p>
+          <p>Files and commands stay inside each agent's own worktree and sandbox. The network is <b>not</b> allowed, and anything you turned off stays blocked. Commands that need to write files still run read-only unless write access is granted. Budget limits, interrupt questions and the "too much talking" brake still ask. Other projects are not affected.</p>
           <p>YOLO mode switches off when the app closes.</p>
           <div className="actions">
             <button onClick={() => setAsking(false)}>Cancel</button>
