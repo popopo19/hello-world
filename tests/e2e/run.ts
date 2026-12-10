@@ -480,16 +480,16 @@ try {
     await dialog.getByText('What stays:', { exact: true }).waitFor();
     const before = await dialog.locator('ul.lost').innerText();
     // Meanwhile the agent does more work, which a restore would now also throw away.
-    const started: any = await call('startRun', agentId, 'hi');
+    const started: any = await call('startRun', agentId, 'markdown'); // reads show in the graph, so this adds a later step
     assert.equal(started.ok, true);
-    for (let i = 0; i < 100; i++) { // finished, and the agent is free again (its new checkpoint is saved by then)
+    for (let i = 0; i < 300; i++) { // finished, and the agent is free again (its new checkpoint is saved by then)
       const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
       if (((await call('listRuns', agentId)) as any).value.at(-1).status === 'succeeded' && s === 'idle') break;
       await page.waitForTimeout(100);
     }
     const confirm = dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ });
     await confirm.click();
-    await page.waitForFunction((t) => { const l = document.querySelector('dialog ul.lost'); return !!l && l.textContent !== t; }, before.replace(/\n/g, '')); // the new numbers, shown first
+    await page.waitForFunction((t) => { const l = document.querySelector('[role=dialog] ul.lost') as HTMLElement | null; return !!l && l.innerText !== t; }, before, { timeout: 20000 }); // the new numbers, shown first
     assert.notEqual(await dialog.locator('ul.lost').innerText(), before);
     assert.equal(await dialog.count(), 1); // nothing was restored yet
     await confirm.click();
