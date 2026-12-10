@@ -127,4 +127,9 @@ export const MIGRATIONS: string[] = [
   UPDATE graph_groups SET closed_seq = rowid WHERE closed_at IS NOT NULL;
   ALTER TABLE checkpoints ADD COLUMN pruned INTEGER NOT NULL DEFAULT 0;
   `,
+  // YOLO mode: actions the app allowed without asking are marked, in the audit log and on the graph.
+  `
+  ALTER TABLE audit_log ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE graph_events ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
