@@ -80,6 +80,7 @@ try {
     await send('commit');
     await page.getByText('Implementer is asking to commit').waitFor();
     await page.locator('.status', { hasText: 'Needs you' }).first().waitFor();
+    await page.locator('.dot[data-state=waiting]').waitFor();
     assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the inbox, and the project
     await shot('approval');
     await button('Allow once').click();
@@ -94,11 +95,36 @@ try {
     await shot('changes');
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
+  await step('the graph tab shows what the agent did, in groups that open to the actions', async () => {
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.locator('.gbox.group').first().waitFor();
+    assert.equal(await page.locator('.gbox.event').count(), 0); // folded up
+    await page.locator('.gbox.group').first().getByRole('button', { name: /Show actions/ }).click();
+    await page.locator('.gbox.event, .gbox.reads').first().waitFor();
+    assert.equal(await page.locator('.graph img, .graph script').count(), 0);
+    await shot('graph');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+  });
   await step('a follow-up continues the conversation, and can be stopped', async () => {
+    await page.locator('.dot[data-state=idle]').waitFor();
     await send('wait');
     await page.getByText('Picking up where I left off.').waitFor();
+    await page.locator('.dot[data-state=working]').waitFor();
+    await shot('dot');
     await button('Stop').click();
     await page.getByText(/^Stopped in/).waitFor();
+    await page.locator('.dot[data-state=idle]').waitFor();
+  });
+  await step('after a stopped run the graph tab offers to resume from the last checkpoint', async () => {
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const banner = page.locator('.banner.recovery');
+    await banner.getByText(/Last checkpoint:/).waitFor();
+    await banner.getByRole('button', { name: 'Resume from here' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('agents write in Markdown, safely', async () => {
     await send('markdown');
@@ -125,6 +151,24 @@ try {
   await step('a failure is shown', async () => {
     await send('fail');
     await page.getByText('The model is unavailable.').waitFor();
+  });
+  await step('resuming from the last checkpoint after a failure makes the banner go away', async () => {
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const banner = page.locator('.banner.recovery');
+    await banner.getByText(/The last run failed\. Last checkpoint:/).waitFor();
+    await banner.getByRole('button', { name: 'Resume from here' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await banner.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    // Leaving the tab and coming back must not bring it back.
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.locator('.gbox.group').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
+    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('denying with a note reaches the agent', async () => {
     await send('commit');
@@ -351,6 +395,20 @@ try {
     await page.locator('.item').nth(2).waitFor();
     assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
   });
+  await step('a team is added to a project that already has some of its agents', async () => {
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
+    await button('+ Add team').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
+    await shot('add-team');
+    await dialog.getByRole('button', { name: 'Add team' }).click();
+    await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
+    await button('+ Add team').click();
+    await dialog.getByText('already has every agent').waitFor();
+    assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
+    await button('Cancel').click();
+    await page.locator('.side .nav', { hasText: 'second' }).click();
+  });
   await step('an agent that gave out a task hears back, and reports', async () => {
     await page.getByRole('tab', { name: 'Permissions' }).waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).click();
@@ -385,6 +443,99 @@ try {
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
     await page.locator('.run').last().getByText(/^Done in/).waitFor();
     assert.equal(await page.locator('.approval').count(), 0);
+  });
+  await step('the project graph shows you and each agent, and can be filtered', async () => {
+    await button('sample').click();
+    await button('Activity graph').click();
+    await page.locator('.gbox.user').waitFor();
+    await page.locator('.gbox.agent', { hasText: 'Implementer' }).waitFor();
+    await page.locator('.gbox.agent', { hasText: 'Helper' }).waitFor();
+    await page.getByLabel('Helper', { exact: true }).uncheck();
+    await page.locator('.gbox.agent', { hasText: 'Helper' }).waitFor({ state: 'detached' });
+    await page.getByLabel('Helper', { exact: true }).check();
+    await shot('project-graph');
+  });
+  await step('restoring to a checkpoint warns plainly, and goes ahead only when confirmed', async () => {
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
+    await restore.last().click();
+    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await shot('restore');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await restore.last().click();
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[role=alert]').count(), 0);
+  });
+  await step('if things change while the restore dialog is open, it shows the new picture and waits for a second confirm', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
+    const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
+    await restore.last().click();
+    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    const before = await dialog.locator('ul.lost').innerText();
+    // Meanwhile the agent does more work, which a restore would now also throw away.
+    const started: any = await call('startRun', agentId, 'markdown'); // reads show in the graph, so this adds a later step
+    assert.equal(started.ok, true);
+    for (let i = 0; i < 300; i++) { // finished, and the agent is free again (its new checkpoint is saved by then)
+      const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
+      if (((await call('listRuns', agentId)) as any).value.at(-1).status === 'succeeded' && s === 'idle') break;
+      await page.waitForTimeout(100);
+    }
+    const confirm = dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ });
+    await confirm.click();
+    await page.waitForFunction((t) => { const l = document.querySelector('[role=dialog] ul.lost') as HTMLElement | null; return !!l && l.innerText !== t; }, before, { timeout: 20000 }); // the new numbers, shown first
+    assert.notEqual(await dialog.locator('ul.lost').innerText(), before);
+    assert.equal(await dialog.count(), 1); // nothing was restored yet
+    await confirm.click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('[role=alert]').count(), 0);
+  });
+  await step('the resume banner follows the last run: shown after a failure, gone after a node restore, and not shown after a success', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
+    const lastStatus = async (status: string) => {
+      for (let i = 0; i < 300; i++) {
+        const idle = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status === 'idle';
+        if (status === 'cancelled' || (idle && ((await call('listRuns', agentId)) as any).value.at(-1).status === status)) return;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`The last run never became ${status}: ${JSON.stringify(((await call('listRuns', agentId)) as any).value.at(-1))}`);
+    };
+    const banner = page.locator('.banner.recovery');
+    assert.equal(((await call('startRun', agentId, 'fail')) as any).ok, true);
+    await lastStatus('failed');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await banner.getByText(/The last run failed\./).waitFor();
+    // Restoring through a node, not the banner, also clears it.
+    await page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' }).last().click();
+    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
+    await dialog.getByText('What stays:', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await banner.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await page.getByRole('tab', { name: 'Graph' }).click();
+    await page.locator('.gbox.group').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
+    // A run that succeeds leaves nothing to resume.
+    assert.equal(((await call('startRun', agentId, 'hi')) as any).ok, true);
+    await lastStatus('succeeded');
+    await page.waitForTimeout(500);
+    assert.equal(await banner.count(), 0);
+    // And a cancelled run shows it again.
+    assert.equal(((await call('startRun', agentId, 'wait')) as any).ok, true);
+    await page.locator('.dot[data-state=working]').waitFor();
+    await call('cancelRun', agentId);
+    await banner.getByText(/The last run was cancelled\./).waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

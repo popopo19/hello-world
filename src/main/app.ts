@@ -68,6 +68,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   core.on('event', (runId, stored) => send({ type: 'run-event', runId, stored }));
   core.on('changed', changed);
   core.on('graph', (projectId, agentId) => send({ type: 'graph:changed', projectId, agentId }));
+  core.on('yolo', (projectIds) => send({ type: 'yolo:changed', projectIds }));
   const notify = (agent: AgentInstance, title: string, body: string) => (opts.notify ?? notifyDesktop)(title, body.slice(0, 200), () => {
     if (win.isDestroyed()) return;
     if (win.isMinimized()) win.restore();

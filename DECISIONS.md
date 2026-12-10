@@ -99,6 +99,24 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Other agents.** Tasks the agent handed out from the discarded part keep running; the graph marks that edge "from discarded history". Calls waiting on this agent, and its own unfinished questions, are cancelled, and the other agent is told in its next message.
 - **Discarded history is hidden,** except a call or task made in it, which stays as a flagged node so the other agent's work still has something to hang from.
 
+- **Known limits, plainly.**
+  - A restore always starts a fresh session. The agent gets a short transcript up to the checkpoint, not its full earlier conversation, so it may remember less than before.
+  - Aider shows no per-action events in the graph (it acts by itself and never asks our gate). Only its groups and checkpoints appear.
+  - The snapshot repository (`<data dir>/snapshots.git`) has no cleanup except keeping the newest 50 checkpoints per agent. Backups under `refs/friendship/discarded/*` and the objects they hold are never removed, so it only grows.
+  - Tasks this agent already handed to other agents before the checkpoint keep running when you restore; they are not stopped. They just no longer show in this graph. The dialog says so in those words.
+  - The agent panel has no recovery banner; "Resume from here" is only on the Graph tab, and only after a failed or cancelled run.
+
+## YOLO mode (milestone 8)
+Settled with the user. A per-project switch that stops the app asking about permissions.
+- **What it does.** While it is on for a project, anything that would have asked the user is allowed straight away: commands (even ones not on the list), reading and writing files, git commit, merge, project folder and default branch reads, board and memory, and asking or giving tasks to other agents. Everything still goes through `gate.ts`; there is no other way round it.
+- **What it never does.** A permission the user turned off stays blocked, without asking. The hard rules run first and are unchanged (worktree boundary, symlinks, the ungrantable home folder and logins). Network is not covered: a command that needs network still asks. The sandbox is untouched.
+- **Memory only.** The switch is a set of project ids held by the gate. It is never written to the database, so it is off after every app start. A project that no longer exists drops out of it.
+- **No lasting grants.** An auto-allowed action does not save an "always" grant or a command. Turning YOLO off leaves nothing behind; later actions ask again.
+- **Turning on.** The window must send `confirm: true`; the handler rejects it otherwise. Requests already waiting for that project are released as "once" if YOLO would have allowed them (not turned off, not network, hard rules pass). Turning off revokes nothing.
+- **Audit.** Auto-allowed actions are logged as `allowed` with detail "auto-allowed (YOLO): <permissions>", and `autoAllowed` is set on the audit entry and on the graph event, so the window can show a badge. This needed one appended migration (an `auto_allowed` column on `audit_log` and `graph_events`). Questions and tasks to other agents are drawn on the graph by `recordCall`, which is not tagged; their audit entry is.
+- **Agents cannot see or change it.** No tool, environment variable, prompt text, tool result or error message mentions it. Only the window's `yoloList` and `yoloSet` calls reach it, and the window cannot mark an approval as automatic (the handler's schema is strict).
+- **Other prompts are not permissions.** Budget, interrupt and "too much talking" prompts are not covered by YOLO.
+
 ## Defaults from the spec that you had not decided
 - **App closed during a run:** it stops cleanly, and your next message continues it.
 - **Conflicts when merging:** nothing changes, and you are told which files conflict.

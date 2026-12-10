@@ -60,6 +60,8 @@ interface Events {
   changed: [];
   /** An agent's activity graph changed. */
   graph: [projectId: string, agentId: string];
+  /** The projects with YOLO mode on changed. */
+  yolo: [projectIds: string[]];
   overdue: [run: Run, agent: AgentInstance];
   free: [instanceId: string];
   /** A task from the user is over, and nothing more is being done for it. */
@@ -101,7 +103,7 @@ export class Orchestrator extends EventEmitter<Events> {
     };
     this.activity = new Activity(this, this.store);
     this.activity.recover();
-    this.gate.onAllowed = (runId, action) => this.activity.record(runId, action);
+    this.gate.onAllowed = (runId, action, how) => this.activity.record(runId, action, how);
     this.memory = new Memory(this.store, this.settings, opts.complete ?? ((t, p) => this.complete(t, p)), (id, u) => this.recordUsage(id, u));
     const sync = (r: ApprovalRequest) => { this.syncStatus(r); this.changed(); };
     this.approvals.on('requested', sync);
@@ -172,6 +174,23 @@ export class Orchestrator extends EventEmitter<Events> {
     await this.workspaces.remove(this.store.getProject(instance.projectId), instance, opts);
     this.store.deleteInstance(instanceId);
     this.emit('free', instanceId);
+  }
+
+  /** Projects with YOLO mode on (memory only). Ones that no longer exist are dropped. */
+  yoloList(): string[] {
+    const known = new Set(this.store.listProjects().map((p) => p.id));
+    for (const id of this.gate.yolo.list()) if (!known.has(id)) this.gate.yolo.forget(id);
+    return this.gate.yolo.list();
+  }
+
+  /** The user's switch. Called from the window only; no agent tool reaches it. */
+  setYolo(projectId: string, on: boolean): string[] {
+    this.store.getProject(projectId);
+    if (this.gate.yolo.set(projectId, on)) {
+      if (on) this.gate.releaseYolo(projectId);
+      this.emit('yolo', this.yoloList());
+    }
+    return this.yoloList();
   }
 
   setOverrides(instanceId: string, overrides: PermissionSet): void {

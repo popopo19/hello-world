@@ -72,7 +72,8 @@ export interface ApprovalRequest {
 export type ApprovalDecision =
   /** queue is only for interrupts: deliver when the other agent is free. */
   /** addCommand: for a command, also add this to the agent's approved commands. */
-  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string }
+  /** auto: set only by the app itself when YOLO mode released the request. The window cannot set it. */
+  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true }
   | { approved: false; message?: string };
 
 /** What an agent reports while it works. */
@@ -96,6 +97,8 @@ export interface Usage {
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
+  /** Allowed by YOLO mode instead of by a grant or the user. */
+  autoAllowed?: boolean;
 }
 
 export type CallStatus = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
@@ -142,6 +145,8 @@ export interface GraphNode {
   eventKind?: GraphEventKind; groupId?: string; at: number; checkpointId?: string;
   /** Rewound away: kept in the database, but hidden by default. */
   discarded?: boolean; running?: boolean;
+  /** An event that YOLO mode allowed without asking. */
+  autoAllowed?: boolean;
 }
 export interface GraphEdge {
   id: string; from: string; to: string; kind: 'contains' | 'request' | 'call' | 'task' | 'next';
@@ -150,7 +155,8 @@ export interface GraphEdge {
 }
 export interface ActivityGraph { nodes: GraphNode[]; edges: GraphEdge[] }
 /** The newest checkpoint still standing, for offering "resume from the last checkpoint" (for example after a crash). */
-export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: number }
+/** restoredAt: when the user last restored this agent to any checkpoint (null = never). */
+export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: number; restoredAt: number | null }
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;

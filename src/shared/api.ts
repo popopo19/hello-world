@@ -65,6 +65,10 @@ export interface Api {
   getProjectGraph(projectId: string): ActivityGraph;
   /** The agent's newest checkpoint that can still be restored, or null. */
   getLastCheckpoint(agentId: string): CheckpointInfo | null;
+  /** Ids of projects with YOLO mode on. Memory only: always empty after an app start. */
+  yoloList(): string[];
+  /** YOLO mode auto-allows what would ask (not turned-off permissions, not network, not the hard rules). Turning on needs confirm === true. Returns the projects that have it on. */
+  yoloSet(projectId: string, on: boolean, confirm?: boolean): string[];
   /** What "Restore to here" would lose. Changes nothing. */
   previewRestore(agentId: string, checkpointId: string): RestorePreview;
   /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
@@ -80,7 +84,9 @@ export type AppEvent =
   | { type: 'open-agent'; projectId: string; agentId: string }
   | { type: 'run-event'; runId: string; stored: StoredEvent }
   /** An agent's activity graph changed. */
-  | { type: 'graph:changed'; projectId: string; agentId: string };
+  | { type: 'graph:changed'; projectId: string; agentId: string }
+  /** The projects with YOLO mode on changed. */
+  | { type: 'yolo:changed'; projectIds: string[] };
 
 export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;
