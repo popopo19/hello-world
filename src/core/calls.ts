@@ -2,7 +2,10 @@ import type { Approvals } from './approvals';
 import type { Orchestrator } from './orchestrator';
 import type { SettingsStore } from './settings';
 import type { Store } from './store';
-import type { AgentInstance, Call, CallTimeline, Run } from '../shared/types';
+import { type AgentInstance, type Call, type CallTimeline, REPORT_PREFIX, type Run } from '../shared/types';
+
+/** Ended by the user, so the caller is not woken up to work around it. */
+class StoppedByUser extends Error {}
 
 /**
  * Agents calling agents: guards, busy agents, and watching how much they talk.
@@ -13,6 +16,9 @@ export class Calls {
   private waitingOn = new Map<string, Set<string>>();
   /** When the user last said an agent may keep talking; counting restarts there. */
   private commReset = new Map<string, number>();
+  /** Tasks whose reply is being worked on, including what the callee handed on to others. */
+  private held = new Set<string>();
+  private reporting = new Set<string>();
 
   constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore) {}
 
@@ -37,6 +43,7 @@ export class Calls {
   taskStatus(callerId: string, taskId: string): Pick<Call, 'status' | 'reply' | 'error'> {
     const call = this.store.getCall(taskId);
     if (!call || call.kind !== 'task' || call.callerId !== callerId) throw new Error('You have not assigned a task with that id.');
+    if (call.endedAt !== null) this.store.setReport(call.id, 'given'); // it knows now
     return { status: call.status, reply: call.reply, error: call.error };
   }
 
@@ -116,7 +123,7 @@ export class Calls {
       elapsed += 1;
       if (elapsed >= callTimeoutMin * 60) timeout.abort();
     }, 1000) : undefined;
-    if (call.kind === 'ask') this.wait(caller.id, callee.id, true);
+    if (call.kind === 'ask') this.wait(caller.id, callee.id, true); else this.held.add(call.id);
     const asking = async <T>(fn: () => Promise<T>) => { askingUser = true; try { return await fn(); } finally { askingUser = false; } };
 
     try {
@@ -124,29 +131,127 @@ export class Calls {
         await this.checkTalk(caller, call, signal);
         await this.checkTalk(callee, call, signal);
       });
-      const run = await this.reach(call, caller, callee, signal, asking);
-      const tokens = this.store.runTokens(run.id);
+      const runs = [await this.reach(call, caller, callee, signal, asking)];
+      if (call.kind === 'task') await this.followUp(call, callee, runs, signal);
+      const run = runs.at(-1)!;
+      const tokens = runs.reduce((n, r) => n + this.store.runTokens(r.id), 0);
       this.store.updateCall(call.id, { tokens });
       if (timeout.signal.aborted) throw new Error(`${callee.name} did not finish within ${callTimeoutMin} minutes, so it was stopped.`);
-      if (run.status !== 'succeeded') throw new Error(`${callee.name} ${run.status === 'cancelled' ? 'was stopped' : 'failed'}${run.error ? `: ${run.error}` : '.'}`);
+      if (run.status === 'cancelled') throw new StoppedByUser(`${callee.name} was stopped.`);
+      if (run.status !== 'succeeded') throw new Error(`${callee.name} failed${run.error ? `: ${run.error}` : '.'}`);
       const reply = [run.output?.trim() || '(no reply)', await this.workNote(callee)].filter(Boolean).join('\n\n');
       this.store.updateCall(call.id, { status: 'done', reply, endedAt: Date.now() });
+      if (call.kind === 'task') this.store.setReport(call.id, 'due');
       return reply;
     } catch (e) {
       const error = timeout.signal.aborted ? new Error(`Timed out: ${callee.name} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
       this.fail(call, error);
+      if (call.kind === 'task') this.store.setReport(call.id, e instanceof StoppedByUser ? 'later' : 'due');
       throw error;
     } finally {
       clearInterval(clock);
-      if (call.kind === 'ask') this.wait(caller.id, callee.id, false);
+      if (call.kind === 'ask') this.wait(caller.id, callee.id, false); else this.held.delete(call.id);
       this.app.changed();
+      void this.reportBack(caller.id);
+      void this.reportBack(callee.id); // anything it handed on that its own reply did not wait for
     }
+  }
+
+  /** A task is not done until the work its agent handed on is, and the agent has seen the results. */
+  private async followUp(call: Call, callee: AgentInstance, runs: Run[], signal: AbortSignal): Promise<void> {
+    while (runs.at(-1)!.status === 'succeeded') {
+      const open = this.store.openTasks(call.id);
+      if (!open.length) return;
+      const ended = open.filter((t) => t.endedAt !== null);
+      if (!ended.length || this.app.isBusy(callee.id)) { await this.nextChange(signal); continue; }
+      runs.push(await this.tell(callee.id, ended, signal, call.id));
+    }
+  }
+
+  private nextChange(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const done = () => { this.app.off('changed', onChange); signal.removeEventListener('abort', onAbort); };
+      const onChange = () => { done(); resolve(); };
+      const onAbort = () => { done(); reject(new Error('The call was cancelled.')); };
+      if (signal.aborted) return onAbort();
+      this.app.on('changed', onChange);
+      signal.addEventListener('abort', onAbort);
+    });
+  }
+
+  /** Wakes an agent when work it gave out has ended, so it can carry on and answer whoever asked it. */
+  private async reportBack(agentId: string): Promise<void> {
+    if (this.reporting.has(agentId)) return; // it looks again before it stops
+    this.reporting.add(agentId);
+    try {
+      while (!this.app.closing.aborted) {
+        const due = this.wakeFor(agentId);
+        if (!due.length) return;
+        if (this.app.isBusy(agentId)) { await this.app.whenFree(agentId, this.app.closing); continue; }
+        const { parentCallId } = due[0]!;
+        const run = await this.tell(agentId, due.filter((c) => c.parentCallId === parentCallId), this.app.closing, parentCallId);
+        if (parentCallId && run.status === 'succeeded' && !this.store.openTasks(parentCallId).length) await this.passUp(parentCallId, run);
+      }
+    } catch { /* it is told at the start of its next task instead */ } finally {
+      this.reporting.delete(agentId);
+    }
+  }
+
+  private wakeFor(agentId: string): Call[] {
+    return this.store.untold(agentId, 'due').filter((c) => {
+      if (c.parentCallId && this.held.has(c.parentCallId)) return false; // followUp tells it
+      if (c.callerRunId && this.store.getRun(c.callerRunId).status === 'cancelled') { // the user stopped it
+        this.store.setReport(c.id, 'later');
+        return false;
+      }
+      return true;
+    });
+  }
+
+  /** The call was answered before all the work was done: tell its caller how the rest went. */
+  private async passUp(callId: string, run: Run): Promise<void> {
+    if (this.store.getReport(callId) === 'later') return;
+    const call = this.store.getCall(callId)!;
+    const reply = [run.output?.trim() || '(no reply)', await this.workNote(this.store.getInstance(call.calleeId))].filter(Boolean).join('\n\n');
+    this.store.updateCall(callId, { status: 'done', reply, error: null });
+    this.store.setReport(callId, 'due');
+    this.app.changed();
+    void this.reportBack(call.callerId);
+  }
+
+  /** Continues the conversation the work was given out in. */
+  private tell(agentId: string, calls: Call[], signal: AbortSignal, answering: string | null): Promise<Run> {
+    const { callerRunId } = calls.at(-1)!;
+    const boss = answering ? this.store.instanceName(this.store.getCall(answering)!.callerId) : 'the user';
+    return this.app.runForCall(agentId, `${this.describe(calls)}\n\n` +
+      `Check the result and carry on with what you were asked to do. Finish with a short report for ${boss}, which is delivered automatically.`, {
+      interrupt: false, signal, sessionId: (callerRunId && this.store.getRun(callerRunId).sessionId) || undefined,
+      onRun: (runId) => {
+        for (const c of calls) this.store.setReport(c.id, 'given');
+        if (answering) this.store.updateCall(answering, { runId });
+        this.app.changed();
+      },
+    });
+  }
+
+  private describe(calls: Call[]): string {
+    const names = [...new Set(calls.map((c) => this.store.instanceName(c.calleeId)))].join(' and ');
+    return `${REPORT_PREFIX}${names} ${calls.every((c) => c.status === 'done') ? 'finished' : 'ended'} the work you gave out.\n\n` + calls.map((c) =>
+      `**${this.store.instanceName(c.calleeId)}** was asked: ${c.message.slice(0, 500)}\n\n${c.status === 'done' ? `Its reply:\n\n${c.reply}` : `It did not finish: ${c.error}`}`).join('\n\n---\n\n');
+  }
+
+  /** Results an agent has missed, to go with the user's next message. Call given() once it has them. */
+  missed(agentId: string): { text: string; given: () => void } | null {
+    const calls = [...this.store.untold(agentId, 'later'), ...this.store.untold(agentId, 'due').filter((c) => !c.parentCallId)];
+    if (!calls.length) return null;
+    return { text: `${this.describe(calls)}\n\n---\n\nThe user's message:\n\n`, given: () => { for (const c of calls) this.store.setReport(c.id, 'given'); } };
   }
 
   /** Gets the callee working on it: at once if free, otherwise however the user decides. */
   private async reach(call: Call, caller: AgentInstance, callee: AgentInstance, signal: AbortSignal, asking: <T>(fn: () => Promise<T>) => Promise<T>): Promise<Run> {
     const prompt = `${call.kind === 'ask' ? 'A question' : 'A task'} from ${caller.name}, another agent on this project (not the user):\n\n${call.message}\n\n` +
-      `Why: ${call.reason}\n\nWork only in your own worktree. Finish with a short reply for ${caller.name}: what you did or found, and whether you changed code.`;
+      `Why: ${call.reason}\n\nWork only in your own worktree. Finish with a short reply for ${caller.name}: what you did or found, and whether you changed code. ` +
+      `That reply is delivered automatically, so do not message ${caller.name} to report.`;
     const start = (interrupt: boolean) => this.app.runForCall(callee.id, prompt, {
       interrupt, signal,
       onRun: (runId) => { this.store.updateCall(call.id, { status: 'running', runId }); this.app.changed(); },
@@ -167,7 +272,7 @@ export class Calls {
       }, AbortSignal.any([signal, freed.signal])));
       stop.abort();
       if (freed.signal.aborted && !decision.approved) continue; // nobody left to disturb
-      if (!decision.approved) throw new Error(`${callee.name} is busy, and the user declined to interrupt it.${decision.message ? ` ${decision.message}` : ''}`);
+      if (!decision.approved) throw new StoppedByUser(`${callee.name} is busy, and the user declined to interrupt it.${decision.message ? ` ${decision.message}` : ''}`);
       if (decision.scope !== 'queue') return start(true);
       queued = true;
       this.store.updateCall(call.id, { status: 'queued' });
@@ -184,7 +289,7 @@ export class Calls {
       summary: `${agent.name} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
       reason: call.reason, payload: { agent: agent.name, messages, tokens, message: call.message },
     }, signal);
-    if (!decision.approved) throw new Error(`The user stopped this conversation.${decision.message ? ` ${decision.message}` : ''}`);
+    if (!decision.approved) throw new StoppedByUser(`The user stopped this conversation.${decision.message ? ` ${decision.message}` : ''}`);
     if (decision.scope === 'always') this.store.setSetting(`commLimit:${agent.id}`, factor * 2);
     this.commReset.set(agent.id, Date.now());
   }

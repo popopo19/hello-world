@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
@@ -222,6 +222,20 @@ export class Store {
     const r = this.one('SELECT * FROM calls WHERE id = ?', id);
     return r && this.toCall(r);
   }
+  setReport(id: string, report: CallReport): void { this.exec('UPDATE calls SET report = ? WHERE id = ?', report, id); }
+  getReport(id: string): CallReport | null { return this.one('SELECT report FROM calls WHERE id = ?', id)?.report ?? null; }
+  /** Ended calls an agent has not been told about, oldest first. */
+  untold(callerId: string, report: 'due' | 'later'): Call[] {
+    return this.all('SELECT * FROM calls WHERE caller_id = ? AND report = ? ORDER BY ended_at, rowid', callerId, report).map(this.toCall);
+  }
+  /** Tasks given out while answering a call that are running, or have ended without the agent being told. */
+  openTasks(parentCallId: string): Call[] {
+    return this.all(`SELECT * FROM calls WHERE parent_call_id = ? AND kind = 'task' AND (ended_at IS NULL OR report = 'due') ORDER BY ended_at, rowid`, parentCallId).map(this.toCall);
+  }
+  /** Or ended, without the agent having been told. */
+  hasRunningTasks(callerRunId: string): boolean {
+    return !!this.one(`SELECT 1 FROM calls WHERE caller_run_id = ? AND kind = 'task' AND (ended_at IS NULL OR report = 'due')`, callerRunId);
+  }
   /** The call this run is answering, if any. */
   callForRun(runId: string): Call | undefined {
     const r = this.one('SELECT * FROM calls WHERE run_id = ?', runId);
@@ -349,6 +363,7 @@ export class Store {
     this.db.transaction(() => {
       this.exec(`UPDATE runs SET status = 'cancelled', error = 'The app closed during this run.', ended_at = ? WHERE status = 'running'`, now);
       this.exec(`UPDATE approval_requests SET status = 'cancelled', resolved_at = ? WHERE status = 'pending'`, now);
+      this.exec(`UPDATE calls SET report = 'later' WHERE report = 'due' OR (kind = 'task' AND status IN ('waiting','queued','running'))`);
       this.exec(`UPDATE calls SET status = 'failed', error = 'The app closed during this call.', ended_at = ? WHERE status IN ('waiting','queued','running')`, now);
       this.exec(`UPDATE agent_instances SET status = 'idle' WHERE status IN ('running','waiting-for-approval')`);
     })();

@@ -1,10 +1,11 @@
 import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
-  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, TemplateConfig, TemplateVersion, UsageRow,
+  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
 } from './types';
 
 export interface AppState {
   templates: AgentTemplate[];
+  teams: Team[];
   projects: Project[];
   agents: AgentInstance[];
   approvals: ApprovalRequest[];
@@ -24,6 +25,11 @@ export interface Api {
   pickRepo(): RepoInfo | null;
   createProject(name: string, repoPath: string, defaultBranch: string): Project;
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
+  /** id null = a new one. */
+  saveTeam(id: string | null, name: string, members: Team['members']): Team;
+  deleteTeam(id: string): void;
+  /** Returns the agents it added. */
+  addTeam(projectId: string, teamId: string): AgentInstance[];
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
   setOverrides(agentId: string, overrides: PermissionSet): void;
   /** expectedMinutes: when to say it is taking too long. */

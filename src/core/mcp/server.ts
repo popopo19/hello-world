@@ -221,10 +221,10 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     },
   });
   tool('assign_task', {
-    description: 'Give another agent a task to do in the background. Returns a task id for get_task_status.',
+    description: 'Give another agent a task to do in the background. You are sent the result when it ends, so finish your turn instead of waiting.',
     input: { name: z.string(), task: z.string().min(1), reason: why }, off: 'assign_task',
     needs: (a) => capability('assign_task', `give ${a.name} a task: ${a.task}`, a.reason),
-    run: async (a) => `Task id: ${app.calls.assign(s.runId, a.name, a.task, a.reason)}`,
+    run: async (a) => `Task id: ${app.calls.assign(s.runId, a.name, a.task, a.reason)}\nYou will be sent the result when it ends. Do not wait or poll for it.`,
   });
   tool('get_task_status', {
     description: 'Check on a task you assigned.', input: { taskId: z.string() }, off: 'get_task_status',

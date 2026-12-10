@@ -56,7 +56,8 @@ export class PermissionGate {
     const late = stop();
     if (late && !late.ok) return refuse(late);
     if (decision.scope === 'always') this.remember(instance.id, action, missing);
-    log('approved', `${decision.scope}: ${missing.join(', ')}`);
+    if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
+    log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
     return { ok: true };
   }
 
@@ -103,12 +104,20 @@ export class PermissionGate {
     return needs.filter((n) => n.access !== 'allow');
   }
 
+  private addCommand(instanceId: string, command: string): void {
+    const { overrides } = this.store.getInstance(instanceId);
+    if (!overrides.commands.includes(command)) this.store.setOverrides(instanceId, { ...overrides, commands: [...overrides.commands, command] });
+    this.recheckPending();
+  }
+
   private remember(instanceId: string, action: Action, missing: Capability[]): void {
     const { overrides } = this.store.getInstance(instanceId);
     for (const capability of missing) {
       // "Always" on one command allows that exact command, not every command.
-      if (capability === 'run_commands' && action.kind === 'command') overrides.commands.push(action.command.trim());
-      else overrides.modes[capability] = 'allow';
+      if (capability === 'run_commands' && action.kind === 'command') {
+        // One ending in " *" would be saved as a wildcard, which is more than was approved.
+        if (!action.command.trim().endsWith(' *')) overrides.commands.push(action.command.trim());
+      } else overrides.modes[capability] = 'allow';
     }
     this.store.setOverrides(instanceId, overrides);
     this.recheckPending();

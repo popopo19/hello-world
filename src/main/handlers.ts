@@ -9,7 +9,7 @@ type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<
 
 const str = z.string().min(1);
 const decisionSchema = z.discriminatedUnion('approved', [
-  z.strictObject({ approved: z.literal(true), scope: z.enum(['once', 'always', 'queue']) }),
+  z.strictObject({ approved: z.literal(true), scope: z.enum(['once', 'always', 'queue']), addCommand: z.string().trim().min(1).regex(/^[^\r\n]*$/, 'An approved command must be one line.').optional() }),
   z.strictObject({ approved: z.literal(false), message: z.string().optional() }),
 ]);
 
@@ -20,7 +20,7 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
     getState: () => ({
-      templates: store.listTemplates(), projects: store.listProjects(),
+      templates: store.listTemplates(), teams: app.teams.list(), projects: store.listProjects(),
       agents: store.listInstances(), approvals: app.approvals.list(), overdue: app.overdueRuns(),
     }),
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),
@@ -35,6 +35,9 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
       thenChanged(await app.createProject(str.parse(name.trim()), str.parse(repoPath), str.parse(branch))),
     addAgent: async (projectId, templateId, name) =>
       thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
+    saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
+    deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
+    addTeam: async (projectId, teamId) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId))),
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
     setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),

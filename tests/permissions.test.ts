@@ -172,6 +172,28 @@ describe('gate', () => {
     expect(r.pending()).toHaveLength(1);
   });
 
+  it('can add a command to the approved list while allowing it', async () => {
+    const r = await running();
+    const v = r.ask(command('npm test a.ts', true));
+    expect(r.pending()[0]!.payload.missing).toEqual(['run_commands', 'network']);
+    r.answer({ approved: true, scope: 'once', addCommand: 'npm test *' });
+    expect(await v).toEqual({ ok: true });
+    expect(r.app.store.getInstance(r.agent.id).overrides).toEqual(perms({}, ['npm test *'])); // and not the network
+    expect(await r.ask(command('npm test b.ts'))).toEqual({ ok: true });
+    void r.ask(command('npm test b.ts', true));
+    expect(r.pending()[0]!.payload.missing).toEqual(['network']);
+  });
+  it('adds nothing when the request was not for a command, and never turns an exact command into a wildcard', async () => {
+    const r = await running();
+    const a = r.ask(commit);
+    r.answer({ approved: true, scope: 'once', addCommand: 'rm *' });
+    await a;
+    const b = r.ask(command('rm -rf *'));
+    r.answer({ approved: true, scope: 'always' });
+    await b;
+    expect(r.app.store.getInstance(r.agent.id).overrides.commands).toEqual([]);
+  });
+
   it('tells the agent why it was denied', async () => {
     const r = await running();
     const v = r.ask(commit);

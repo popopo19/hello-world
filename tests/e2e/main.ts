@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { RuntimeAdapter, RuntimeContext, RuntimeEvent } from '../../src/core/runtime/types';
 import { startApp } from '../../src/main/app';
+import { REPORT_PREFIX } from '../../src/shared/types';
 
 class ScriptedAgent implements RuntimeAdapter {
   private stop = new AbortController();
@@ -14,7 +15,7 @@ class ScriptedAgent implements RuntimeAdapter {
   cancel() { this.stop.abort(); }
   async *run(input: string, c: RuntimeContext, resumed?: string): AsyncGenerator<RuntimeEvent> {
     // The project doc, memory and news come before the task.
-    const task = input.includes('another agent on this project') ? 'answer' : input.trim().split('\n').at(-1)!;
+    const task = input.includes(REPORT_PREFIX) ? 'report' : input.includes('another agent on this project') ? 'answer' : input.trim().split('\n').at(-1)!;
     yield { type: 'session', sessionId: resumed ?? 'e2e-session' };
     yield { type: 'text', text: resumed ? 'Picking up where I left off.' : 'Starting.' };
     if (task === 'markdown') {
@@ -32,12 +33,14 @@ class ScriptedAgent implements RuntimeAdapter {
     if (task === 'wait') await sleep(60_000, null, { signal: this.stop.signal });
     if (task === 'fail') throw new Error('The model is unavailable.');
     if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }
-    if (task === 'commit' || task === 'ask') {
+    if (task === 'report') { yield { type: 'text', text: 'Helper says the answer is 42.' }; yield { type: 'done', ok: true, output: 'Helper says the answer is 42.' }; return; }
+    if (task === 'command' || task === 'commit' || task === 'ask' || task === 'assign') {
       if (task === 'commit') fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
       const client = new Client({ name: 'e2e', version: '1' });
       await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
-      const name = task === 'commit' ? 'git_commit' : 'ask_agent';
-      const args = task === 'commit' ? { message: 'Add hello', reason: 'The file is ready.' }
+      const name = task === 'command' ? 'run_command' : task === 'commit' ? 'git_commit' : task === 'assign' ? 'assign_task' : 'ask_agent';
+      const args = task === 'command' ? { command: 'echo one', reason: 'To see it.' } : task === 'commit' ? { message: 'Add hello', reason: 'The file is ready.' }
+        : task === 'assign' ? { name: 'Helper', task: 'Find the answer.', reason: 'The plan depends on it.' }
         : { name: 'Helper', message: 'What is the answer?', reason: 'The plan depends on it.' };
       yield { type: 'tool_use', id: 't1', tool: `mcp__friendship__${name}`, input: args };
       const r: any = await client.callTool({ name, arguments: args });

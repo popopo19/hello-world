@@ -4,6 +4,7 @@ import type { AgentTemplate, RuntimeInfo, SettingsView, TemplateConfig, Template
 import { api } from '../client';
 import { Dialog, NumberInput, useAction, useOnce } from '../hooks';
 import { PermissionEditor } from './permissions';
+import { TeamForm } from './team';
 import { MODELS, providersFor, warnings } from './runtime';
 
 export interface Setup { runtimes: RuntimeInfo[]; view: SettingsView }
@@ -18,6 +19,10 @@ const configOf = ({ id: _id, version: _version, ...config }: AgentTemplate): Tem
 export function Library({ state }: { state: AppState }) {
   const { templates } = state;
   const [selected, setSelected] = useState<string | null>(templates[0]?.id ?? null); // null = a new one
+  // A team's id, or null for a new one, when a team is shown instead.
+  const [teamId, setTeamId] = useState<string | null | undefined>(undefined);
+  const team = state.teams.find((t) => t.id === teamId);
+  const pick = (id: string | null) => { setTeamId(undefined); setSelected(id); };
   // Falls back to the first one when the selected one has been deleted.
   const template = selected === null ? undefined : templates.find((t) => t.id === selected) ?? templates[0];
   const [deleting, setDeleting] = useState<AgentTemplate | null>(null);
@@ -27,15 +32,25 @@ export function Library({ state }: { state: AppState }) {
       <section className="list">
         <h1>Agent library</h1>
         {templates.map((t) => (
-          <button key={t.id} className="item" aria-current={t.id === template?.id} onClick={() => setSelected(t.id)}>
+          <button key={t.id} className="item" aria-current={teamId === undefined && t.id === template?.id} onClick={() => pick(t.id)}>
             <span className="row"><b className="clip">{t.name}</b><small>v{t.version}</small></span>
             <small className="clip">{t.description}</small>
           </button>
         ))}
-        <button className="nav quiet" aria-current={!template} onClick={() => setSelected(null)}>+ New agent</button>
+        <button className="nav quiet" aria-current={teamId === undefined && !template} onClick={() => pick(null)}>+ New agent</button>
+        <div className="side-head">Teams</div>
+        {state.teams.map((t) => (
+          <button key={t.id} className="item" aria-current={t.id === teamId} onClick={() => setTeamId(t.id)}>
+            <b className="clip">{t.name}</b>
+            <small className="clip">{t.members.map((m) => m.name).join(', ')}</small>
+          </button>
+        ))}
+        <button className="nav quiet" aria-current={teamId === null} onClick={() => setTeamId(null)}>+ New team</button>
       </section>
       {/* Keyed by version too, so saving reloads the form from what was stored. */}
-      {setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={setSelected} onDelete={setDeleting} />}
+      {teamId !== undefined
+        ? <TeamForm key={team ? JSON.stringify(team) : 'new'} team={team} state={state} onSaved={setTeamId} onDeleted={() => setTeamId(undefined)} />
+        : setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={setSelected} onDelete={setDeleting} />}
       {deleting && <DeleteTemplate template={deleting} state={state} onClose={() => setDeleting(null)} />}
     </main>
   );

@@ -12,7 +12,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Some rules cannot be granted.** Agents never write outside their worktree, symlinks included.
 - **Reading your project folder is a grant** (`read_project`), so agents can see files you have not committed. It is read-only and leaves out `.git`. It is unavailable if the folder is your home folder or holds a login.
 - **Grants are read on every action,** so revoking one works mid-run. The template version stays fixed for the run; agent overrides are live.
-- **"Always" is narrow.** For a command it allows that exact command, not all commands.
+- **Allowing a command can also add it to that agent's approved commands.** You can edit the entry first. It never grants the network.
 - **Command allowlist:** an exact command, or a prefix ending in ` *`. A wildcard never matches shell syntax, so `npm test *` does not allow `npm test; rm x`.
 - **Approved once, then run:** a command still gets a read-only worktree if `write_files` is not granted.
 
@@ -31,6 +31,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Deleting an agent keeps its branch.** Reusing the name creates `name-2`.
 
 ## Data
+- **A team is a list of library agents.** Adding one to a project skips names already there, and later changes to the team do not affect projects.
 - **An agent in the library can be deleted only when no project uses it.**
 - **Deleted agents are hidden, not erased,** so past runs and logs stay readable.
 - **After a crash,** running runs become cancelled and waiting approvals are dropped. Sessions can be resumed.
@@ -50,6 +51,10 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **A request to interrupt goes away by itself** if the busy agent finishes first. The call then goes ahead.
 - **Interrupting pauses the busy agent's run,** answers the caller in the same conversation, then carries on.
 - **Call timeouts do not count time spent waiting for you.** Background tasks have no timeout.
+- **Whoever gave out a task always hears back.** When it ends, the agent that gave it is woken in the same conversation, and reports to whoever asked it. Nobody has to wait or poll.
+- **A task is not done until everything handed on from it is,** and the agent has seen the results.
+- **Stopping an agent yourself wakes nobody,** or they might work around you. They are told with your next message.
+- **You get a desktop notification when your task is done,** unless the app is in front.
 - **A background task outlives the run that assigned it,** but not the app being closed.
 - **A call refused by a guard is still recorded,** and counts as a message.
 - **"Continue" restarts an agent's message count; "Double its limit" lasts.**

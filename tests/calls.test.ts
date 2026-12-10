@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RuntimeContext } from '../src/core/runtime/types';
-import type { ApprovalDecision } from '../src/shared/types';
+import { REPORT_PREFIX, type ApprovalDecision } from '../src/shared/types';
 import { FakeRuntime, perms, setup, sh, withTools } from './helpers';
 
 const talk = perms({ list_agents: 'allow', ask_agent: 'allow', assign_task: 'allow', get_task_status: 'allow' });
@@ -26,6 +26,9 @@ async function team(agents: Record<string, (self: FakeRuntime, c: RuntimeContext
 /** What an agent does when it calls another, through the real tools. */
 const ask = (name: string, message = 'hello?') => (_self: FakeRuntime, c: RuntimeContext) =>
   withTools(c.mcpSocket, async (call) => (await call('ask_agent', { name, message, reason: 'need to know' })).text);
+/** Gives out a task, then does something else when told how it went. */
+const assign = (name: string, then: (self: FakeRuntime, c: RuntimeContext) => Promise<string>, task = 'build it') => (self: FakeRuntime, c: RuntimeContext) =>
+  self.input.includes(REPORT_PREFIX) ? then(self, c) : withTools(c.mcpSocket, async (call) => (await call('assign_task', { name, task, reason: 'r' })).text);
 /** Busy until stopped; a stopped process does not succeed. */
 const busy = async (self: FakeRuntime) => { await self.stopped; throw new Error('killed'); };
 const isCall = (self: FakeRuntime) => self.input.includes('another agent on this project');
@@ -205,10 +208,10 @@ describe('background tasks', () => {
     let finish!: () => void;
     const work = new Promise<void>((r) => (finish = r));
     const t = await team({
-      a: (_s, c) => withTools(c.mcpSocket, async (call) => (await call('assign_task', { name: 'b', task: 'build it', reason: 'r' })).text),
+      a: assign('b', async () => 'thanks'),
       b: async () => { await work; return 'built'; },
     });
-    const id = (await t.start('a').finished).output!.replace('Task id: ', '');
+    const id = (await t.start('a').finished).output!.match(/Task id: (\S+)/)![1]!;
     await vi.waitFor(() => expect(t.app.calls.taskStatus(t.ids.a!, id).status).toBe('running'));
     expect(() => t.app.calls.taskStatus(t.ids.b!, id)).toThrow();
     finish();
@@ -384,5 +387,112 @@ describe("reading another agent's work", () => {
     t.answer({ approved: false });
     expect((await finished).output).toContain('Denied');
     expect(await (await reviewing({}, perms({ read_default_branch: 'deny' }))).out()).toMatch(/not found/i);
+  });
+});
+
+describe('reporting back', () => {
+  const runs = (t: Awaited<ReturnType<typeof team>>, name: string) => t.app.store.listRuns(t.ids[name]!);
+  const settle = (t: Awaited<ReturnType<typeof team>>) => vi.waitFor(() => {
+    expect(t.calls().every((c) => c.endedAt !== null)).toBe(true);
+    expect(Object.keys(t.ids).every((n) => t.status(n) === 'idle')).toBe(true);
+  });
+
+  it('wakes the agent that gave a task, in the same conversation, so it can answer the user', async () => {
+    let heard = '', session: string | undefined;
+    const t = await team({ a: assign('b', async (self) => { heard = self.input; return 'All built.'; }), b: async () => 'built' });
+    const done = vi.fn();
+    t.app.on('finished', done);
+    await t.start('a').finished;
+    await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    session = runs(t, 'a')[0]!.sessionId!;
+    expect(runs(t, 'a').map((r) => [r.status, r.sessionId])).toEqual([['succeeded', session], ['succeeded', session]]);
+    expect(heard).toContain('build it');
+    expect(heard).toContain('built');
+    expect(heard).toContain('report for the user');
+    expect(done.mock.calls[0]![0]).toMatchObject({ output: 'All built.' }); // not for the run that only handed it out
+  });
+  it('tells it once, and not if it already checked', async () => {
+    const t = await team({
+      a: (self, c) => withTools(c.mcpSocket, async (call) => {
+        if (self.input.includes(REPORT_PREFIX)) return 'woken';
+        const id = (await call('assign_task', { name: 'b', task: 'x', reason: 'r' })).text.match(/Task id: (\S+)/)![1]!;
+        for (;;) if ((await call('get_task_status', { taskId: id })).text.includes('"done"')) return 'saw it';
+      }), b: async () => 'built',
+    });
+    await t.start('a').finished;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(runs(t, 'a')).toHaveLength(1);
+  });
+  it('waits for a busy agent instead of interrupting it', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const t = await team({
+      a: async (self, c) => {
+        if (self.input.includes(REPORT_PREFIX)) return 'woken';
+        const text = await assign('b', async () => '')(self, c);
+        await gate;
+        return text;
+      }, b: async () => 'built',
+    });
+    const first = t.start('a');
+    await vi.waitFor(() => expect(t.calls()[0]?.status).toBe('done'));
+    expect(runs(t, 'a')).toHaveLength(1);
+    release();
+    await first.finished;
+    await vi.waitFor(() => expect(runs(t, 'a').at(-1)).toMatchObject({ status: 'succeeded', output: 'woken' }));
+  });
+  it('a task that was handed on is done only when that work is', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const heard: string[] = [];
+    const t = await team({
+      pm: assign('lead', async (self) => { heard.push(self.input); return 'told the user'; }),
+      lead: assign('dev', async () => 'Reviewed: it is built.'),
+      dev: async () => { await gate; return 'built'; },
+    });
+    await t.start('pm').finished;
+    await vi.waitFor(() => expect(t.calls()).toHaveLength(2));
+    await vi.waitFor(() => expect(t.status('lead')).toBe('idle'));
+    const task = () => t.calls().find((c) => c.depth === 1)!;
+    expect(task().status).toBe('running'); // lead only handed it on
+    release();
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    await settle(t);
+    expect(heard[0]).toContain('Reviewed: it is built.');
+    expect(heard[0]!.split(REPORT_PREFIX)[1]).not.toContain('Task id');
+    expect(task()).toMatchObject({ status: 'done', reply: expect.stringContaining('Reviewed: it is built.') });
+  });
+  it('follows up on a question that was answered before the work was done', async () => {
+    const heard: string[] = [];
+    const t = await team({
+      a: async (self, c) => { if (!self.input.includes(REPORT_PREFIX)) return ask('lead')(self, c); heard.push(self.input); return 'ok'; },
+      lead: assign('dev', async () => 'Now it is built.'), dev: async () => 'built',
+    });
+    expect((await t.start('a').finished).output).toContain('Task id');
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard[0]).toContain('Now it is built.');
+    await settle(t);
+  });
+  it('reports failure too', async () => {
+    const heard: string[] = [];
+    const t = await team({ a: assign('b', async (self) => { heard.push(self.input); return 'ok'; }), b: async () => { throw new Error('boom'); } });
+    await t.start('a').finished;
+    await vi.waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard[0]).toContain('did not finish: b failed: boom');
+    await settle(t);
+  });
+  it('does not wake anyone to work around the user stopping it, but says so next time', async () => {
+    const heard: string[] = [];
+    const t = await team({ a: assign('b', async (self) => { heard.push(self.input); return 'ok'; }), b: busy });
+    await t.start('a').finished;
+    await vi.waitFor(() => expect(t.status('b')).toBe('running'));
+    await t.app.cancelRun(t.ids.b!);
+    await settle(t);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(runs(t, 'a')).toHaveLength(1);
+    await t.start('a', 'how did it go?').finished;
+    expect(heard[0]).toContain('b was stopped');
+    expect(heard[0]).toContain('how did it go?');
+    expect(runs(t, 'a').at(-1)!.input).toBe('how did it go?');
   });
 });

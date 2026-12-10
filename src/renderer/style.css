@@ -201,3 +201,11 @@ details.tools { display: block; }
 .tools > summary:hover { color: var(--ink); }
 .tools > .tool { margin-top: 4px; }
 .bad { color: var(--bad); }
+
+.incoming { align-self: flex-end; max-width: 85%; background: var(--pick); border-radius: 12px 12px 3px 12px; padding: 8px 13px; }
+.incoming summary { cursor: pointer; color: var(--soft); }
+.member { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; margin: 6px 0; }
+.team > * { max-width: 620px; }
+
+.add-command { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 5px; }
+.add-command .check { color: var(--ink); }

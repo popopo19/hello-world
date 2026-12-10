@@ -56,7 +56,9 @@ function Status({ agent }: { agent: AgentInstance }) {
 }
 
 function AddAgent(props: { project: Project; state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: AgentInstance) => void }) {
-  const { templates } = props.state;
+  const { templates, teams } = props.state;
+  const [teamId, setTeamId] = useState('');
+  const team = teams.find((t) => t.id === teamId);
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [name, setName] = useState(templates[0]?.name ?? '');
   const { busy, act } = useAction();
@@ -66,14 +68,19 @@ function AddAgent(props: { project: Project; state: AppState; openLibrary: () =>
         <p>Your library is empty. Create an agent there first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name))); }}>
-          <label className="field"><span>Agent</span>
-            <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(team ? (await api.addTeam(props.project.id, team.id))[0]! : await api.addAgent(props.project.id, templateId, name))); }}>
+          <label className="field"><span>Agent or team</span>
+            <select value={teamId || templateId} onChange={(e) => {
+              if (teams.some((t) => t.id === e.target.value)) return setTeamId(e.target.value);
+              setTeamId('');
+              setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
+              <optgroup label="Agents">{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
+              {teams.length > 0 && <optgroup label="Teams">{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
             </select>
           </label>
-          <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Add agent</button></div>
+          {team ? <p className="hint">Adds {team.members.map((m) => m.name).join(', ') || 'no agents'}. Any the project already has are skipped.</p>
+            : <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>}
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || (team ? !team.members.length : !name.trim())}>{team ? 'Add team' : 'Add agent'}</button></div>
         </form>
       )}
     </Dialog>

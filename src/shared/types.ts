@@ -36,6 +36,9 @@ export interface AgentTemplate extends TemplateConfig { id: string; version: num
 
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
 
+/** Agents to add to a project together. */
+export interface Team { id: string; name: string; members: { templateId: string; name: string }[] }
+
 export interface Project {
   budgetUsd: number | null;
   id: string; name: string; slug: string; repoPath: string; defaultBranch: string;
@@ -68,7 +71,8 @@ export interface ApprovalRequest {
 /** once = this action only. always = also save it as a grant on this agent. */
 export type ApprovalDecision =
   /** queue is only for interrupts: deliver when the other agent is free. */
-  | { approved: true; scope: 'once' | 'always' | 'queue' }
+  /** addCommand: for a command, also add this to the agent's approved commands. */
+  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string }
   | { approved: false; message?: string };
 
 /** What an agent reports while it works. */
@@ -102,6 +106,11 @@ export interface Call {
   parentCallId: string | null; callerRunId: string | null; runId: string | null;
   createdAt: number; endedAt: number | null;
 }
+/** due = tell the caller now. later = the user stopped it, so mention it next time they talk. given = told. */
+export type CallReport = 'due' | 'later' | 'given';
+/** Starts a message the app sends an agent, so the window can tell it from the user's. */
+export const REPORT_PREFIX = 'Automatic report, not from the user: ';
+
 /** A call with the agents' names, which outlive the agents. */
 export interface NamedCall extends Call { caller: string; callee: string }
 export interface CallTimeline {

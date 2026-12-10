@@ -5,6 +5,7 @@ import { Orchestrator } from '../core/orchestrator';
 import type { Completer } from '../core/context/memory';
 import type { RuntimeFactory } from '../core/runtime/types';
 import type { AppEvent } from '../shared/api';
+import type { AgentInstance } from '../shared/types';
 import { createHandlers, dispatch } from './handlers';
 import { ApiKeys, type Cipher } from './keys';
 import { seedTemplates } from './seed';
@@ -66,14 +67,18 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   const changed = () => send({ type: 'changed' });
   core.on('event', (runId, stored) => send({ type: 'run-event', runId, stored }));
   core.on('changed', changed);
-  core.on('overdue', (run, agent) => (opts.notify ?? notifyDesktop)(
-    `${agent.name} is taking longer than expected`, run.input.slice(0, 200), () => {
-      if (win.isDestroyed()) return;
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      send({ type: 'open-agent', projectId: agent.projectId, agentId: agent.id });
-    }));
+  const notify = (agent: AgentInstance, title: string, body: string) => (opts.notify ?? notifyDesktop)(title, body.slice(0, 200), () => {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    send({ type: 'open-agent', projectId: agent.projectId, agentId: agent.id });
+  });
+  core.on('overdue', (run, agent) => notify(agent, `${agent.name} is taking longer than expected`, run.input));
+  core.on('finished', (run, agent) => {
+    if (win.isDestroyed() || win.isFocused()) return;
+    notify(agent, run.status === 'succeeded' ? `${agent.name} is done` : `${agent.name} could not finish`, run.output || run.error || '');
+  });
 
   const handlers = createHandlers(core, {
     keys, changed,

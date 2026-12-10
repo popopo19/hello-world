@@ -92,4 +92,6 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX posts_by_project ON board_posts(project_id, created_at);
   CREATE INDEX usage_by_run ON usage_records(run_id);
   `,
+  // Whether the caller has been told how a call ended. NULL = nothing to tell. See CallReport.
+  `ALTER TABLE calls ADD COLUMN report TEXT;`,
 ];

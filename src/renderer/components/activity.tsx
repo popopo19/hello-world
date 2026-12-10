@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AgentInstance, ApprovalRequest, Run, RuntimeEvent, StoredEvent } from '../../shared/types';
+import { type AgentInstance, type ApprovalRequest, REPORT_PREFIX, type Run, type RuntimeEvent, type StoredEvent } from '../../shared/types';
 import { api, onEvent } from '../client';
 import { NumberInput, useAction } from '../hooks';
 import { duration, RUN, shorten } from '../labels';
@@ -118,7 +118,7 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
   const results = new Map(events.flatMap(({ event: e }) => (e.type === 'tool_result' ? [[e.id, e] as const] : [])));
   return (
     <article className="run">
-      <div className="task">{run.input}</div>
+      <Task input={run.input} />
       {blocks(events).map((b) => {
         if (b.text !== undefined) return <Markdown key={b.id} text={b.text} />;
         const tools = b.tools.map((use) => <Tool key={use.id} agent={agent} use={use} result={results.get(use.id)} />);
@@ -137,6 +137,18 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
         </div>
       )}
     </article>
+  );
+}
+
+/** What the agent was told to do. Other agents' messages are long, and not the user's, so they start folded up. */
+function Task({ input }: { input: string }) {
+  if (!input.startsWith(REPORT_PREFIX) && !/^A (question|task) from .+, another agent on this project \(not the user\):\n/.test(input)) return <div className="task">{input}</div>;
+  const [first, ...rest] = input.split('\n');
+  return (
+    <details className="incoming">
+      <summary>{first!.replace(REPORT_PREFIX, '').replace(', another agent on this project (not the user):', '')}</summary>
+      <div className="output"><Markdown text={rest.join('\n').trim()} /></div>
+    </details>
   );
 }
 

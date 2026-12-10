@@ -64,7 +64,7 @@ export function App() {
           : <Library state={state} />}
       </div>
       {creating && (
-        <NewProject onClose={() => setCreating(false)}
+        <NewProject teams={state.teams} onClose={() => setCreating(false)}
           onCreated={async (p) => { await refresh(); setPage(p.id); setCreating(false); }} />
       )}
       {error && <div className="toast" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
