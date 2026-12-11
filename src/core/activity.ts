@@ -148,6 +148,7 @@ export class Activity {
     const summary = summarize(this.store.groupEvents(group.id));
     let note = '';
     try {
+      if (instance.folderKind) this.app.verifyFolder(instance);
       const n = this.store.nextCheckpointNumber(instance.id);
       const ref = checkpointRef(instance.id, n);
       const snap = await this.app.workspaces.snapshot(instance, ref, `Checkpoint ${n}: ${clip(group.request, 100)}`);
@@ -248,13 +249,16 @@ export class Activity {
     return { nodes, edges };
   }
 
+  /** The whole project's graph. Standalone agents are not in any project, so never here. */
   projectGraph(projectId: string): ActivityGraph {
+    this.store.getRealProject(projectId);
     return this.build(this.store.listInstances().filter((i) => i.projectId === projectId));
   }
 
   /** One agent's graph, with the other end of its calls so they are not left dangling. */
   agentGraph(agentId: string): ActivityGraph {
     const agent = this.store.getInstance(agentId);
+    if (agent.folderKind) return this.build([agent]); // no calls to dangle
     const all = this.projectGraph(agent.projectId);
     const mine = new Set(all.nodes.filter((n) => n.kind === 'user' || n.agentId === agentId).map((n) => n.id));
     const keep = new Set(mine);
@@ -293,21 +297,26 @@ export class Activity {
 
   async preview(agentId: string, checkpointId: string): Promise<RestorePreview> {
     const { instance, project, cp, group } = this.resolve(agentId, checkpointId);
+    if (instance.folderKind) this.app.verifyFolder(instance);
     const later = this.laterGroups(agentId, group);
     const filesChanged = (await this.app.workspaces.changedSince(instance, cp.commitSha)).length;
-    const commitsLost = await this.app.workspaces.commitsSince(project, instance, cp.branchHead);
+    const commitsLost = instance.folderKind ? 0 : await this.app.workspaces.commitsSince(project, instance, cp.branchHead);
     const handedTasks = later.flatMap((g) => this.store.groupEvents(g.id)).filter((e) => e.kind === 'task').length;
     const callsInFlight = this.inFlight(agentId).length;
     const agentRunning = this.app.isBusy(agentId);
     return {
       groupsLost: later.length, filesChanged, commitsLost, handedTasks, callsInFlight, agentRunning,
+      includesUserFiles: instance.folderKind === 'existing',
+      standalone: !!instance.folderKind,
       description: `${instance.name} goes back to: ${this.label(group)}. ` +
-        `${plural(later.length, 'later step')} (${plural(filesChanged, 'file')} changed, ${plural(commitsLost, 'commit')} on its branch) will be hidden; ` +
+        `${plural(later.length, 'later step')} (${plural(filesChanged, 'file')} changed${instance.folderKind ? '' : `, ${plural(commitsLost, 'commit')} on its branch`}) will be hidden; ` +
         `what is lost is saved first (under refs/friendship/discarded/ in a private repository). ${agentRunning ? `${instance.name} is running and will be stopped first. ` : ''}` +
         `${handedTasks ? `${plural(handedTasks, 'task')} it handed to other agents will carry on. ` : ''}` +
         `${callsInFlight ? `${plural(callsInFlight, 'call')} in progress will be cancelled. ` : ''}` +
-        `What stays: commits already merged into the main branch, posts on the message board and edits to the project doc, ` +
-        `memories saved from the discarded runs, and files that git ignores or that look like secrets (.env, keys), which are neither saved nor restored.`,
+        (instance.folderKind
+          ? `What stays: memories saved from the discarded runs, and files that look like secrets (.env, keys), which are neither saved nor restored.`
+          : `What stays: commits already merged into the main branch, posts on the message board and edits to the project doc, ` +
+            `memories saved from the discarded runs, and files that git ignores or that look like secrets (.env, keys), which are neither saved nor restored.`),
     };
   }
 
@@ -324,6 +333,7 @@ export class Activity {
   async restore(agentId: string, checkpointId: string, o: { confirm: unknown; stopFirst?: boolean }): Promise<void> {
     if (o.confirm !== true) throw new Error('Restoring discards later work, so it needs the user to confirm.');
     const { instance, project, cp, group } = this.resolve(agentId, checkpointId);
+    if (instance.folderKind) this.app.verifyFolder(instance);
     if (this.app.isBusy(agentId) && !o.stopFirst) throw new Error(`${instance.name} is running. Stop it first.`);
     await this.app.exclusive(agentId, async () => {
       if (o.stopFirst) await this.app.cancelRun(agentId);
@@ -358,7 +368,9 @@ export class Activity {
         this.store.setFreshSession(instance.id, true);
         this.store.audit({
           instanceId: instance.id, runId: null, outcome: 'allowed', action: `restore checkpoint ${cp.n}`,
-          detail: `By the user. Rewound to ${cp.ref}; ${plural(lost.length, 'group')} hidden; branch ${instance.branch} reset to ${cp.branchHead.slice(0, 8)} in ${project.name}. Backup: ${backupRef}.`,
+          detail: instance.folderKind
+            ? `By the user. Rewound to ${cp.ref}; ${plural(lost.length, 'group')} hidden; the folder's files put back. Backup: ${backupRef}.`
+            : `By the user. Rewound to ${cp.ref}; ${plural(lost.length, 'group')} hidden; branch ${instance.branch} reset to ${cp.branchHead.slice(0, 8)} in ${project.name}. Backup: ${backupRef}.`,
         });
         this.app.calls.cancel(cancelled, `${instance.name} was rewound to an earlier point by the user.`);
       });
@@ -380,8 +392,8 @@ export class Activity {
       }
     }
     const transcript = lines.join('\n').slice(-6000);
-    return `The user rewound you to an earlier checkpoint, after: "${quote(group.request, 120)}". Your files and your branch ${instance.branch} are back to how they were then. ` +
-      `${plural(later.length, 'later step')} of your work was discarded, including any commits on your branch since; do not assume any of it exists. ` +
+    return `The user rewound you to an earlier checkpoint, after: "${quote(group.request, 120)}". Your files${instance.folderKind ? '' : ` and your branch ${instance.branch}`} are back to how they were then. ` +
+      `${plural(later.length, 'later step')} of your work was discarded${instance.folderKind ? '' : ', including any commits on your branch since'}; do not assume any of it exists. ` +
       `${lostTasks ? `Tasks you handed to other agents in the discarded part may still be running or may report back; treat their results with care. ` : ''}` +
       `This is a new session. Your conversation up to that point, in short:\n${transcript || '(nothing)'}`;
   }

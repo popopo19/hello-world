@@ -14,9 +14,11 @@ const decisionSchema = z.discriminatedUnion('approved', [
 ]);
 
 /** Arguments come from the window, so each one is checked before use. */
-export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFolder: () => Promise<string | null>; changed: () => void }): Handlers {
+export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; changed: () => void }): Handlers {
   const { store } = app;
-  const thenChanged = <T>(value: T): T => { opts.changed(); return value; };
+  /** A project id (never a standalone agent's hidden one). */
+  const real = (id: string) => store.getRealProject(str.parse(id)).id;
+  const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
     getState: () => ({
@@ -50,24 +52,24 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     listRuns: (id) => store.listRuns(str.parse(id)),
     runEvents: (id) => store.listRunEvents(str.parse(id)),
     resolveApproval: (id, decision) => app.approvals.resolve(str.parse(id), decisionSchema.parse(decision)),
-    callTimeline: (projectId) => app.calls.timeline(str.parse(projectId)),
+    callTimeline: (projectId) => app.calls.timeline(real(projectId)),
     listMemory: (id) => store.listMemory(str.parse(id)),
     updateMemory: (agent, id, text) => {
       if (!store.updateMemory(str.parse(agent), str.parse(id), str.parse(text.trim()))) throw new Error('That memory no longer exists.');
       opts.changed();
     },
     deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
-    listPosts: (id) => store.listPosts(str.parse(id)),
-    post: (id, text) => thenChanged(store.addPost(str.parse(id), null, str.parse(text.trim()))),
-    getDoc: (id) => ({ content: store.getDoc(str.parse(id)), revisions: store.docRevisions(id) }),
+    listPosts: (id) => store.listPosts(real(id)),
+    post: (id, text) => thenChanged(store.addPost(real(id), null, str.parse(text.trim()))),
+    getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {
-      if (store.getDoc(str.parse(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');
+      if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');
       store.setDoc(id, z.string().parse(content), 'User', z.string().parse(reason).trim() || 'Edited in the app.');
       opts.changed();
     },
     publishDoc: (id) => app.publishDoc(str.parse(id)),
     usage: () => store.usageRows(),
-    setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(str.parse(id), z.number().positive().nullable().parse(usd))),
+    setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(real(id), z.number().positive().nullable().parse(usd))),
     runtimes: () => app.runtimeInfo(),
     getSettings: () => ({ settings: app.settings.get(), keys: opts.keys.providers(), keyProblem: opts.keys.problem() }),
     saveSettings: (settings) => {
@@ -89,8 +91,24 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
       const id = str.parse(projectId);
       const turnOn = z.boolean().parse(on);
       if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
-      store.getProject(id); // must exist
+      store.getRealProject(id); // must exist, and be a project
       return app.setYolo(id, turnOn);
+    },
+    standaloneList: () => app.listStandalone(),
+    standaloneAdd: async (req) => {
+      const r = z.strictObject({ templateId: str, name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]*$/, 'A name has no control characters.'), folderMode: z.enum(['private', 'existing']) }).parse(req);
+      return thenChanged(await app.addStandalone(r.templateId, r.name, r.folderMode, () => opts.pickFolder('Choose a folder for the agent to work in')));
+    },
+    standaloneDelete: (req) => {
+      const r = z.strictObject({ id: str, removeFolder: z.boolean() }).parse(req);
+      return thenChanged(app.deleteStandalone(r.id, r.removeFolder));
+    },
+    standaloneYoloList: () => app.standaloneYoloList(),
+    standaloneYoloSet: (id, on, confirm) => {
+      const agent = str.parse(id);
+      const turnOn = z.boolean().parse(on);
+      if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
+      return app.setStandaloneYolo(agent, turnOn);
     },
     getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
     getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
@@ -103,6 +121,7 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
+      if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);
       return {
         diff: await app.workspaces.diff(store.getProject(agent.projectId), agent),
         uncommitted: await app.workspaces.status(agent),

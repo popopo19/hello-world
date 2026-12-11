@@ -106,8 +106,9 @@ Choices the spec does not cover, or where you settled an ambiguity.
   - Tasks this agent already handed to other agents before the checkpoint keep running when you restore; they are not stopped. They just no longer show in this graph. The dialog says so in those words.
   - The agent panel has no recovery banner; "Resume from here" is only on the Graph tab, and only after a failed or cancelled run.
 
+
 ## YOLO mode (milestone 8)
-Settled with the user. A per-project switch that stops the app asking about permissions.
+Settled with the user. A per-project switch that stops the app asking about permissions. Merged to main (66b8143).
 - **What it does.** While it is on for a project, anything that would have asked the user is allowed straight away: commands (even ones not on the list), reading and writing files, git commit, merge, project folder and default branch reads, board and memory, and asking or giving tasks to other agents. Everything still goes through `gate.ts`; there is no other way round it.
 - **What it never does.** A permission the user turned off stays blocked, without asking. The hard rules run first and are unchanged (worktree boundary, symlinks, the ungrantable home folder and logins). Network is not covered: a command that needs network still asks. The sandbox is untouched.
 - **Memory only.** The switch is a set of project ids held by the gate. It is never written to the database, so it is off after every app start. A project that no longer exists drops out of it.
@@ -121,8 +122,26 @@ Settled with the user. A per-project switch that stops the app asking about perm
 - **Turn-off race.** If an approval was released by YOLO but YOLO is off by the time the gate wakes, the automatic answer is dropped and the user is asked again.
 - **Never shown to agents.** The audit detail "auto-allowed (YOLO)" is for the window only; it must never appear in a tool result, prompt or environment.
 
+## UI restyle (milestone 9)
+Settled with the user. Styling only: no layout, text, behaviour, IPC or core changes.
+- **Direction.** Clean, Vercel-style, near-monochrome. Primary buttons are solid black (light theme) or white (dark theme). Green is used only for status dots, links and focus rings. Amber means waiting for the user; red means danger.
+- **Tokens** (all at the top of `:root` in `src/renderer/style.css`, set with `light-dark()`; nothing else holds a colour). Light / dark: page `#fafafa` / `#111111`, pane `#ffffff` / `#0a0a0a`, text `#171717` / `#ededed`, muted text `#666666` / `#a1a1a1`, border `#eaeaea` / `#2a2a2a`, accent green `#0a7a4a` / `#3ecf8e`, waiting `#8f5200` / `#f5b544`, danger `#c4262e` / `#ff7b7b`. YOLO red `#b00020` in both. Fonts: the system UI and monospace stacks (no downloaded fonts), 14px base. Radii 4 / 6 / 8px. Roomy spacing (panes 32–40px, rows 10–16px).
+- **Hard limits.** The YOLO bar is solid red with white text on every screen; while a dialog is open a solid red band stays above the dimmed page and the dialog gets a red top edge. Waiting and approval items are amber and stand out. Destructive buttons ("Restore to here", delete, discard) are red. Focus rings are always visible and keyboard use is unchanged. Markdown rendering is unchanged: no images, no raw HTML.
+- **Contrast.** `node scripts/contrast.mjs` checks every text pair at 4.5:1 or more in both themes (3:1 for non-text marks). Add a pair there when adding a colour.
+- **Icons** are inline SVG (`components/icons.tsx`). No remote fonts, images or scripts. Graph arrowheads use the theme's muted colour.
+- **Screenshots** from `scripts/screenshots.ts` go to the git-ignored `screenshots/`; PNGs are not committed.
+
 ## Defaults from the spec that you had not decided
 - **App closed during a run:** it stops cleanly, and your next message continues it.
 - **Conflicts when merging:** nothing changes, and you are told which files conflict.
 - **Branches are not updated automatically.** Use "Update from main".
 - **Provider down or rate limited:** the run fails with the reason. There is no fallback model.
+
+## Standalone agents (core)
+- **What they are.** General agents that belong to no project: no repo, branches, Changes tab, board, project doc, project budget, team or agent-to-agent calls. They have tasks, chat and run history, permissions and approvals, YOLO, memory, and a per-agent activity graph with checkpoints.
+- **Storage.** Each one is an `agent_instances` row with `folder_kind` set (`private` or `existing`; NULL = a project agent) plus a hidden `projects` row (`standalone = 1`) that is never listed and has no repo. The hidden row exists only so approvals, YOLO and usage keep one shape (no table rebuild). `store.listProjects()` and `listInstances()` skip them; `getRealProject` refuses them. The window's project calls refuse the hidden id.
+- **Folder.** `private`: `<data dir>/standalone/<agent id>/`, named by the id, never by the typed name. `existing`: chosen with the native picker in the main process, checked with `checkStandaloneFolder`: everything `projectFolder` refuses (home or a folder containing it, logins such as `~/.ssh` `~/.gnupg` `~/.claude` `~/.codex`) plus `~/.config`, the app data folder (inside, equal or containing), another standalone agent's folder, and a project's repository. Checked again before every run (a swapped link stops the run).
+- **Delete.** Hidden, not erased. `removeFolder` removes only the exact app-made folder (verified with realpath); a picked folder is never deleted, even when asked.
+- **Boundaries.** Same gate, same hard rules; no project folder is offered. Project-only capabilities (git commit, merge, read default branch, list/ask/assign/status, board, project doc) are blocked in the gate for these agents even when granted or under YOLO, are not registered as MCP tools, and calls are refused in both directions in `calls.ts`.
+- **YOLO.** Per agent, in memory, independent of projects. `standaloneYoloList/Set`; `yolo:changed` carries `projectIds` and `standalone` (id and name).
+- **Checkpoints.** A folder with no repository is snapshotted into the private `snapshots.git`, with the folder as work tree and a temporary index (the folder never becomes a repo; no parent commit). Any `.git` in the folder (even at its top), or more than 20,000 files or 1 GB, means no checkpoint, and the graph says why. Restore reuses the worktree boundary checks and has no branch to move.
