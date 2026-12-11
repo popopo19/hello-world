@@ -1,0 +1,93 @@
+import type { AppState } from '../../shared/api';
+import type { StandaloneAgent } from '../../shared/types';
+import { api } from '../client';
+import { useLive } from '../hooks';
+import { money } from '../labels';
+import { localDay, overview, type AgentUp } from '../overview';
+import { ApprovalList } from './approval';
+
+interface HomeProps {
+  state: AppState;
+  standalone: StandaloneAgent[];
+  yoloCount: number;
+  openProject: (projectId: string) => void;
+  openAgent: (projectId: string, agentId: string) => void;
+  openStandalone: (agentId: string) => void;
+  openUsage: () => void;
+}
+
+/** The home page: what waits for you, what is running, and what has been spent. */
+export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage }: HomeProps) {
+  const usage = useLive('usage', () => api.usage());
+  const ov = overview(state, standalone, usage ?? [], localDay(new Date()));
+  const waiting = state.approvals.length + state.overdue.length;
+  const goAgent = (a: AgentUp) => (a.standalone ? openStandalone(a.id) : openAgent(a.projectId, a.id));
+  return (
+    <main className="page home">
+      <h1>Dashboard</h1>
+
+      <section className="home-card" data-waiting={waiting > 0} aria-labelledby="home-approvals">
+        <div className="row"><h2 id="home-approvals">Approvals</h2>{waiting > 0 && <span className="badge" title="Waiting for you">{waiting}</span>}</div>
+        {waiting === 0
+          ? <p className="hint">Nothing waiting for you</p>
+          : <ApprovalList state={state} standalone={standalone}
+              open={(a) => openAgent(a.projectId, a.id)} openStandalone={(a) => openStandalone(a.id)} />}
+      </section>
+
+      <section className="home-card" aria-labelledby="home-running">
+        <h2 id="home-running">Running</h2>
+        {yoloCount > 0 && <p className="hint">YOLO mode is on for {yoloCount === 1 ? '1 place' : `${yoloCount} places`}; the red bar above stays until it is turned off.</p>}
+        <h3>Running projects</h3>
+        {ov.runningProjects.length === 0 ? <p className="hint">No project has an agent working right now.</p> : (
+          <ul className="home-list" aria-label="Running projects">
+            {ov.runningProjects.map((p) => (
+              <li key={p.id}>
+                <button className="home-row" onClick={() => openProject(p.id)}>
+                  <span className="dot" data-state={p.waiting ? 'waiting' : 'working'} aria-hidden />
+                  <span className="clip">{p.name}</span>
+                  <small>{[p.working && `${p.working} working`, p.waiting && `${p.waiting} waiting for you`].filter(Boolean).join(', ')}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <h3>Agents up</h3>
+        {ov.agentsUp.length === 0 ? <p className="hint">No agents are up. Idle agents are not listed.</p> : (
+          <ul className="home-list" aria-label="Agents up">
+            {ov.agentsUp.map((a) => (
+              <li key={a.id}>
+                <button className="home-row" onClick={() => goAgent(a)}>
+                  <span className="dot" data-state={a.state} aria-hidden />
+                  <span className="clip">{a.name}</span>
+                  <small className="clip">{a.place}</small>
+                  <span className="status-text" data-state={a.state}>{a.state === 'working' ? 'Working' : 'Needs you'}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="home-card" aria-labelledby="home-usage">
+        <div className="row"><h2 id="home-usage">Usage</h2><button className="link" onClick={openUsage}>View all</button></div>
+        {!usage ? <p className="hint">Loading…</p> : <>
+          <div className="home-totals">
+            <div><small>Today</small><b aria-label="Spent today">{money(ov.usage.today)}</b></div>
+            <div><small>All time</small><b aria-label="Spent all time">{money(ov.usage.allTime)}</b></div>
+          </div>
+          {ov.usage.lines.length === 0 ? <p className="hint">Nothing used yet.</p> : (
+            <ul className="home-list" aria-label="Spend by project">
+              {ov.usage.lines.map((l) => <li key={l.key} className="home-line"><span className="clip">{l.label}</span><span>{money(l.cost)}</span></li>)}
+              {ov.usage.moreLines > 0 && <li className="hint">and {ov.usage.moreLines} more</li>}
+            </ul>
+          )}
+          {ov.usage.warnings.map((w) => (
+            <p key={w.projectId} className="home-warn" role="status">
+              {w.over ? `${w.name} has reached its budget` : `${w.name} is close to its budget`}: {money(w.spent)} of {money(w.budget)}.
+            </p>
+          ))}
+        </>}
+      </section>
+    </main>
+  );
+}

@@ -86,8 +86,8 @@ export function ApprovalCard({ request, agent }: { request: ApprovalRequest; age
   );
 }
 
-/** Everything waiting on the user, in every project and from standalone agents. */
-export function Inbox({ state, standalone, open, openStandalone }: { state: AppState; standalone: StandaloneAgent[]; open: (agent: AgentInstance) => void; openStandalone: (agent: StandaloneAgent) => void }) {
+/** Everything waiting on the user, in every project and from standalone agents (the dashboard's Approvals section). */
+export function ApprovalList({ state, standalone, open, openStandalone }: { state: AppState; standalone: StandaloneAgent[]; open: (agent: AgentInstance) => void; openStandalone: (agent: StandaloneAgent) => void }) {
   /** Where an agent lives: its project, or "Standalone agent". open opens it. */
   const where = (instanceId: string, projectId: string) => {
     const agent = state.agents.find((a) => a.id === instanceId);
@@ -97,9 +97,7 @@ export function Inbox({ state, standalone, open, openStandalone }: { state: AppS
     return { agent: undefined, place: state.projects.find((p) => p.id === projectId)?.name, go: undefined };
   };
   return (
-    <main className="page">
-      <h1>Approvals</h1>
-      {state.approvals.length + state.overdue.length === 0 && <p className="hint">Nothing needs you. Agents that need a decision wait here.</p>}
+    <>
       {state.overdue.map((o) => {
         const { agent, place, go } = where(o.instanceId, '');
         return agent && (
@@ -121,6 +119,6 @@ export function Inbox({ state, standalone, open, openStandalone }: { state: AppS
           </div>
         );
       })}
-    </main>
+    </>
   );
 }

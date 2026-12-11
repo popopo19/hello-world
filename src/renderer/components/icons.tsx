@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 /** Small inline line icons (16px grid, drawn in the text colour). Decoration only: they are hidden from screen readers and have no text of their own. */
 const PATHS = {
+  home: <path d="M2.5 7.5L8 3l5.5 4.5M4 6.7V13h8V6.7M6.7 13V9.5h2.6V13" />,
   inbox: <path d="M2 9h3.5l1 2h3l1-2H14M2 9l1.6-5.2a1 1 0 0 1 .9-.8h7a1 1 0 0 1 .9.8L14 9v3.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" />,
   library: <path d="M3 2.5h3v11H3zM7 2.5h3v11H7zM12 3l2.5 10" />,
   usage: <path d="M3 13V8M8 13V3M13 13V6" />,
