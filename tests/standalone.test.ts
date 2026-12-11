@@ -9,6 +9,7 @@ import type { Action } from '../src/core/permissions/gate';
 import { commandSandboxArgs } from '../src/core/sandbox/bwrap';
 import type { RuntimeContext } from '../src/core/runtime/types';
 import { Store } from '../src/core/store';
+import { checkStandaloneSnapshot } from '../src/core/workspace/git';
 import { createHandlers, dispatch } from '../src/main/handlers';
 import { perms, setup, tempDir, withTools } from './helpers';
 import type { FakeRuntime } from './helpers';
@@ -525,6 +526,56 @@ describe('standalone agents: activity graph and checkpoints', () => {
     expect(g.checkpointId).toBeUndefined();
     expect(g.label).toContain('no checkpoint: nested repository');
     expect(fs.existsSync('/tmp/pwned')).toBe(false);
+  });
+
+  it('also explains a .git at the top of the folder without telling the user to remove it', async () => {
+    const w = await world(perms(), marker(1));
+    const picked = tempDir();
+    fs.mkdirSync(path.join(picked, '.git'));
+    const a = (await w.add('Top', 'existing', async () => picked))!;
+    await w.app.startRun(a.id, 'go').finished;
+    const g = (w.handlers.getAgentGraph(a.id) as { nodes: { kind: string; label: string; checkpointId?: string }[] }).nodes.find((n) => n.kind === 'group')!;
+    expect(g.checkpointId).toBeUndefined();
+    expect(g.label).toContain('no checkpoint: nested repository');
+    expect(fs.existsSync(path.join(picked, '.git'))).toBe(true);
+    expect(() => (checkStandaloneSnapshot(picked))).toThrow(/No checkpoints are taken for folders that contain a git repository.*Nothing was removed/);
+  });
+
+  it('refuses preview, restore and snapshot when the picked folder was swapped for a link', async () => {
+    const other = tempDir();
+    fs.writeFileSync(path.join(other, 'precious.txt'), 'keep');
+    const picked = tempDir();
+    let swapOnRun = false;
+    const w = await world(perms(), async (c) => {
+      fs.writeFileSync(path.join(c.worktree!, 'f.txt'), 'x');
+      if (swapOnRun) { fs.rmSync(c.worktree!, { recursive: true }); fs.symlinkSync(other, c.worktree!); }
+      return 'ok';
+    });
+    const a = (await w.add('Swapped', 'existing', async () => picked))!;
+    await w.app.startRun(a.id, 'one').finished;
+    const cp = (w.handlers.getAgentGraph(a.id) as { nodes: { kind: string; checkpointId?: string }[] }).nodes.find((n) => n.kind === 'group')!.checkpointId!;
+    expect((await w.app.previewRestore(a.id, cp)).includesUserFiles).toBe(true);
+
+    // swapped during a run: the snapshot is refused (no checkpoint for that group)
+    swapOnRun = true;
+    await w.app.startRun(a.id, 'two').finished;
+    const groups = (w.handlers.getAgentGraph(a.id) as { nodes: { kind: string; checkpointId?: string; label: string }[] }).nodes.filter((n) => n.kind === 'group');
+    expect(groups).toHaveLength(2);
+    expect(groups[1]!.checkpointId).toBeUndefined();
+    expect(fs.readdirSync(w.app.store.getInstance(a.id).worktreePath).sort()).toEqual(['precious.txt']);
+
+    await expect(w.app.previewRestore(a.id, cp)).rejects.toThrow(/missing or has moved/);
+    await expect(w.app.restoreCheckpoint(a.id, cp, { confirm: true })).rejects.toThrow(/missing or has moved/);
+    expect(fs.readFileSync(path.join(other, 'precious.txt'), 'utf8')).toBe('keep');
+    expect(fs.readdirSync(other)).toEqual(['precious.txt']);
+  });
+
+  it('flags that a private folder holds no files of the user’s', async () => {
+    const w = await world(perms(), marker(1));
+    const a = (await w.add())!;
+    await w.app.startRun(a.id, 'go').finished;
+    const cp = (w.handlers.getAgentGraph(a.id) as { nodes: { kind: string; checkpointId?: string }[] }).nodes.find((n) => n.kind === 'group')!.checkpointId!;
+    expect((await w.app.previewRestore(a.id, cp)).includesUserFiles).toBe(false);
   });
 
   it('says why there is no checkpoint when the folder is too large to copy', async () => {

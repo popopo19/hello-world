@@ -98,7 +98,7 @@ function DeleteStandalone({ agent, onClose, onDeleted }: { agent: StandaloneAgen
     <Dialog title={managed ? `Delete ${agent.name}?` : `Forget ${agent.name}?`} onClose={onClose}>
       {managed ? <>
         <p>The agent's folder was made by the app. Keep it to look at the files later, or delete it with the agent.</p>
-        <p className="hint">Its tasks, memory and history are removed either way.</p>
+        <p className="hint">The agent is hidden; its past runs and logs are kept.</p>
         <div className="actions">
           <button onClick={onClose}>Cancel</button>
           <button disabled={busy} onClick={() => go(false)}>Keep folder</button>

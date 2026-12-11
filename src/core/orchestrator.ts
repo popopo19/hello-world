@@ -255,7 +255,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** Before each run: the folder is still the one the agent was given (not moved, not swapped for a link, still allowed). */
-  private verifyFolder(instance: AgentInstance): void {
+  verifyFolder(instance: AgentInstance): void {
     let real: string | null = null;
     try { real = fs.realpathSync(instance.worktreePath); } catch { /* missing */ }
     if (real !== instance.worktreePath) throw new Error(`${instance.name}'s folder is missing or has moved (${instance.worktreePath}).`);

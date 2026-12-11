@@ -178,6 +178,8 @@ export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: 
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;
+  /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
+  includesUserFiles: boolean;
 }
 
 export interface Price { input: number; output: number; cached: number }
