@@ -307,6 +307,7 @@ export class Activity {
     return {
       groupsLost: later.length, filesChanged, commitsLost, handedTasks, callsInFlight, agentRunning,
       includesUserFiles: instance.folderKind === 'existing',
+      standalone: !!instance.folderKind,
       description: `${instance.name} goes back to: ${this.label(group)}. ` +
         `${plural(later.length, 'later step')} (${plural(filesChanged, 'file')} changed${instance.folderKind ? '' : `, ${plural(commitsLost, 'commit')} on its branch`}) will be hidden; ` +
         `what is lost is saved first (under refs/friendship/discarded/ in a private repository). ${agentRunning ? `${instance.name} is running and will be stopped first. ` : ''}` +

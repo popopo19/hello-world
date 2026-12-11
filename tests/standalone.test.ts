@@ -510,7 +510,7 @@ describe('standalone agents: activity graph and checkpoints', () => {
     step = 2;
     await w.app.startRun(a.id, 'two').finished;
     const first = (w.handlers.getAgentGraph(a.id) as { nodes: { kind: string; checkpointId?: string }[] }).nodes.find((n) => n.kind === 'group')!.checkpointId!;
-    await expect(w.app.restoreCheckpoint(a.id, first, { confirm: true })).rejects.toThrow();
+    await expect(w.app.restoreCheckpoint(a.id, first, { confirm: true })).rejects.toThrow('Cannot restore dir/x.txt: Blocked: dir is outside your worktree');
     expect(fs.readFileSync(path.join(outside, 'victim.txt'), 'utf8')).toBe('safe');
     expect(fs.readdirSync(outside)).toEqual(['victim.txt']);
   });

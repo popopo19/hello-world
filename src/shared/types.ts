@@ -180,6 +180,8 @@ export interface RestorePreview {
   agentRunning: boolean; description: string;
   /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
   includesUserFiles: boolean;
+  /** True for a standalone agent (no project); its description already says what stays. */
+  standalone: boolean;
 }
 
 export interface Price { input: number; output: number; cached: number }
