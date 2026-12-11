@@ -12,6 +12,9 @@ const repo = path.join(dir, 'sample');
 const shots = process.env.E2E_SHOTS;
 const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: repo, encoding: 'utf8' });
 fs.mkdirSync(repo);
+const solo = path.join(dir, 'notes');
+fs.mkdirSync(solo);
+fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
@@ -20,7 +23,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo, E2E_SOLO: solo },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -623,7 +626,7 @@ try {
     const agentId: string = state.agents.find((a: any) => a.name === 'Implementer').id;
     const projectId: string = state.agents.find((a: any) => a.name === 'Implementer').projectId;
     await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
-    assert.equal(((await call('yoloSet', { kind: 'project', id: projectId }, true, true)) as any).ok, true);
+    assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
     try {
       const expandAll = async () => {
         const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
@@ -654,7 +657,7 @@ try {
       assert.ok((await events.count()) > eventsBefore);
       assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
     } finally {
-      await call('yoloSet', { kind: 'project', id: projectId }, false);
+      await call('yoloSet', projectId, false);
       await call('setOverrides', agentId, { modes: {}, commands: [] });
     }
   });
@@ -681,7 +684,7 @@ try {
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
     await side('Approvals').click();
-    await page.getByText('Standalone agent', { exact: true }).first().waitFor();
+    await page.getByText(/^Standalone agent, /).first().waitFor();
     await page.getByRole('button', { name: 'Open Solo' }).click();
     await button('Allow once').click();
     await page.locator('.approval').waitFor({ state: 'detached' });
@@ -707,7 +710,7 @@ try {
     await dialog.getByRole('button', { name: 'Choose folder…' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Mine').waitFor();
-    await page.getByText(path.basename(repo), { exact: false }).first().waitFor();
+    await page.getByText(path.basename(solo), { exact: false }).first().waitFor();
     // Deleting it only forgets it.
     await button('Delete agent…').click();
     dialog = page.getByRole('dialog', { name: 'Forget Mine?' });
@@ -716,7 +719,7 @@ try {
     await shot('standalone-forget');
     await dialog.getByRole('button', { name: 'Forget agent' }).click();
     await side('Mine').waitFor({ state: 'detached' });
-    assert.ok(fs.existsSync(path.join(repo, 'a.txt')), 'the picked folder is untouched');
+    assert.ok(fs.existsSync(path.join(solo, 'n.txt')), 'the picked folder is untouched');
     // Deleting the app-managed one offers both choices.
     await side('Solo').click();
     await button('Delete agent…').click();

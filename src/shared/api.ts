@@ -1,6 +1,7 @@
 import type {
   ActivityGraph, CheckpointInfo, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
-  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StandaloneAgent, StoredEvent, YoloEntry, YoloTarget, Team, TemplateConfig, TemplateVersion, UsageRow,
+  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
+  FolderKind, StandaloneAgent, YoloAgent,
 } from './types';
 
 export interface AppState {
@@ -69,15 +70,28 @@ export interface Api {
   previewRestore(agentId: string, checkpointId: string): RestorePreview;
   /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
   restoreCheckpoint(req: { agentId: string; checkpointId: string; confirm: true; stopFirst?: boolean }): void;
-  /** What has YOLO mode on: projects and standalone agents, with names. */
-  yoloList(): YoloEntry[];
-  /** Turning on needs confirm === true. Returns what has YOLO on. */
-  yoloSet(target: YoloTarget, on: boolean, confirm?: boolean): YoloEntry[];
+  /** Ids of the projects with YOLO mode on. */
+  yoloList(): string[];
+  /** Turning on needs confirm === true. Returns the projects with YOLO on. */
+  yoloSet(projectId: string, on: boolean, confirm?: boolean): string[];
+
+  // Standalone agents: general agents that belong to no project. They have no repo, branches, Changes tab, board, project doc,
+  // project budget, team or agent-to-agent calls; the core refuses those for them (in both directions).
+  // These calls accept a standalone agent's id, as well as a project agent's: startRun, keepWaiting (run id), cancelRun, listRuns,
+  // runEvents, setOverrides, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
+  // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`), getAgentGraph, getLastCheckpoint,
+  // previewRestore, restoreCheckpoint. They REFUSE a standalone id: deleteAgent (use standaloneDelete), commitAgent, mergeAgent,
+  // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (getProjectGraph,
+  // callTimeline, listPosts, post, getDoc, saveDoc, publishDoc, setProjectBudget, addAgent, addTeam, yoloSet) refuse them too.
   standaloneList(): StandaloneAgent[];
-  /** existing: main opens the folder picker; null = the user cancelled. */
-  standaloneAdd(req: { templateId: string; name: string; folderMode: 'private' | 'existing' }): StandaloneAgent | null;
-  /** removeFolder only applies to an app-managed folder; a folder the user picked is never deleted. */
+  /** folderMode 'existing': the main process opens the folder picker itself. null = cancelled. Refusals throw, saying what was refused. */
+  standaloneAdd(req: { templateId: string; name: string; folderMode: FolderKind }): StandaloneAgent | null;
+  /** removeFolder only removes an app-managed private folder. A folder the user picked is never deleted. Refused while it runs. */
   standaloneDelete(req: { id: string; removeFolder: boolean }): void;
+  /** Standalone agents with YOLO mode on (memory only; off after restart). */
+  standaloneYoloList(): YoloAgent[];
+  /** Turning on needs confirm === true. Independent of every project's YOLO. Returns the agents with YOLO on. */
+  standaloneYoloSet(id: string, on: boolean, confirm?: boolean): YoloAgent[];
 }
 
 export type ApiResult = { ok: true; value: unknown } | { ok: false; error: string };
@@ -91,7 +105,7 @@ export type AppEvent =
   /** An agent's activity graph changed. */
   | { type: 'graph:changed'; projectId: string; agentId: string }
   /** The projects with YOLO mode on. */
-  | { type: 'yolo:changed'; projectIds?: string[] };
+  | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] };
 
 export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;

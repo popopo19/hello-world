@@ -52,20 +52,22 @@ export interface AgentInstance {
   status: InstanceStatus;
   worktreePath: string; gitDir: string; branch: string;
   overrides: PermissionSet;
+  /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
+  folderKind?: FolderKind;
 }
 
-/** An agent that works on its own, outside any project. */
+/** private = a folder the app made for the agent. existing = one the user picked. */
+export type FolderKind = 'private' | 'existing';
+/** A general agent that belongs to no project. It works in one folder, with no branches. */
 export interface StandaloneAgent {
   id: string; name: string; templateId: string; status: InstanceStatus;
-  /** private = a folder the app made and manages. existing = one the user picked; never deleted by the app. */
-  folderKind: 'private' | 'existing';
-  /** What to show for the folder. Never a path the window may send back. */
+  folderKind: FolderKind;
+  /** Display only. For a private folder: "App-managed private folder". */
   folderLabel: string;
   createdAt: number;
 }
-export type YoloTarget = { kind: 'project'; id: string } | { kind: 'standalone'; id: string };
-/** Something with YOLO mode on, with the name to show. */
-export type YoloEntry = YoloTarget & { name: string };
+/** An agent with YOLO mode on, for the red bar. */
+export interface YoloAgent { id: string; name: string }
 
 export type RunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 export interface Run {
@@ -146,7 +148,10 @@ export interface BoardPost {
 }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
+  /** For a standalone agent this matches no project: use `standalone`. */
   projectId: string; agentId: string; agent: string; day: string; model: string;
+  /** A standalone agent's own line. */
+  standalone?: true;
   inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
 }
 // Activity graph (milestone 7)

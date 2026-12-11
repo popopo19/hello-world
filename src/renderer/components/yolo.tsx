@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Project, StandaloneAgent, YoloEntry, YoloTarget } from '../../shared/types';
+import type { Project, StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { Switch } from './switch';
+
+type YoloTarget = { kind: 'project' | 'standalone'; id: string };
+export type YoloEntry = YoloTarget & { name: string };
+
+const setYolo = (t: YoloTarget, on: boolean, confirm?: boolean) => (t.kind === 'project' ? api.yoloSet(t.id, on, confirm) : api.standaloneYoloSet(t.id, on, confirm));
 
 /** The red bar above the whole app while any project or standalone agent is in YOLO mode. It has no way to be hidden except turning YOLO off. */
 export function YoloBar({ entries }: { entries: YoloEntry[] }) {
@@ -26,7 +31,7 @@ export function YoloBar({ entries }: { entries: YoloEntry[] }) {
       {entries.map((p) => (
         <div key={`${p.kind}:${p.id}`} className="yolo-row">
           <b>YOLO MODE: {p.name} — everything runs without asking</b>
-          <button disabled={busy} onClick={() => void act(() => api.yoloSet({ kind: p.kind, id: p.id }, false))}>Turn off<span className="sr-only"> YOLO for {p.name}</span></button>
+          <button disabled={busy} onClick={() => void act(() => setYolo(p, false))}>Turn off<span className="sr-only"> YOLO for {p.name}</span></button>
         </div>
       ))}
     </div>
@@ -50,7 +55,7 @@ function YoloControl({ target, name, on }: { target: YoloTarget; name: string; o
   return (
     <div className="yolo-switch">
       <Switch label="YOLO mode" checked={on} disabled={busy}
-        onChange={(next) => (next ? setAsking(true) : void act(() => api.yoloSet(target, false)))} />
+        onChange={(next) => (next ? setAsking(true) : void act(() => setYolo(target, false)))} />
       {asking && (
         <Dialog title="Turn on YOLO mode?" onClose={() => setAsking(false)}>
           <p>For <b>{name}</b>, {standalone ? 'the agent' : 'the agents'} will be allowed to do everything {standalone ? 'it' : 'they'} would normally ask you about, without asking:</p>
@@ -75,7 +80,7 @@ function YoloControl({ target, name, on }: { target: YoloTarget; name: string; o
           <p>YOLO mode switches off when the app closes.</p>
           <div className="actions">
             <button onClick={() => setAsking(false)}>Cancel</button>
-            <button className="danger" disabled={busy} onClick={() => void act(async () => { await api.yoloSet(target, true, true); setAsking(false); })}>Turn on YOLO</button>
+            <button className="danger" disabled={busy} onClick={() => void act(async () => { await setYolo(target, true, true); setAsking(false); })}>Turn on YOLO</button>
           </div>
         </Dialog>
       )}

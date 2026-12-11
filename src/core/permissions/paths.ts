@@ -5,7 +5,7 @@ import path from 'node:path';
 const exists = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
 /** Real location of a path that may not exist yet. null if it cannot be determined safely. */
-function realLocation(target: string): string | null {
+export function realLocation(target: string): string | null {
   let current = target;
   const tail: string[] = [];
   for (;;) {
@@ -38,6 +38,42 @@ export function projectFolder(repoPath: string, worktree: string): string | null
   const contains = [home, worktree].some((p) => inside(root, realLocation(p) ?? p));
   const within = ['.claude', '.codex', '.ssh', '.gnupg'].some((d) => inside(realLocation(path.join(home, d)) ?? path.join(home, d), root));
   return contains || within ? null : root;
+}
+
+export type FolderCheck = { ok: true; path: string } | { ok: false; reason: string };
+
+/**
+ * May the user's own folder become a standalone agent's working folder? The agent will be able to write in it, so this
+ * is at least as strict as projectFolder (home itself, or a folder holding logins, or containing the app's data, is refused),
+ * and also refuses: the app's data folder (or anything inside it), ~/.config, and any folder that is, is inside or contains
+ * another agent's folder. The reason says exactly what was refused.
+ */
+export function checkStandaloneFolder(folder: string, o: { dataDir: string; others: { path: string; owner: string }[] }): FolderCheck {
+  if (typeof folder !== 'string' || !path.isAbsolute(folder) || folder.includes('\0')) return { ok: false, reason: 'Refused: that is not a folder path.' };
+  let real: string;
+  try {
+    real = fs.realpathSync(folder);
+    if (!fs.statSync(real).isDirectory()) return { ok: false, reason: `Refused: ${folder} is not a folder.` };
+  } catch {
+    return { ok: false, reason: `Refused: ${folder} does not exist or cannot be read.` };
+  }
+  const home = os.homedir();
+  const realHome = realLocation(home) ?? home;
+  if (inside(real, realHome)) return { ok: false, reason: `Refused: ${real} is your home folder or a folder containing it. Pick a folder inside it.` };
+  const data = realLocation(o.dataDir) ?? o.dataDir;
+  if (inside(data, real) || inside(real, data)) return { ok: false, reason: `Refused: ${real} is, is inside or contains friendship's own data folder (${data}).` };
+  if (projectFolder(real, o.dataDir) === null) {
+    return { ok: false, reason: `Refused: ${real} holds logins or credentials (such as ~/.ssh, ~/.gnupg, ~/.claude, ~/.codex).` };
+  }
+  const config = realLocation(path.join(home, '.config')) ?? path.join(home, '.config');
+  if (inside(config, real)) return { ok: false, reason: `Refused: ${real} is inside ~/.config, which holds settings and credentials.` };
+  for (const other of o.others) {
+    const there = realLocation(other.path) ?? other.path;
+    if (there === real) return { ok: false, reason: `Refused: ${real} is already the folder of ${other.owner}. Folders are not shared.` };
+    if (inside(there, real)) return { ok: false, reason: `Refused: ${real} is inside the folder of ${other.owner} (${there}).` };
+    if (inside(real, there)) return { ok: false, reason: `Refused: ${real} contains the folder of ${other.owner} (${there}).` };
+  }
+  return { ok: true, path: real };
 }
 
 /** shared = it is in the user's project folder, not the agent's worktree. */

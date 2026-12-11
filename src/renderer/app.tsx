@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../shared/api';
-import type { StandaloneAgent, YoloEntry } from '../shared/types';
+import type { StandaloneAgent } from '../shared/types';
 import { api, onEvent } from './client';
 import { Inbox } from './components/approval';
 import { Dashboard } from './components/dashboard';
@@ -10,7 +10,7 @@ import { NewProject } from './components/new-project';
 import { Settings } from './components/settings';
 import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
-import { YoloBar } from './components/yolo';
+import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
 
 export function App() {
@@ -19,12 +19,13 @@ export function App() {
   const [focus, setFocus] = useState<{ agentId: string; n: number }>(); // the agent to show when its project opens
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [yolo, setYolo] = useState<YoloEntry[]>([]); // projects and standalone agents with YOLO mode on
+  const [yoloProjects, setYoloProjects] = useState<string[]>([]); // ids of projects with YOLO mode on
+  const [yoloSolo, setYoloSolo] = useState<{ id: string; name: string }[]>([]); // standalone agents with YOLO mode on
   const [standalone, setStandalone] = useState<StandaloneAgent[]>([]);
   const [addingStandalone, setAddingStandalone] = useState(false);
 
   const refresh = useCallback(() => Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message)), []);
-  const refreshYolo = useCallback(() => api.yoloList().then(setYolo, (e: Error) => setError(e.message)), []);
+  const refreshYolo = useCallback(() => Promise.all([api.yoloList(), api.standaloneYoloList()]).then(([p, s]) => { setYoloProjects(p); setYoloSolo(s); }, (e: Error) => setError(e.message)), []);
   const show = useCallback((projectId: string, agentId: string) => { setFocus((f) => ({ agentId, n: (f?.n ?? 0) + 1 })); setPage(projectId); }, []);
   useEffect(() => {
     void Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); if (s.projects[0]) setPage(s.projects[0].id); }, (e: Error) => setError(e.message));
@@ -40,6 +41,10 @@ export function App() {
   const waiting = state.approvals.length + state.overdue.length;
   const project = state.projects.find((p) => p.id === page);
   const solo = standalone.find((a) => `solo:${a.id}` === page);
+  const yolo: YoloEntry[] = [
+    ...yoloProjects.map((id) => ({ kind: 'project' as const, id, name: state.projects.find((p) => p.id === id)?.name ?? 'a project' })),
+    ...yoloSolo.map((a) => ({ kind: 'standalone' as const, id: a.id, name: a.name })),
+  ];
   const yoloOn = (kind: YoloEntry['kind'], id: string) => yolo.some((y) => y.kind === kind && y.id === id);
 
   return (

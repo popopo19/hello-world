@@ -23,7 +23,7 @@ export function Usage({ state, standalone }: { state: AppState; standalone: Stan
   const all = useLive('usage', () => api.usage());
   const [projectId, setProjectId] = useState('');
   if (!all) return <main className="page" />;
-  const isSolo = (r: UsageRow) => standalone.some((a) => a.id === r.agentId);
+  const isSolo = (r: UsageRow) => r.standalone === true;
   const rows = projectId === SOLO ? all.filter(isSolo) : projectId ? all.filter((r) => r.projectId === projectId && !isSolo(r)) : all;
   const project = (id: string) => state.projects.find((p) => p.id === id)?.name ?? 'Unknown';
   const place = (r: UsageRow): [string, string] => isSolo(r) ? [SOLO, 'Standalone agents'] : [r.projectId, project(r.projectId)];
