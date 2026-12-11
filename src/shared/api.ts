@@ -32,6 +32,8 @@ export interface Api {
   /** Returns the agents it added. */
   addTeam(projectId: string, teamId: string): AgentInstance[];
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
+  /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
+  reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
   setOverrides(agentId: string, overrides: PermissionSet): void;
   /** expectedMinutes: when to say it is taking too long. */
   startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number): Run;
