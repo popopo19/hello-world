@@ -2,6 +2,7 @@ import type { Approvals } from './approvals';
 import type { Orchestrator } from './orchestrator';
 import type { SettingsStore } from './settings';
 import type { Store } from './store';
+import { slugify } from './workspace/git';
 import { type AgentInstance, type Call, type CallTimeline, REPORT_PREFIX, type Run } from '../shared/types';
 
 /** Ended by the user, so the caller is not woken up to work around it. */
@@ -90,7 +91,7 @@ export class Calls {
     const caller = this.store.getInstance(callerRun.instanceId);
     // Standalone agents neither call nor can be called, whatever the permissions say.
     if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    const callee = this.store.listInstances().find((i) => i.projectId === caller.projectId && i.name.toLowerCase() === name.trim().toLowerCase());
+    const callee = this.store.listInstances().find((i) => i.projectId === caller.projectId && (i.name.toLowerCase() === name.trim().toLowerCase() || slugify(i.name) === slugify(name)));
     if (!callee || callee.folderKind) throw new Error(`There is no agent named "${name}" in this project. Use list_agents to see who is here.`);
     if (callee.id === caller.id) throw new Error('You cannot call yourself.');
 

@@ -152,6 +152,7 @@ export const MIGRATIONS: string[] = [
     UNIQUE (instance_id, path)
   );
   `,
+<<<<<<< Updated upstream
   // Display order of a project's agents. Backfilled per project by creation, so nothing moves. Deleted rows keep a harmless number.
   `
   ALTER TABLE agent_instances ADD COLUMN position INTEGER;
@@ -159,5 +160,11 @@ export const MIGRATIONS: string[] = [
     SELECT COUNT(*) FROM agent_instances o WHERE o.project_id = agent_instances.project_id
       AND (o.created_at < agent_instances.created_at OR (o.created_at = agent_instances.created_at AND o.id < agent_instances.id))
   );
+=======
+  // Access an agent asked for and the user approved (request_access): not asked about again. writable = it may also write there.
+  `
+  ALTER TABLE agent_read_paths ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_read_paths ADD COLUMN writable INTEGER NOT NULL DEFAULT 0;
+>>>>>>> Stashed changes
   `,
 ];

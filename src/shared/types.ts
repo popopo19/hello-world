@@ -73,9 +73,13 @@ export interface StandaloneAgent {
   overrides: PermissionSet;
   templatePermissions: PermissionSet;
 }
-/** One folder or file an agent may read (read-only) outside its sandbox. Chosen by the user with the native picker; per agent. */
+/** One folder or file an agent may use outside its sandbox: picked by the user (read-only), or asked for by the agent and approved. Per agent. */
 export interface ReadGrant {
   path: string; kind: 'folder' | 'file'; addedAt: number;
+  /** The agent asked and the user approved: it is not asked about again. */
+  approved?: boolean;
+  /** The agent may also write there. Only ever by approval. */
+  write?: boolean;
   /** It is gone from the disk: skipped when the agent starts, not an error. */
   missing: boolean;
   /** Now refused (for example a link was swapped in): not readable until the user removes it. null = fine. */

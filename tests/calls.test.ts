@@ -289,6 +289,38 @@ describe('merging', () => {
     expect(sh(t.repo, 'status', '--porcelain')).toBe('');
     expect(sh(t.app.store.getInstance(t.ids.b!).worktreePath, 'status', '--porcelain')).toBe('');
   });
+  it('is not stopped by uncommitted work in files it does not change', async () => {
+    const t = await team({ a: async () => '' });
+    await commit(t, 'a', 'new.txt', 'one');
+    fs.writeFileSync(path.join(t.repo, 'a.txt'), 'mine');
+    await t.app.mergeAsUser(t.ids.a!);
+    expect(fs.readFileSync(path.join(t.repo, 'a.txt'), 'utf8')).toBe('mine');
+    expect(sh(t.repo, 'ls-tree', '--name-only', 'main')).toContain('new.txt');
+  });
+  it('an agent brings main into its branch, resolves the conflict, and it then merges', async () => {
+    const t = await team({ a: async () => '', b: async () => '' });
+    const { workspaces: w } = t.app, who = { name: 'b', email: 'b@x' };
+    const b = t.app.store.getInstance(t.ids.b!);
+    await commit(t, 'a', 'a.txt', 'one');
+    await commit(t, 'b', 'a.txt', 'two');
+    await t.app.mergeAsUser(t.ids.a!);
+    const project = t.app.store.getProject(b.projectId);
+    expect((await w.update(project, b, who)).conflicts).toEqual(['a.txt']);
+    await expect(w.commit(b, who, 'x')).rejects.toThrow(/conflicts are still marked in a.txt/);
+    await w.cancelUpdate(b);
+    expect(sh(b.worktreePath, 'status', '--porcelain')).toBe('');
+    await w.update(project, b, who);
+    fs.writeFileSync(path.join(b.worktreePath, 'a.txt'), 'both');
+    await w.commit(b, who, 'resolve');
+    await t.app.mergeAsUser(t.ids.b!);
+    expect(fs.readFileSync(path.join(t.repo, 'a.txt'), 'utf8')).toBe('both');
+  });
+  it('finds an agent by the name in its branch', async () => {
+    const t = await team({ a: merge({ agent: 'agents/demo/b', squash: true }), b: async () => '' }, merger);
+    await commit(t, 'b', 'n.txt', 'n');
+    expect((await t.start('a').finished).output).toContain('Merged');
+    expect(sh(t.repo, 'log', '-1', '--format=%P').split(' ')).toHaveLength(1);
+  });
   it('will not touch uncommitted work in the checkout', async () => {
     const t = await team({ a: async () => '' });
     await commit(t, 'a', 'a.txt', 'one');

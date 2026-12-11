@@ -64,6 +64,7 @@ function eventFor(action: Action, worktree: string): { kind: GraphEventKind; lab
       const del = ['rm', 'rmdir', 'unlink'].includes(first);
       return { kind: del ? 'delete' : 'command', label: `${del ? 'Deleted with' : 'Ran'}: ${clip(action.command, 200)}`, target: del ? action.command.trim().split(/\s+/).slice(1).filter((a) => !a.startsWith('-')).join(' ') || null : null };
     }
+    case 'access': return null; // what it then reads and writes there is shown
     case 'capability':
       switch (action.capability) {
         case 'git_commit': return { kind: 'commit', label: `Committed: ${clip(action.summary.replace(/^git commit: /, ''), 200)}`, target: null };
