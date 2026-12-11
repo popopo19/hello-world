@@ -13,6 +13,10 @@ export type Action =
 export type Verdict = { ok: true } | { ok: false; message: string };
 
 const blocked = (message: string): Verdict => ({ ok: false, message });
+/** What only an agent in a project can do. */
+export const NEEDS_A_PROJECT: Capability[] = [
+  'merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'post_update', 'read_board', 'update_project_doc',
+];
 
 /**
  * The single place that decides whether an agent may do something.
@@ -38,6 +42,10 @@ export class PermissionGate {
     };
     const refuse = (v: Verdict & { ok: false }) => { log('blocked', v.message); return v; };
 
+    // A standalone agent has no project: nothing here can be granted, not by the user and not by YOLO.
+    if (instance.folderKind && action.kind === 'capability' && NEEDS_A_PROJECT.includes(action.capability)) {
+      return refuse({ ok: false, message: `Blocked: ${action.capability.replaceAll('_', ' ')} is not available to a standalone agent (it has no project, branches, board or other agents).` });
+    }
     const early = stop();
     if (early && !early.ok) return refuse(early);
 
@@ -126,7 +134,9 @@ export class PermissionGate {
   }
 
   private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>): PathCheck {
-    return checkPath(instance.worktreePath, a.path, a.op, projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath));
+    // A standalone agent has no project folder to read: only its own folder.
+    const shared = instance.folderKind ? null : projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath);
+    return checkPath(instance.worktreePath, a.path, a.op, shared);
   }
 
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
