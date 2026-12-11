@@ -72,7 +72,8 @@ export interface ApprovalRequest {
 export type ApprovalDecision =
   /** queue is only for interrupts: deliver when the other agent is free. */
   /** addCommand: for a command, also add this to the agent's approved commands. */
-  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string }
+  /** auto: set only by the app itself when YOLO mode released the request. The window cannot set it. */
+  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true }
   | { approved: false; message?: string };
 
 /** What an agent reports while it works. */
@@ -96,6 +97,8 @@ export interface Usage {
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
+  /** Allowed by YOLO mode instead of by a grant or the user. */
+  autoAllowed?: boolean;
 }
 
 export type CallStatus = 'waiting' | 'queued' | 'running' | 'done' | 'failed';
@@ -133,6 +136,32 @@ export interface UsageRow {
   projectId: string; agentId: string; agent: string; day: string; model: string;
   inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
 }
+// Activity graph (milestone 7)
+export type GraphEventKind = 'read' | 'write' | 'update' | 'delete' | 'command' | 'commit' | 'message' | 'call' | 'task';
+export interface GraphNode {
+  id: string; kind: 'user' | 'agent' | 'group' | 'event'; agentId?: string;
+  /** Plain string; agent-written text, so the window shows it as Markdown. */
+  label: string;
+  eventKind?: GraphEventKind; groupId?: string; at: number; checkpointId?: string;
+  /** Rewound away: kept in the database, but hidden by default. */
+  discarded?: boolean; running?: boolean;
+  /** An event that YOLO mode allowed without asking. */
+  autoAllowed?: boolean;
+}
+export interface GraphEdge {
+  id: string; from: string; to: string; kind: 'contains' | 'request' | 'call' | 'task' | 'next';
+  /** The edge comes from history that was rewound. */
+  fromDiscarded?: boolean;
+}
+export interface ActivityGraph { nodes: GraphNode[]; edges: GraphEdge[] }
+/** The newest checkpoint still standing, for offering "resume from the last checkpoint" (for example after a crash). */
+/** restoredAt: when the user last restored this agent to any checkpoint (null = never). */
+export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: number; restoredAt: number | null }
+export interface RestorePreview {
+  groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
+  agentRunning: boolean; description: string;
+}
+
 export interface Price { input: number; output: number; cached: number }
 export interface Settings {
   maxCallDepth: number; callTimeoutMin: number;
