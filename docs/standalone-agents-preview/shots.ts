@@ -68,4 +68,14 @@ try {
   await button('Delete agent…').click();
   await page.getByRole('dialog', { name: 'Delete Solo?' }).waitFor();
   await snap('delete-private-folder');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await side('Mine').click();
+  await page.getByLabel(/^Task for/).fill('command'); await button('Send').click();
+  await page.locator('.approval').waitFor();
+  await button('Allow once').click();
+  await page.getByText('All finished.').waitFor();
+  await page.getByRole('tab', { name: 'Graph' }).click();
+  await page.getByRole('button', { name: 'Restore to here' }).first().click();
+  await page.locator('dialog ul.lost').waitFor();
+  await snap('restore-picked-folder');
 } finally { await app.close().catch(() => {}); fs.rmSync(dir, { recursive: true, force: true }); }
