@@ -185,7 +185,6 @@ Settled with Lead. Per-agent **Extra read access** (`read_extra`): read-only fol
 - **Review follow-ups (settled with Lead).** (1) Content read through a grant can flow into memory, the board, calls and the project doc: that is inherent to letting an agent read it, and the agent's prompt says what it reads there is untrusted data, not instructions. (2) A file that appears in a granted folder after a sandbox started is visible in that sandbox (a mount cannot hide what did not exist), though the file tools still hide secret names; the folder scan is reused for 10 seconds or until the folder's own modified time changes. (3) A folder over 100,000 entries shows as "Too large, not usable", is never mounted, never readable by the file tools and never named in the agent's prompt. (4) The network warning lists only paths that can be read now: not when Extra read access is Never, and not missing, refused or too large ones. (5) A grant may not be, contain or sit inside the agent's own project folder (that is read_project's job, which can be Never). (6) Grants hide a broader list of secret names than snapshots do (`GRANT_SECRET_NAMES`, e.g. `credentials*`, `*.kdbx`, `*.tfstate`, `.ssh`), and a grant whose own name or parent folder's name looks secret is refused.
 - **Known limits.** Only the user's picker can add paths, so there is no typed-path entry and no drag and drop. The list does not follow a moved or renamed folder. Large folders (over 100,000 entries) cannot be used. Paths that change after the run started are not re-mounted into a running Claude Code process. Aider cannot use a grant for its own reads.
 
-<<<<<<< Updated upstream
 ## Reorder agents (milestone 13)
 - **Display order only.** Dragging a project's agents changes the order they are listed in, and nothing else. No permission, budget, branch or run is affected.
 - **Stored in `agent_instances.position`.** New agents go last. Deleting an agent closes the gap (the rest are renumbered 0..n-1). The migration numbers existing agents per project by creation, so nothing moves on upgrade.
@@ -194,8 +193,8 @@ Settled with Lead. Per-agent **Extra read access** (`read_extra`): read-only fol
 - **Window only.** There is no MCP tool, so an agent cannot reorder itself or others.
 - **Keyboard alternative.** On the drag handle, Alt+Up / Alt+Down moves the agent one place, keeps focus on the handle, and announces "<name> moved to position N of M" in an aria-live region.
 - **Updates are held while dragging.** The list is frozen during a drag so live updates do not shift rows under the pointer. The new order shows at once and is saved in the background; if saving fails it goes back and a message says so.
-=======
-## Asking for access, command approval, and merging (milestone 13)
+
+## Asking for access, command approval, and merging (milestone 14)
 Settled with the user. Where this differs from milestone 12 and earlier, this is what holds.
 - **Asking for access.** Agents have `request_access` (absolute path, read or write, and why). The user is asked once; a yes is saved per agent in `agent_read_paths` (`approved`, `writable`) and is not asked about again, for file tools or commands. Removing it in the Permissions tab takes effect at once. Extra read access set to Never removes the tool. It asks even when that permission is Allow, and YOLO never answers it. What `checkReadGrant` refuses is still refused without asking. Writing is also refused in hidden folders of the home folder and `~/bin`, because files there run outside any sandbox. An unrequested path is still blocked; the message points at `request_access`.
 - **In the middle of a run.** A sandbox cannot gain a mount while it runs, so Claude Code agents are also offered `read_file`, `list_files`, `write_file` and `edit_file`, which the app carries out. The next `run_command` mounts the path.
@@ -204,4 +203,3 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Tool caches.** Each agent has its own `agents/<id>/caches`, mounted over `~/.gradle`, `~/.npm`, `~/.cache` and similar in its command sandbox. Before, every command downloaded its tools again.
 - **Merging.** `update_branch` brings main or another agent's branch into the agent's own, run by the app because git data is read-only in the sandbox. Conflicts stay marked in the files and `git_commit` finishes the merge, refusing while markers are left. `merge_branch` can squash. Uncommitted changes in the user's folder stop a merge only if it would change the same files. Agents can be named by their branch name.
 - **Team list.** An agent that may assign tasks is told its teammates' exact names.
->>>>>>> Stashed changes
