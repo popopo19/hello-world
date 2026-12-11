@@ -7,7 +7,7 @@ const project = (id: string, budgetUsd: number | null = null): Project => ({ id,
 const agent = (id: string, projectId: string, status: InstanceStatus): AgentInstance =>
   ({ id, projectId, templateId: 't', name: id, status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] } });
 const solo = (id: string, status: InstanceStatus): StandaloneAgent =>
-  ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0 });
+  ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0, overrides: { modes: {}, commands: [] }, templatePermissions: { modes: {}, commands: [] } });
 const row = (projectId: string, day: string, costUsd: number, standalone?: true): UsageRow =>
   ({ projectId, agentId: 'a', agent: 'a', day, model: 'm', inputTokens: 1, outputTokens: 1, cachedTokens: 0, costUsd, ...(standalone ? { standalone } : {}) });
 const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, agents, approvals: [], overdue: [] });
