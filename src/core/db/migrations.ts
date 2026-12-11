@@ -152,4 +152,12 @@ export const MIGRATIONS: string[] = [
     UNIQUE (instance_id, path)
   );
   `,
+  // Display order of a project's agents. Backfilled per project by creation, so nothing moves. Deleted rows keep a harmless number.
+  `
+  ALTER TABLE agent_instances ADD COLUMN position INTEGER;
+  UPDATE agent_instances SET position = (
+    SELECT COUNT(*) FROM agent_instances o WHERE o.project_id = agent_instances.project_id
+      AND (o.created_at < agent_instances.created_at OR (o.created_at = agent_instances.created_at AND o.id < agent_instances.id))
+  );
+  `,
 ];

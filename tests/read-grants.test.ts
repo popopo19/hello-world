@@ -887,7 +887,8 @@ describe('extra read access: migration', () => {
   it('adds the table to a database with existing agents, which keep no paths and keep working', () => {
     const raw = new Database(path.join(tempDir(), 'before.db'));
     raw.pragma('foreign_keys = ON');
-    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.length - 1));
+    // the read-paths migration is second from last (the agent-order one was appended after it)
+    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.length - 2));
     const config = { name: 'W', description: '', systemPrompt: 'x', runtime: 'fake', provider: 'p', model: 'm', permissions: { modes: { read_project: 'allow' }, commands: ['npm test'] }, budget: {}, expectedDurationMs: 1000 };
     raw.exec(`
       INSERT INTO agent_templates (id, current_version) VALUES ('t', 1);

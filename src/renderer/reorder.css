@@ -1,0 +1,21 @@
+/* Drag-to-reorder for a project's agents. Uses the tokens from style.css. */
+.agent-row { position: relative; display: flex; align-items: stretch; gap: 2px; border-radius: var(--r); transition: transform var(--ease), box-shadow var(--ease); }
+.agent-row > .item { flex: 1; min-width: 0; width: auto; }
+.agent-row.dragging { opacity: .6; transform: translateY(-1px) scale(1.01); box-shadow: var(--shadow-menu); background: var(--hover); }
+.agent-row.drop-before::before, .agent-row.drop-after::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 1px; pointer-events: none;
+}
+.agent-row.drop-before::before { top: -1px; }
+.agent-row.drop-after::after { bottom: -1px; }
+.drag-handle { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; padding: 0; border: 0; background: none;
+  color: var(--soft); cursor: grab; border-radius: var(--r-sm); touch-action: none; }
+.drag-handle:hover { color: var(--ink); background: var(--hover); }
+.drag-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--ink); }
+.drag-handle:active { cursor: grabbing; }
+.drag-handle svg { width: 14px; height: 14px; fill: currentColor; }
+.reorder-error { color: var(--bad); background: var(--bad-bg); font-size: var(--fs-small); padding: 4px 8px; border-radius: var(--r-sm); margin: 4px 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .agent-row { transition: none; }
+  .agent-row.dragging { transform: none; }
+}

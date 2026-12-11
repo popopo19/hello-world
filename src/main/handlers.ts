@@ -48,6 +48,12 @@ export function createHandlers(app: Orchestrator, opts: {
     addTeam: async (projectId, teamId) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId))),
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
+    reorderAgents: async (projectId, ids) => {
+      const list = z.array(str).max(500).parse(ids);
+      if (new Set(list).size !== list.length) throw new Error('An agent is listed twice.');
+      store.reorderInstances(real(projectId), list);
+      opts.changed();
+    },
     setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),
     startRun: (id, input, resume, minutes) => {
       const expected = z.number().positive().optional().parse(minutes);
