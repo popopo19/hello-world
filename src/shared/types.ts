@@ -1,7 +1,7 @@
 /** Domain types shared by the core and (from milestone 2) the renderer. */
 
 export const CAPABILITIES = [
-  'read_files', 'read_project', 'write_files', 'run_commands', 'network',
+  'read_files', 'read_project', 'read_extra', 'write_files', 'run_commands', 'network',
   'git_commit', 'read_default_branch', 'merge',
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
@@ -32,6 +32,8 @@ export interface TemplateConfig {
   budget: BudgetLimits;
   expectedDurationMs: number;
 }
+/** Runtime and model a new agent starts with (the library editor's starting values), and the ones a blank agent uses. */
+export const DEFAULT_AGENT = { runtime: 'claude-code', provider: 'anthropic', model: 'sonnet' } as const;
 export interface AgentTemplate extends TemplateConfig { id: string; version: number }
 
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
@@ -52,7 +54,46 @@ export interface AgentInstance {
   status: InstanceStatus;
   worktreePath: string; gitDir: string; branch: string;
   overrides: PermissionSet;
+  /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
+  folderKind?: FolderKind;
 }
+
+/** private = a folder the app made for the agent. existing = one the user picked. */
+export type FolderKind = 'private' | 'existing';
+/** A general agent that belongs to no project. It works in one folder, with no branches. */
+export interface StandaloneAgent {
+  id: string; name: string; templateId: string; status: InstanceStatus;
+  /** True for a blank agent: no persona or instructions, and no library template behind it. */
+  blank: boolean;
+  folderKind: FolderKind;
+  /** Display only. For a private folder: "App-managed private folder". */
+  folderLabel: string;
+  createdAt: number;
+  /** What the user changed for this agent, and what its template (or the blank agent) allows: the window edits the first. */
+  overrides: PermissionSet;
+  templatePermissions: PermissionSet;
+}
+/** One folder or file an agent may use outside its sandbox: picked by the user (read-only), or asked for by the agent and approved. Per agent. */
+export interface ReadGrant {
+  path: string; kind: 'folder' | 'file'; addedAt: number;
+  /** The agent asked and the user approved: it is not asked about again. */
+  approved?: boolean;
+  /** The agent may also write there. Only ever by approval. */
+  write?: boolean;
+  /** It is gone from the disk: skipped when the agent starts, not an error. */
+  missing: boolean;
+  /** Now refused (for example a link was swapped in): not readable until the user removes it. null = fine. */
+  refused: string | null;
+  /** A folder with too many entries to check for secrets: it is not mounted, not readable and not named to the agent. */
+  tooLarge: boolean;
+  /** The agent's Extra read access is set to Never: nothing here can be read. Set for the window by the orchestrator. */
+  neverRead?: boolean;
+  /** A folder that is a git repository: its history is not readable through this grant (and .git is hidden). */
+  gitRepo: boolean;
+}
+export const MAX_READ_PATHS = 20;
+/** An agent with YOLO mode on, for the red bar. */
+export interface YoloAgent { id: string; name: string }
 
 export type RunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 export interface Run {
@@ -133,7 +174,10 @@ export interface BoardPost {
 }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
+  /** For a standalone agent this matches no project: use `standalone`. */
   projectId: string; agentId: string; agent: string; day: string; model: string;
+  /** A standalone agent's own line. */
+  standalone?: true;
   inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
 }
 // Activity graph (milestone 7)
@@ -160,6 +204,10 @@ export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: 
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;
+  /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
+  includesUserFiles: boolean;
+  /** True for a standalone agent (no project); its description already says what stays. */
+  standalone: boolean;
 }
 
 export interface Price { input: number; output: number; cached: number }

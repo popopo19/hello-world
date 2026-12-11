@@ -116,7 +116,7 @@ function GraphView({ graph, filter, empty }: { graph: ActivityGraph | null; filt
       <div className="graph-scroll">
         <div className="graph-canvas" style={{ width: layout.width, height: layout.height }}>
           <svg width={layout.width} height={layout.height} aria-hidden="true">
-            <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="currentColor" /></marker></defs>
+            <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path className="arrowhead" d="M0 0 L8 4 L0 8 z" /></marker></defs>
             {layout.edges.map((e) => <path key={e.id} d={e.path} className="edge" data-kind={e.kind} data-discarded={e.discarded || undefined} markerEnd="url(#arrow)" />)}
           </svg>
           {layout.items.map((p) => (
@@ -191,7 +191,8 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
           {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ').replace(/^keep running and are /, 'keeps running and is ') : what}</li>)}
           {lost!.every(([n]) => n === 0) && <li>Nothing else.</li>}
         </ul>
-        <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>
+        {!preview.standalone && <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>}
+        {preview.includesUserFiles && <p className="warn" role="note">This folder is yours: restoring also removes or overwrites files you changed yourself since this checkpoint.</p>}
         {preview.agentRunning && <p className="warn">The agent is working right now. It will be stopped first.</p>}
       </>}
       <div className="actions">

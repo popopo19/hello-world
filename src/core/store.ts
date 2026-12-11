@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  GraphEventKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  FolderKind, GraphEventKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
@@ -38,11 +38,12 @@ export class Store {
   }
 
   // Templates
-  createTemplate(config: TemplateConfig): AgentTemplate {
+  /** hidden: the template of a blank standalone agent. Never in the library. */
+  createTemplate(config: TemplateConfig, hidden = false): AgentTemplate {
     const parsed = parseTemplate(config);
     const id = randomUUID();
     this.db.transaction(() => {
-      this.exec('INSERT INTO agent_templates (id, current_version) VALUES (?, 1)', id);
+      this.exec('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?, 1, ?)', id, hidden ? 1 : 0);
       this.insertVersion(id, 1, parsed);
     })();
     return { ...parsed, id, version: 1 };
@@ -69,18 +70,19 @@ export class Store {
     return { ...parseTemplate(JSON.parse(r.config)), id, version: r.version };
   }
 
-  /** Throws if it has been deleted from the library. */
+  /** Throws if it has been deleted from the library, or is not a library agent at all (a blank agent's hidden template). */
   requireTemplate(id: string): void {
-    if (!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0', id)) throw new Error('That agent is no longer in the library.');
+    if (!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0 AND hidden = 0', id)) throw new Error('That agent is no longer in the library.');
   }
   /** Hidden, not erased: past runs still point at it. */
   archiveTemplate(id: string): void {
     this.exec('UPDATE agent_templates SET archived = 1 WHERE id = ?', id);
   }
   /** Counts deleted ones too. */
-  hasHadTemplates(): boolean { return !!this.one('SELECT 1 FROM agent_templates'); }
+  hasHadTemplates(): boolean { return !!this.one('SELECT 1 FROM agent_templates WHERE hidden = 0'); }
+  isHiddenTemplate(id: string): boolean { return !!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND hidden = 1', id); }
   listTemplates(): AgentTemplate[] {
-    return this.all('SELECT id FROM agent_templates WHERE archived = 0').map((r) => this.getTemplate(r.id))
+    return this.all('SELECT id FROM agent_templates WHERE archived = 0 AND hidden = 0').map((r) => this.getTemplate(r.id))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
   /** Newest first. */
@@ -90,9 +92,35 @@ export class Store {
   }
 
   // Projects
+  /** Real projects only: the hidden rows kept for standalone agents are not listed. */
   listProjects(): Project[] {
-    return this.all('SELECT id FROM projects ORDER BY name').map((r) => this.getProject(r.id));
+    return this.all('SELECT id FROM projects WHERE standalone = 0 ORDER BY name').map((r) => this.getProject(r.id));
   }
+  /** Throws unless it is a real project (not a standalone agent's hidden row). */
+  getRealProject(id: string): Project {
+    if (this.one('SELECT standalone s FROM projects WHERE id = ?', id)?.s) throw new Error('That is a standalone agent, not a project.');
+    return this.getProject(id);
+  }
+  isStandaloneProject(id: string): boolean {
+    return !!this.one('SELECT 1 x FROM projects WHERE id = ? AND standalone = 1', id);
+  }
+  /** Standalone agent: its hidden bookkeeping row and the agent itself, together. */
+  /** A blank agent passes the config for its own hidden template instead of a library template's id. */
+  createStandalone(i: { id: string; templateId: string | { blank: TemplateConfig }; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
+    return this.transaction(() => {
+      const templateId = typeof i.templateId === 'string' ? i.templateId : this.createTemplate(i.templateId.blank, true).id;
+      const projectId = randomUUID();
+      this.exec(`INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES (?,?,?,'','',1,?)`,
+        projectId, i.name, `standalone-${projectId}`, Date.now());
+      const id = i.id;
+      const overrides: PermissionSet = { modes: {}, commands: [] };
+      this.exec(
+        `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at)
+         VALUES (?,?,?,?,?,'','',?,?,?)`, id, projectId, templateId, i.name, i.folder, JSON.stringify(overrides), i.folderKind, Date.now());
+      return this.getInstance(id);
+    });
+  }
+  createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
   createProject(p: Omit<Project, 'id' | 'budgetUsd'>): Project {
     const id = randomUUID();
     this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
@@ -113,10 +141,20 @@ export class Store {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
     this.exec(
-      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now());
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position)
+       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL))`,
+      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId);
     return { ...i, id, status: 'idle', overrides };
+  }
+  /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
+  reorderInstances(projectId: string, ids: string[]): void {
+    this.db.transaction(() => {
+      const current = this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL AND folder_kind IS NULL', projectId).map((r) => r.id as string);
+      const set = new Set(ids);
+      if (set.size !== ids.length) throw new Error('An agent is listed twice.');
+      if (ids.length !== current.length || current.some((c) => !set.has(c))) throw new Error('The order must list exactly the agents of this project.');
+      ids.forEach((id, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, id));
+    })();
   }
   getInstance(id: string): AgentInstance {
     const r = this.one('SELECT * FROM agent_instances WHERE id = ? AND deleted_at IS NULL', id);
@@ -125,14 +163,22 @@ export class Store {
       id, projectId: r.project_id, templateId: r.template_id, name: r.name, status: r.status,
       worktreePath: r.worktree_path, gitDir: r.git_dir, branch: r.branch,
       overrides: parsePermissions(JSON.parse(r.overrides)),
+      ...(r.folder_kind ? { folderKind: r.folder_kind } : {}),
     };
   }
   /** Works for deleted agents too. */
   instanceName(id: string): string {
     return this.one('SELECT name FROM agent_instances WHERE id = ?', id)!.name;
   }
+  /** Project agents only. Standalone agents are in listStandalone. */
   listInstances(): AgentInstance[] {
-    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY position, created_at, id').map((r) => this.getInstance(r.id));
+  }
+  listStandalone(): AgentInstance[] {
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+  }
+  hasStandaloneNamed(name: string): boolean {
+    return this.listStandalone().some((i) => i.name.toLowerCase() === name.toLowerCase());
   }
   hasInstanceNamed(projectId: string, name: string): boolean {
     return !!this.one('SELECT 1 FROM agent_instances WHERE project_id = ? AND name = ? AND deleted_at IS NULL', projectId, name);
@@ -143,9 +189,36 @@ export class Store {
   setOverrides(id: string, overrides: PermissionSet): void {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
+  // Extra read access: per agent instance, never per template.
+  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number; approved: boolean; write: boolean }[] {
+    return this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
+      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at, approved: !!r.approved, write: !!r.writable }));
+  }
+  addReadPath(instanceId: string, p: string, kind: 'folder' | 'file'): void {
+    this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', instanceId, p, kind, Date.now());
+  }
+  /** Access the user approved when the agent asked. Never narrows what is already there. */
+  approveReadPath(instanceId: string, p: string, kind: 'folder' | 'file', write: boolean): void {
+    this.exec(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,1,?)
+      ON CONFLICT (instance_id, path) DO UPDATE SET approved = 1, writable = MAX(writable, excluded.writable)`, instanceId, p, kind, Date.now(), write ? 1 : 0);
+  }
+  /** True if it was there. */
+  removeReadPath(instanceId: string, p: string): boolean {
+    const had = !!this.one('SELECT 1 x FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
+    this.exec('DELETE FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
+    return had;
+  }
   /** Soft delete, so past runs and the audit log stay readable. */
   deleteInstance(id: string): void {
-    this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+    this.db.transaction(() => {
+      const r = this.one('SELECT project_id, folder_kind FROM agent_instances WHERE id = ?', id);
+      this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+      // Close the gap: the remaining agents of that project are renumbered 0..n-1 in their current order.
+      if (r && !r.folder_kind) {
+        this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id', r.project_id)
+          .forEach((o, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, o.id));
+      }
+    })();
   }
 
   // Runs
@@ -206,13 +279,14 @@ export class Store {
       JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ?`, projectId)!.n;
   }
   usageRows(): UsageRow[] {
-    return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model,
+    return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model, (SELECT standalone FROM projects WHERE id = i.project_id) standalone,
         date(u.created_at / 1000, 'unixepoch', 'localtime') day, SUM(u.input_tokens) input, SUM(u.output_tokens) output,
         SUM(u.cached_tokens) cached, SUM(u.cost_usd) cost
       FROM usage_records u JOIN runs r ON r.id = u.run_id JOIN agent_instances i ON i.id = r.instance_id
       GROUP BY i.id, u.model, day ORDER BY day DESC`).map((r) => ({
       projectId: r.project_id, agentId: r.agent_id, agent: r.agent, day: r.day, model: r.model,
       inputTokens: r.input, outputTokens: r.output, cachedTokens: r.cached, costUsd: r.cost,
+      ...(r.standalone ? { standalone: true as const } : {}),
     }));
   }
 

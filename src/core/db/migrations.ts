@@ -132,4 +132,37 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE audit_log ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE graph_events ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
   `,
+  // Standalone agents: general agents with no project. Each has a hidden bookkeeping row in projects (standalone = 1; never
+  // listed, no repo) so approvals, YOLO and usage keep their one shape. folder_kind: NULL = a project agent.
+  `
+  ALTER TABLE projects ADD COLUMN standalone INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_instances ADD COLUMN folder_kind TEXT CHECK (folder_kind IN ('private','existing'));
+  `,
+  // Blank standalone agents: each has its own hidden, empty template (hidden = 1). Never listed in the library, never editable
+  // or deletable from it; existing templates are all hidden = 0.
+  `
+  ALTER TABLE agent_templates ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  `,
+  // Extra read access: the read-only folders and files one agent (project or standalone) may read outside its sandbox.
+  // Per agent, never per template. No rows = nothing granted, which is every existing agent.
+  `
+  CREATE TABLE agent_read_paths (
+    id INTEGER PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id), path TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('folder','file')), added_at INTEGER NOT NULL,
+    UNIQUE (instance_id, path)
+  );
+  `,
+  // Access an agent asked for and the user approved (request_access): not asked about again. writable = it may also write there.
+  `
+  ALTER TABLE agent_read_paths ADD COLUMN approved INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_read_paths ADD COLUMN writable INTEGER NOT NULL DEFAULT 0;
+  `,
+  // Display order of a project's agents. Backfilled per project by creation, so nothing moves. Deleted rows keep a harmless number.
+  `
+  ALTER TABLE agent_instances ADD COLUMN position INTEGER;
+  UPDATE agent_instances SET position = (
+    SELECT COUNT(*) FROM agent_instances o WHERE o.project_id = agent_instances.project_id
+      AND (o.created_at < agent_instances.created_at OR (o.created_at = agent_instances.created_at AND o.id < agent_instances.id))
+  );
+  `,
 ];

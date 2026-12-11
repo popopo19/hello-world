@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
 import { checkPath } from '../permissions/paths';
+import { SECRET_NAMES } from '../permissions/secrets';
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'unnamed';
@@ -64,16 +65,38 @@ const SNAPSHOT_IDENTITY: Identity = { name: 'friendship', email: 'checkpoint@fri
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
-/** Files whose names say they hold secrets. They are never put in a snapshot (so never restored either). */
-export const SECRET_NAMES = [
-  '.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', '.netrc', '.npmrc', '.pypirc', '.git-credentials',
-];
+export { SECRET_NAMES };
 const secretExcludes = SECRET_NAMES.map((n) => `:(exclude,glob,top)**/${n}`);
 
 /** A nested repository stops a snapshot; the reason is shown on the graph. */
 export class NestedRepoError extends Error {}
 
-type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch'>;
+/** A folder that is not a git work tree (a standalone agent's) is snapshotted with no repository of its own, and has no branch. */
+const MAX_SNAPSHOT_FILES = 20_000;
+const MAX_SNAPSHOT_BYTES = 1024 ** 3;
+
+/**
+ * A standalone folder must hold no git repository at all (even at its top: the app never runs git where an agent controls
+ * the config), and must be small enough to copy into the snapshot store. Links are not followed.
+ */
+export function checkStandaloneSnapshot(root: string): void {
+  let files = 0, bytes = 0;
+  const queue = [root];
+  for (let dir = queue.pop(); dir !== undefined; dir = queue.pop()) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.name.toLowerCase() === '.git') throw new NestedRepoError(`No checkpoints are taken for folders that contain a git repository (${path.relative(root, full)}). Nothing was removed.`);
+      if (e.isDirectory()) { queue.push(full); continue; }
+      files++;
+      if (e.isFile()) bytes += fs.lstatSync(full).size;
+      if (files > MAX_SNAPSHOT_FILES || bytes > MAX_SNAPSHOT_BYTES) {
+        throw new Error(`Cannot snapshot: the folder has more than ${MAX_SNAPSHOT_FILES} files or ${MAX_SNAPSHOT_BYTES / 1024 ** 3} GB.`);
+      }
+    }
+  }
+}
+
+type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch' | 'folderKind'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
   git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
 
@@ -94,8 +117,11 @@ export class Workspaces {
       await git(['init', '--bare', '-q', this.snapshotRepo], { cwd: path.dirname(this.snapshotRepo) });
     })().catch((e) => { this.snapshotsReady = undefined; throw e; });
   }
+  /** For a folder with no repository, git is pointed at the snapshot repository itself, with the folder as its work tree. */
+  private at(t: Tree): Tree { return t.folderKind ? { ...t, gitDir: this.snapshotRepo, branch: '' } : t; }
   private async snapshotEnv(t: Tree): Promise<Record<string, string>> {
     await this.ensureSnapshotRepo();
+    if (t.folderKind) return { GIT_OBJECT_DIRECTORY: path.join(this.snapshotRepo, 'objects') };
     const objects = (await inTree(t, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'])).trim();
     return { GIT_OBJECT_DIRECTORY: path.join(this.snapshotRepo, 'objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
   }
@@ -168,8 +194,17 @@ export class Workspaces {
     if (nested) throw new Error(`Cannot commit: ${nested} is a nested git repository. Remove it first.`);
     const head = (await inTree(t, ['symbolic-ref', 'HEAD'])).trim();
     if (head !== `refs/heads/${t.branch}`) throw new Error(`Cannot commit: the worktree is on ${head}, not ${t.branch}.`);
+    const merging = fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'));
+    if (merging) {
+      const left = [];
+      for (const f of (await inTree(t, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean)) {
+        const full = path.join(t.worktreePath, f);
+        if (fs.lstatSync(full, { throwIfNoEntry: false })?.isFile() && /^(<{7}|>{7}) /m.test(fs.readFileSync(full, 'utf8'))) left.push(f);
+      }
+      if (left.length) throw new Error(`Cannot commit: conflicts are still marked in ${left.join(', ')}.`);
+    }
     await inTree(t, ['add', '-A', '--', '.', ':(exclude,top).aider*']);
-    if (!(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
+    if (!merging && !(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
     await inTree(t, ['commit', '--quiet', '--no-verify', '-F', '-'], {
       input: message,
       env: identityEnv(author),
@@ -213,7 +248,7 @@ export class Workspaces {
    * Merges an agent's branch into the default branch. The merge is worked out without touching any
    * files, so a conflict changes nothing.
    */
-  async merge(project: Project, branch: string, author: Identity): Promise<string> {
+  async merge(project: Project, branch: string, author: Identity, squash = false): Promise<string> {
     const inRepo = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => git(args, { cwd: project.repoPath, ...o });
     const target = `refs/heads/${project.defaultBranch}`;
     const base = (await inRepo(['rev-parse', target])).trim();
@@ -226,10 +261,10 @@ export class Workspaces {
       if (!(e instanceof GitError) || e.code !== 1) throw e;
       const files = e.stdout.split('\n\n')[0]!.split('\n').slice(1).filter(Boolean);
       throw new Error(`${branch} conflicts with ${project.defaultBranch} in: ${files.join(', ')}. Nothing was changed. ` +
-        `Resolve it by running "git merge ${branch}" in ${project.repoPath}, or ask the agent to fix it after updating from ${project.defaultBranch}.`);
+        `The agent on that branch can fix it: update_branch, resolve the marked files, git_commit. Or run "git merge ${branch}" in ${project.repoPath}.`);
     }
-    const commit = (await inRepo(['commit-tree', tree, '-p', base, '-p', tip, '-F', '-'], {
-      input: `Merge branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
+    const commit = (await inRepo(['commit-tree', tree, '-p', base, ...(squash ? [] : ['-p', tip]), '-F', '-'], {
+      input: `${squash ? 'Squash' : 'Merge'} branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
     })).trim();
     await this.advance(project, base, commit);
     return commit.slice(0, 8);
@@ -263,13 +298,42 @@ export class Workspaces {
     const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
       .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
     if (checkout) {
-      if ((await git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all'], { cwd: checkout })).trim()) {
-        throw new Error(`${checkout} has uncommitted changes. Commit or stash them, then try again.`);
+      // git itself refuses, changing nothing, if this would touch a file with uncommitted changes. Other changes can stay.
+      try { await git(['merge', '--ff-only', '--no-autostash', '--quiet', commit], { cwd: checkout }); } catch (e) {
+        if (!/would be overwritten|not uptodate|local changes/i.test((e as Error).message)) throw e;
+        throw new Error(`${checkout} has uncommitted changes to files this merge changes. Commit or stash them, then try again. ${(e as Error).message}`);
       }
-      await git(['merge', '--ff-only', '--quiet', commit], { cwd: checkout });
     } else {
       await inRepo(['update-ref', target, commit, base]);
     }
+  }
+
+  /**
+   * Brings a branch (the default one unless named) into the agent's own, for an agent that cannot run git itself. Conflicts are left in
+   * the files, marked, for the agent to resolve; committing then finishes the merge. Returns the conflicted files.
+   */
+  async update(project: Project, t: Tree, author: Identity, from?: string): Promise<{ from: string; conflicts: string[]; head: string }> {
+    const source = from ?? project.defaultBranch;
+    if (fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'))) throw new Error('A merge is already under way here. Resolve the marked files and use git_commit, or cancel it with update_branch and cancel: true.');
+    if ((await this.status(t)).trim()) throw new Error('You have uncommitted changes. Commit them first.');
+    const nested = await findNestedGit(t);
+    if (nested) throw new Error(`${nested} is a nested git repository. Remove it first.`);
+    const head = async () => (await inTree(t, ['rev-parse', '--short', 'HEAD'])).trim();
+    try {
+      await inTree(t, ['merge', '--no-edit', '--no-autostash', '--quiet', '-m', `Merge branch '${source}' into ${t.branch}`, `refs/heads/${source}`], { env: identityEnv(author) });
+    } catch (e) {
+      const conflicts = (await inTree(t, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+      if (conflicts.length) return { from: source, conflicts, head: await head() };
+      await inTree(t, ['merge', '--abort']).catch(() => {});
+      throw e;
+    }
+    return { from: source, conflicts: [], head: await head() };
+  }
+
+  /** Gives up a merge that update left for the agent to finish. Everything is as it was before it. */
+  async cancelUpdate(t: Tree): Promise<void> {
+    if (!fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'))) throw new Error('There is no merge under way.');
+    await inTree(t, ['merge', '--abort']);
   }
 
   /** Replays the agent's work on top of the latest default branch. A conflict changes nothing. */
@@ -291,6 +355,18 @@ export class Workspaces {
    * names (SECRET_NAMES): they are neither snapshotted nor restored. New objects go to the private store.
    */
   private async worktreeTree(t: Tree): Promise<{ tree: string; head: string }> {
+    if (t.folderKind) {
+      checkStandaloneSnapshot(fs.realpathSync(t.worktreePath));
+      await this.ensureSnapshotRepo();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+      const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
+      try {
+        await this.inTreeToSnapshots(this.at(t), ['add', '-A', '--', '.', ...secretExcludes], { env });
+        return { tree: (await this.inTreeToSnapshots(this.at(t), ['write-tree'], { env })).trim(), head: '' };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
     const nested = await findNestedGit(t);
     if (nested) throw new NestedRepoError(`Cannot snapshot: ${nested} is a nested git repository. Remove it first.`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
@@ -313,7 +389,7 @@ export class Workspaces {
   async snapshot(t: Tree, ref: string, message: string): Promise<{ commit: string; tree: string; head: string }> {
     if (!ref.startsWith('refs/friendship/')) throw new Error('Snapshots live under refs/friendship/.');
     const { tree, head } = await this.worktreeTree(t);
-    const commit = (await this.inSnapshots(t, ['commit-tree', tree, '-p', head, '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
+    const commit = (await this.inSnapshots(t, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
     await this.inSnapshots(t, ['update-ref', ref, commit]);
     return { commit, tree, head };
   }
@@ -362,8 +438,10 @@ export class Workspaces {
     const backup = await this.snapshot(t, o.backupRef, 'Saved before restoring a checkpoint');
     // The discarded commits would otherwise be reachable only from a ref the project repository does not know about, so
     // its gc could prune them. Copy the ones the branch will lose into the private store.
-    const lost = await this.inSnapshots(t, ['rev-list', '--objects', backup.commit, '--not', o.branchHead]);
-    await this.inSnapshots(t, ['pack-objects', '-q', path.join(this.snapshotRepo, 'objects', 'pack', 'pack')], { input: lost });
+    if (!t.folderKind) {
+      const lost = await this.inSnapshots(t, ['rev-list', '--objects', backup.commit, '--not', o.branchHead]);
+      await this.inSnapshots(t, ['pack-objects', '-q', path.join(this.snapshotRepo, 'objects', 'pack', 'pack')], { input: lost });
+    }
     const snapTree = await this.treeOf(t, o.snapshot);
     const changes = await this.diffTrees(t, snapTree, backup.tree);
     const root = fs.realpathSync(t.worktreePath);
@@ -386,12 +464,14 @@ export class Workspaces {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
       const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
       try {
-        await this.inTreeToSnapshots(t, ['read-tree', snapTree], { env });
-        await this.inTreeToSnapshots(t, ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
+        await this.inTreeToSnapshots(this.at(t), ['read-tree', snapTree], { env });
+        await this.inTreeToSnapshots(this.at(t), ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
+    if (t.folderKind) return; // no branch or index to move
+    await inTree(t, ['merge', '--quit']).catch(() => {}); // a half-done merge must not be finished by the next commit
     await inTree(t, ['update-ref', `refs/heads/${t.branch}`, o.branchHead]);
     await inTree(t, ['read-tree', o.branchHead]); // the real index matches the branch again; the files show as uncommitted changes
   }

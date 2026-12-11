@@ -1,53 +1,66 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../shared/api';
+import type { StandaloneAgent } from '../shared/types';
 import { api, onEvent } from './client';
-import { Inbox } from './components/approval';
 import { Dashboard } from './components/dashboard';
+import { Home } from './components/home';
+import { Icon } from './components/icons';
 import { Library } from './components/library';
 import { NewProject } from './components/new-project';
 import { Settings } from './components/settings';
+import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
-import { YoloBar } from './components/yolo';
+import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [page, setPage] = useState<'library' | 'approvals' | 'usage' | 'settings' | string>('library'); // or a project id
+  const [page, setPage] = useState<'home' | 'library' | 'usage' | 'settings' | string>('home'); // or a project id
   const [focus, setFocus] = useState<{ agentId: string; n: number }>(); // the agent to show when its project opens
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [yolo, setYolo] = useState<string[]>([]); // ids of projects with YOLO mode on
+  const [yoloProjects, setYoloProjects] = useState<string[]>([]); // ids of projects with YOLO mode on
+  const [yoloSolo, setYoloSolo] = useState<{ id: string; name: string }[]>([]); // standalone agents with YOLO mode on
+  const [standalone, setStandalone] = useState<StandaloneAgent[]>([]);
+  const [addingStandalone, setAddingStandalone] = useState(false);
 
-  const refresh = useCallback(() => api.getState().then(setState, (e: Error) => setError(e.message)), []);
+  const refresh = useCallback(() => Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message)), []);
+  const refreshYolo = useCallback(() => Promise.all([api.yoloList(), api.standaloneYoloList()]).then(([p, s]) => { setYoloProjects(p); setYoloSolo(s); }, (e: Error) => setError(e.message)), []);
   const show = useCallback((projectId: string, agentId: string) => { setFocus((f) => ({ agentId, n: (f?.n ?? 0) + 1 })); setPage(projectId); }, []);
   useEffect(() => {
-    void api.getState().then((s) => { setState(s); if (s.projects[0]) setPage(s.projects[0].id); }, (e: Error) => setError(e.message));
-    void api.yoloList().then(setYolo, (e: Error) => setError(e.message));
+    void Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message));
+    void refreshYolo();
     return onEvent((e) => {
-      if (e.type === 'yolo:changed') setYolo(e.projectIds);
+      if (e.type === 'yolo:changed') void refreshYolo();
       if (e.type === 'changed') void refresh();
       if (e.type === 'open-agent') show(e.projectId, e.agentId);
     });
-  }, [refresh, show]);
+  }, [refresh, refreshYolo, show]);
 
   if (!state) return <main className="blank">{error ?? ''}</main>;
   const waiting = state.approvals.length + state.overdue.length;
   const project = state.projects.find((p) => p.id === page);
+  const solo = standalone.find((a) => `solo:${a.id}` === page);
+  const yolo: YoloEntry[] = [
+    ...yoloProjects.map((id) => ({ kind: 'project' as const, id, name: state.projects.find((p) => p.id === id)?.name ?? 'a project' })),
+    ...yoloSolo.map((a) => ({ kind: 'standalone' as const, id: a.id, name: a.name })),
+  ];
+  const yoloOn = (kind: YoloEntry['kind'], id: string) => yolo.some((y) => y.kind === kind && y.id === id);
 
   return (
     <ErrorContext value={setError}>
       <div className="frame">
-      <YoloBar projects={state.projects.filter((p) => yolo.includes(p.id))} />
+      <YoloBar entries={yolo} />
       <div className="shell">
         <nav className="side">
           <div className="brand">friendship</div>
-          <button className="nav" aria-current={page === 'approvals'} onClick={() => setPage('approvals')}>
-            <span>Approvals</span>
+          <button className="nav" aria-current={page === 'home'} onClick={() => setPage('home')}>
+            <span className="lab"><Icon name="home" />Dashboard</span>
             {waiting > 0 && <span className="badge">{waiting}</span>}
           </button>
-          <button className="nav" aria-current={!project && !['approvals', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}>Agent library</button>
-          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}>Usage</button>
-          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}>Settings</button>
+          <button className="nav" aria-current={!project && !solo && !['home', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}><span className="lab"><Icon name="library" />Agent library</span></button>
+          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}><span className="lab"><Icon name="usage" />Usage</span></button>
+          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}><span className="lab"><Icon name="settings" />Settings</span></button>
           <div className="side-head">Projects</div>
           {state.projects.map((p) => {
             const here = state.approvals.filter((a) => a.projectId === p.id).length +
@@ -64,12 +77,27 @@ export function App() {
             );
           })}
           <button className="nav quiet" onClick={() => setCreating(true)}>+ New project</button>
+          <div className="side-head with-add">
+            <span>Standalone agents</span>
+            <button aria-label="Add standalone agent" title="Add standalone agent" onClick={() => setAddingStandalone(true)}>+</button>
+          </div>
+          {standalone.map((a) => {
+            const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
+            return (
+              <button key={a.id} className="nav" title={a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Nothing running'} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+                <span className="dot" data-state={a.status === 'running' ? 'working' : a.status === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
+                <span className="clip project">{a.name}</span>
+                {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
+              </button>
+            );
+          })}
         </nav>
         {project
-          ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yolo.includes(project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
-          : page === 'approvals'
-          ? <Inbox state={state} open={(a) => show(a.projectId, a.id)} />
-          : page === 'usage' ? <Usage state={state} />
+          ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yoloOn('project', project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
+          : solo ? <StandaloneView key={solo.id} agent={solo} state={state} yolo={yoloOn('standalone', solo.id)} onDeleted={() => setPage('library')} />
+          : page === 'home'
+          ? <Home state={state} standalone={standalone} yoloCount={yolo.length} openProject={(id) => { setFocus(undefined); setPage(id); }} openAgent={show} openStandalone={(id) => setPage(`solo:${id}`)} openUsage={() => setPage('usage')} />
+          : page === 'usage' ? <Usage state={state} standalone={standalone} />
           : page === 'settings' ? <Settings />
           : <Library state={state} />}
       </div>
@@ -77,6 +105,10 @@ export function App() {
       {creating && (
         <NewProject teams={state.teams} onClose={() => setCreating(false)}
           onCreated={async (p) => { await refresh(); setPage(p.id); setCreating(false); }} />
+      )}
+      {addingStandalone && (
+        <AddStandalone state={state} openLibrary={() => { setAddingStandalone(false); setPage('library'); }} onClose={() => setAddingStandalone(false)}
+          onAdded={async (a) => { await refresh(); setPage(`solo:${a.id}`); setAddingStandalone(false); }} />
       )}
       {error && <div className="toast" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
     </ErrorContext>

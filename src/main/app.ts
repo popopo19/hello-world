@@ -22,7 +22,8 @@ const systemCipher: Cipher = {
 
 interface AppOptions {
   runtimes?: Record<string, RuntimeFactory>;
-  pickFolder?: () => Promise<string | null>;
+  pickFolder?: (title?: string) => Promise<string | null>;
+  pickFile?: (title?: string) => Promise<string | null>;
   cipher?: Cipher;
   /** Writes memory summaries. */
   complete?: Completer;
@@ -68,7 +69,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   core.on('event', (runId, stored) => send({ type: 'run-event', runId, stored }));
   core.on('changed', changed);
   core.on('graph', (projectId, agentId) => send({ type: 'graph:changed', projectId, agentId }));
-  core.on('yolo', (projectIds) => send({ type: 'yolo:changed', projectIds }));
+  core.on('yolo', (projectIds, standalone) => send({ type: 'yolo:changed', projectIds, standalone }));
   const notify = (agent: AgentInstance, title: string, body: string) => (opts.notify ?? notifyDesktop)(title, body.slice(0, 200), () => {
     if (win.isDestroyed()) return;
     if (win.isMinimized()) win.restore();
@@ -84,8 +85,12 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
 
   const handlers = createHandlers(core, {
     keys, changed,
-    pickFolder: opts.pickFolder ?? (async () => {
-      const r = await dialog.showOpenDialog(win, { title: 'Choose a git repository', properties: ['openDirectory'] });
+    pickFolder: opts.pickFolder ?? (async (title) => {
+      const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    }),
+    pickFile: opts.pickFile ?? (async (title) => {
+      const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a file', properties: ['openFile'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
     }),
   });
