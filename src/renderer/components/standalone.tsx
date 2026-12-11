@@ -8,11 +8,13 @@ import { Activity } from './activity';
 import { AgentGraph } from './graph';
 import { Icon } from './icons';
 import { MemoryTab } from './memory';
+import { PermissionEditor } from './permissions';
+import { ReadAccess } from './read-access';
 import { StandaloneYoloSwitch } from './yolo';
 
 /** The shared agent components take an AgentInstance; a standalone agent has no project, branch or worktree, so those stay empty. */
 export function asInstance(s: StandaloneAgent): AgentInstance {
-  return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] } };
+  return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: s.overrides };
 }
 
 const folderText = (s: StandaloneAgent) => (s.folderKind === 'private' ? s.folderLabel : `Your folder: ${s.folderLabel}`);
@@ -65,7 +67,7 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
 }
 
 export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: StandaloneAgent; state: AppState; yolo: boolean; onDeleted: () => void }) {
-  const [tab, setTab] = useState<'activity' | 'graph' | 'memory'>('activity');
+  const [tab, setTab] = useState<'activity' | 'graph' | 'memory' | 'permissions'>('activity');
   const [deleting, setDeleting] = useState(false);
   const instance = asInstance(agent);
   const template = state.templates.find((t) => t.id === agent.templateId);
@@ -80,7 +82,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>
           </div>
           <div className="tabs" role="tablist">
-            {(['activity', 'graph', 'memory'] as const).map((t) => (
+            {(['activity', 'graph', 'memory', 'permissions'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
             ))}
           </div>
@@ -91,10 +93,37 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
         </div>
         {tab === 'graph' && <div className="tab-body scroll"><AgentGraph agentId={agent.id} /></div>}
-        {tab === 'memory' && <MemoryTab agent={instance} />}
+      {tab === 'memory' && <MemoryTab agent={instance} />}
+      {tab === 'permissions' && <StandalonePermissions agent={agent} />}
       </section>
       {deleting && <DeleteStandalone agent={agent} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </main>
+  );
+}
+
+/** A standalone agent's grants: what the user changed for it, and its extra read access. It has no template to edit and no project. */
+function StandalonePermissions({ agent }: { agent: StandaloneAgent }) {
+  const base = agent.templatePermissions;
+  const [draft, setDraft] = useState(agent.overrides);
+  // "Always allow" can change these from outside; reload unless there are edits to lose.
+  const [saved, setSaved] = useState(agent.overrides);
+  const [loads, setLoads] = useState(0);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(saved, agent.overrides)) {
+    setSaved(agent.overrides);
+    if (same(draft, saved)) { setDraft(agent.overrides); setLoads(loads + 1); }
+  }
+  const { busy, act } = useAction();
+  const modes = { ...base.modes, ...draft.modes };
+  return (
+    <div className="scroll narrow">
+      <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
+      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
+      <ReadAccess agent={agent} mode={modes.read_extra ?? 'ask'} network={modes.network ?? 'ask'} />
+      <div className="actions">
+        <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
+      </div>
+    </div>
   );
 }
 

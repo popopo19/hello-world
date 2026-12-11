@@ -75,7 +75,7 @@ function YoloControl({ target, name, on }: { target: YoloTarget; name: string; o
             <li>editing memory</li>
             <li>merging an agent's branch into main</li>
           </ul>}
-          <p>Anything already waiting for your approval is allowed too.</p>
+          <p>Anything already waiting for your approval is allowed too, except reads through <b>Extra read access</b> (folders and files you added for an agent): those always ask.</p>
           <p>{standalone ? "It stays inside the agent's own folder and sandbox." : "It stays inside each agent's own worktree and sandbox."} The network is <b>not</b> allowed, and anything you turned off stays blocked. {standalone ? 'Nothing else is affected.' : 'Other projects are not affected.'}</p>
           <p>YOLO mode switches off when the app closes.</p>
           <div className="actions">

@@ -217,6 +217,7 @@ export class Orchestrator extends EventEmitter<Events> {
     return this.store.listStandalone().map((i) => ({
       id: i.id, name: i.name, templateId: i.templateId, blank: this.store.isHiddenTemplate(i.templateId), status: i.status, folderKind: i.folderKind!,
       folderLabel: i.folderKind === 'private' ? 'App-managed private folder' : i.worktreePath, createdAt: this.store.createdAt(i.id),
+      overrides: i.overrides, templatePermissions: this.store.getTemplate(i.templateId).permissions,
     }));
   }
 

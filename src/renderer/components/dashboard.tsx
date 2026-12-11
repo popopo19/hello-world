@@ -14,6 +14,7 @@ import { AgentGraph, ProjectGraph } from './graph';
 import { loadSetup } from './library';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
+import { ReadAccess } from './read-access';
 import { warnings } from './runtime';
 
 const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board', doc: 'Project doc' } as const;
@@ -210,6 +211,7 @@ function AgentSettings({ agent, template }: { agent: AgentInstance; template: Ag
       <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
       {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
+      <ReadAccess agent={agent} mode={{ ...base.modes, ...draft.modes }.read_extra ?? 'ask'} network={{ ...base.modes, ...draft.modes }.network ?? 'ask'} />
       <div className="actions">
         <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
       </div>

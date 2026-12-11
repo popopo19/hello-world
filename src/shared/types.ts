@@ -69,6 +69,9 @@ export interface StandaloneAgent {
   /** Display only. For a private folder: "App-managed private folder". */
   folderLabel: string;
   createdAt: number;
+  /** What the user changed for this agent, and what its template (or the blank agent) allows: the window edits the first. */
+  overrides: PermissionSet;
+  templatePermissions: PermissionSet;
 }
 /** One folder or file an agent may read (read-only) outside its sandbox. Chosen by the user with the native picker; per agent. */
 export interface ReadGrant {

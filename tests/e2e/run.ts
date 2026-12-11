@@ -14,6 +14,12 @@ const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 
 fs.mkdirSync(repo);
 const solo = path.join(dir, 'notes');
 fs.mkdirSync(solo);
+// What the read-only grants point at.
+const readDir = path.join(dir, 'reference');
+fs.mkdirSync(path.join(readDir, '.git'), { recursive: true });
+fs.writeFileSync(path.join(readDir, 'guide.md'), 'guide\n');
+const readFile = path.join(dir, 'spec.txt');
+fs.writeFileSync(readFile, 'spec\n');
 fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
@@ -23,7 +29,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo, E2E_SOLO: solo },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -49,7 +55,7 @@ try {
   await step('example agents ship with nothing allowed', async () => {
     await button(/Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(18).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(19).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -677,8 +683,8 @@ try {
     await page.getByRole('heading', { name: 'Solo' }).waitFor();
     await shot('standalone');
     // Only the tabs that apply; the project-only parts are absent, not disabled.
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
-    for (const gone of ['Changes', 'Permissions']) assert.equal(await page.getByRole('tab', { name: gone }).count(), 0);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory', 'Permissions']);
+    assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
     for (const gone of ['Message board', 'Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
@@ -748,7 +754,7 @@ try {
     await side('Plain').waitFor();
     await page.getByRole('heading', { name: 'Plain' }).waitFor();
     await page.getByText('Blank agent', { exact: false }).first().waitFor();
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory', 'Permissions']);
     // It is not in the library.
     await button('Agent library').click();
     assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
@@ -768,6 +774,77 @@ try {
     dialog = page.getByRole('dialog', { name: 'Delete Plain?' });
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await side('Plain').waitFor({ state: 'detached' });
+  });
+  await step('extra read access: add a folder and a file, network warnings, YOLO changes nothing, missing, remove', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const panel = page.getByRole('region', { name: 'Extra read access' });
+    const warning = page.getByRole('list', { name: 'Network warning' });
+    const setting = (label: string) => page.locator('.perm', { hasText: label }).locator('select');
+    const leaveAndReturn = async () => { await page.getByRole('tab', { name: 'Activity' }).click(); await page.getByRole('tab', { name: 'Permissions' }).click(); };
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+    await dialog.getByLabel('Name').fill('Reader');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Reader').waitFor();
+    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await panel.getByText('Folders and files it can read').waitFor();
+    await panel.getByText('None. Nothing outside its own folder can be read.').waitFor();
+    // Add a folder with the picker: the window sends no path, and the list shows what the main process validated.
+    await panel.getByRole('button', { name: 'Add folder…' }).click();
+    await panel.getByRole('list', { name: 'Granted paths' }).getByText(readDir, { exact: true }).waitFor();
+    await panel.getByText('A git repository', { exact: false }).waitFor();
+    assert.equal(await warning.count(), 0); // no network
+    // A parent or the same path again is refused, and says why.
+    await panel.getByRole('button', { name: 'Add folder…' }).click();
+    await page.getByText('is already granted', { exact: false }).first().waitFor();
+    await page.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    await panel.getByRole('button', { name: 'Add file…' }).click();
+    await panel.getByText(readFile, { exact: true }).waitFor();
+    // Network on (not yet saved): the warning names the paths.
+    await setting('Use the network').selectOption('allow');
+    await warning.getByText(`This agent can read ${readDir}, ${readFile} and can use the network, so it could send what it reads elsewhere.`).waitFor();
+    await shot('read-access-network-warning');
+    // Back to Ask me and save: the warning goes; the network prompt carries it instead.
+    await setting('Use the network').selectOption('ask');
+    await warning.waitFor({ state: 'detached' });
+    await shot('read-access');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await send('netcommand');
+    await page.locator('.approval').getByText(/Reader is asking to run a command and use the network/).waitFor();
+    await page.locator('.approval').getByText(`This agent can read ${readDir}, ${readFile} and can use the network, so it could send what it reads elsewhere.`).waitFor();
+    await shot('read-access-network-approval');
+    await button('Deny').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    // YOLO changes nothing here: the dialog says so, and the list and the setting are as they were.
+    await page.getByRole('switch', { name: 'YOLO mode' }).click();
+    dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
+    await dialog.getByText('Extra read access', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Permissions' }).click();
+    assert.equal(await setting('Extra read access').inputValue(), '');
+    await panel.getByText(readDir, { exact: true }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'YOLO MODE' }).getByRole('button', { name: 'Turn off YOLO for Reader' }).click();
+    // A path that disappears is shown as missing, not an error.
+    fs.renameSync(readDir, `${readDir}.away`);
+    await leaveAndReturn();
+    await panel.getByText('Missing: skipped when the agent starts').waitFor();
+    fs.renameSync(`${readDir}.away`, readDir);
+    await leaveAndReturn();
+    await panel.getByText(readDir, { exact: true }).waitFor();
+    assert.equal(await panel.getByText('Missing', { exact: false }).count(), 0);
+    // Remove takes effect at once.
+    await panel.getByRole('button', { name: `Remove ${readDir}` }).click();
+    await panel.getByText(readDir, { exact: true }).waitFor({ state: 'detached' });
+    await panel.getByRole('button', { name: `Remove ${readFile}` }).click();
+    await panel.getByText('None. Nothing outside its own folder can be read.').waitFor();
+    // Clean up.
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Reader?' });
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Reader').waitFor({ state: 'detached' });
   });
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
