@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { AccessMode, ReadGrant } from '../../shared/types';
+import { usableGrants } from '../../shared/read-grants';
 import { MAX_READ_PATHS } from '../../shared/types';
 import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 
 /** The grants that can be read right now. */
-const usable = (grants: ReadGrant[]) => grants.filter((g) => !g.missing && !g.refused);
+const usable = usableGrants;
 
 /** The words of the warning, for the panel and the network approval prompt. */
 export const networkWarning = (paths: string[]) =>
@@ -46,6 +47,7 @@ export function ReadAccess({ agent, mode, network }: { agent: { id: string; name
                 <small>{g.kind === 'folder' ? 'Folder' : 'File'}</small>
                 {g.missing && <small className="bad">Missing: skipped when the agent starts</small>}
                 {g.refused && <small className="bad">{g.refused}</small>}
+                {g.tooLarge && <small className="bad">Too large, not usable: it has too many files to check for secrets. Pick a smaller folder.</small>}
                 {g.gitRepo && !g.missing && <small>A git repository: its history is not readable through this, and <code>.git</code> is hidden.</small>}
               </div>
               <button className="link danger" disabled={busy} aria-label={`Remove ${g.path}`}

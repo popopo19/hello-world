@@ -80,6 +80,10 @@ export interface ReadGrant {
   missing: boolean;
   /** Now refused (for example a link was swapped in): not readable until the user removes it. null = fine. */
   refused: string | null;
+  /** A folder with too many entries to check for secrets: it is not mounted, not readable and not named to the agent. */
+  tooLarge: boolean;
+  /** The agent's Extra read access is set to Never: nothing here can be read. Set for the window by the orchestrator. */
+  neverRead?: boolean;
   /** A folder that is a git repository: its history is not readable through this grant (and .git is hidden). */
   gitRepo: boolean;
 }

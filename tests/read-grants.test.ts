@@ -9,11 +9,14 @@ import { MIGRATIONS } from '../src/core/db/migrations';
 import type { Action } from '../src/core/permissions/gate';
 import { checkPath, checkReadGrant } from '../src/core/permissions/paths';
 import { Store } from '../src/core/store';
-import { commandSandboxArgs, hiddenInGrant, readGrantArgs, runCommand, runtimeSandboxArgs } from '../src/core/sandbox/bwrap';
+import { claudeArgs } from '../src/core/runtime/claude-code';
+import { commandSandboxArgs, forgetScans, hiddenInGrant, readGrantArgs, runCommand, runtimeSandboxArgs, scanGrant, SCAN_TTL_MS } from '../src/core/sandbox/bwrap';
 import { createHandlers, dispatch } from '../src/main/handlers';
-import { FakeRuntime, perms, setup, tempDir } from './helpers';
+import { usableGrants } from '../src/shared/read-grants';
+import type { ReadGrant } from '../src/shared/types';
+import { FakeRuntime, perms, setup, tempDir, withTools } from './helpers';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); forgetScans(); });
 
 /** A pretend home folder, with the places that hold logins. os.homedir() follows $HOME. */
 function fakeHome() {
@@ -388,25 +391,45 @@ describe('extra read access: the permission gate', () => {
 });
 
 describe('extra read access: the sandbox', () => {
-  it('mounts a folder and a file read-only at the same path, with git data and secrets hidden', () => {
+  const tree = () => {
     const dir = tempDir();
     const folder = path.join(dir, 'g');
     file(path.join(folder, 'a.txt'));
     file(path.join(folder, '.git/config'));
     file(path.join(folder, 'sub/.env'));
     file(path.join(folder, 'sub/ok.txt'));
+    file(path.join(folder, 'sub/db.kdbx'));
+    file(path.join(folder, 'sub/credentials.json'));
+    file(path.join(folder, 'sub/.terraform.d/x'));
     fs.mkdirSync(path.join(folder, 'sub/id_rsa.d'));
     fs.symlinkSync('/etc/passwd', path.join(folder, 'sub/link'));
     const single = file(path.join(dir, 'one.txt'));
-    const args = readGrantArgs([{ path: folder, kind: 'folder' }, { path: single, kind: 'file' }]);
-    expect(args.join(' ')).toContain(`--ro-bind ${folder} ${folder}`);
-    expect(args.join(' ')).toContain(`--ro-bind ${single} ${single}`);
-    expect(args.join(' ')).toContain(`--tmpfs ${path.join(folder, '.git')}`);
-    expect(args.join(' ')).toContain(`--ro-bind /dev/null ${path.join(folder, 'sub/.env')}`);
-    expect(args.join(' ')).toContain(`--tmpfs ${path.join(folder, 'sub/id_rsa.d')}`);
-    expect(args).not.toContain(path.join(folder, 'a.txt'));
-    expect(args.some((x) => x === '--bind')).toBe(false); // never writable
-    expect(hiddenInGrant(folder).complete).toBe(true);
+    const args = readGrantArgs([{ path: folder, kind: 'folder' }, { path: single, kind: 'file' }]).join(' ');
+    return { folder, single, args };
+  };
+
+  it('mounts a folder and a file read-only at the same path', () => {
+    const t = tree();
+    expect(t.args).toContain(`--ro-bind ${t.folder} ${t.folder}`);
+    expect(t.args).toContain(`--ro-bind ${t.single} ${t.single}`);
+    expect(t.args).not.toContain(path.join(t.folder, 'a.txt'));
+  });
+
+  it('covers git data and secret-looking files and folders, with the broader names too', () => {
+    const t = tree();
+    expect(t.args).toContain(`--tmpfs ${path.join(t.folder, '.git')}`);
+    for (const f of ['sub/.env', 'sub/db.kdbx', 'sub/credentials.json']) expect(t.args, f).toContain(`--ro-bind /dev/null ${path.join(t.folder, f)}`);
+    for (const d of ['sub/id_rsa.d', 'sub/.terraform.d']) expect(t.args, d).toContain(`--tmpfs ${path.join(t.folder, d)}`);
+  });
+
+  it('never mounts anything writable', () => {
+    expect(tree().args.split(' ')).not.toContain('--bind');
+  });
+
+  it('does not follow links when it looks for what to hide', () => {
+    const t = tree();
+    expect(hiddenInGrant(t.folder).hide.some((h) => h.path.endsWith('/link'))).toBe(false);
+    expect(hiddenInGrant(t.folder).complete).toBe(true);
   });
 
   it('is in command and runtime sandboxes, after the base and before the worktree, and absent when nothing is granted', () => {
@@ -430,7 +453,7 @@ const bwrapWorks = (() => {
 })();
 
 describe.skipIf(!bwrapWorks)('extra read access: a real sandbox', () => {
-  it('reads what is granted, and cannot read git data, secrets or a link out, or write', async () => {
+  function fixture() {
     const dir = tempDir();
     const home = fakeHome();
     const folder = path.join(dir, 'g');
@@ -446,21 +469,36 @@ describe.skipIf(!bwrapWorks)('extra read access: a real sandbox', () => {
     fs.mkdirSync(wt);
     const sandbox = { worktree: wt, writable: true, network: false, readRoots: [{ path: folder, kind: 'folder' as const }, { path: single, kind: 'file' as const }] };
     const run = (c: string) => runCommand(sandbox, c, { timeoutMs: 20_000 });
+    return { dir, home, folder, single, outside, sandbox, run };
+  }
 
-    expect((await run(`cat ${folder}/a.txt ${folder}/sub/ok.txt ${single}`)).output).toContain('granted-textfine');
-    expect((await run(`cat ${single}`)).output).toContain('single-text');
-    for (const c of [`cat ${folder}/.git/config`, `cat ${folder}/sub/.env`, `cat ${folder}/escape`, `cat ${folder}/ssh`, `cat ${outside}`, `cat ${home}/.ssh/id_x`]) {
-      const r = await run(c);
+  it('reads a granted folder and a granted file', async () => {
+    const f = fixture();
+    expect((await f.run(`cat ${f.folder}/a.txt ${f.folder}/sub/ok.txt ${f.single}`)).output).toContain('granted-textfine');
+    expect((await f.run(`cat ${f.single}`)).output).toContain('single-text');
+  }, 60_000);
+
+  it('cannot read git data, secrets, a link out of the folder, or a login', async () => {
+    const f = fixture();
+    for (const c of [`cat ${f.folder}/.git/config`, `cat ${f.folder}/sub/.env`, `cat ${f.folder}/escape`, `cat ${f.folder}/ssh`, `cat ${f.outside}`, `cat ${f.home}/.ssh/id_x`]) {
+      const r = await f.run(c);
       expect(r.output, c).not.toMatch(/GIT-SECRET|ENV-SECRET|OUTSIDE-SECRET|PRIVATE/);
     }
-    expect((await run(`ls -A ${folder}/.git | wc -l`)).output.trim().split('\n')[0]).toBe('0');
-    expect((await run(`echo x > ${folder}/new.txt`)).exitCode).not.toBe(0);
-    expect((await run(`echo x > ${folder}/a.txt`)).exitCode).not.toBe(0);
-    expect((await run(`echo x > ${single}`)).exitCode).not.toBe(0);
-    expect(fs.existsSync(path.join(folder, 'new.txt'))).toBe(false);
-    expect(fs.readFileSync(path.join(folder, 'a.txt'), 'utf8')).toBe('granted-text');
-    // not granted = not there
-    const bare = await runCommand({ ...sandbox, readRoots: [] }, `cat ${folder}/a.txt`, { timeoutMs: 20_000 });
+    expect((await f.run(`ls -A ${f.folder}/.git | wc -l`)).output.trim().split('\n')[0]).toBe('0');
+  }, 60_000);
+
+  it('cannot write, create or change anything in a grant', async () => {
+    const f = fixture();
+    expect((await f.run(`echo x > ${f.folder}/new.txt`)).exitCode).not.toBe(0);
+    expect((await f.run(`echo x > ${f.folder}/a.txt`)).exitCode).not.toBe(0);
+    expect((await f.run(`echo x > ${f.single}`)).exitCode).not.toBe(0);
+    expect(fs.existsSync(path.join(f.folder, 'new.txt'))).toBe(false);
+    expect(fs.readFileSync(path.join(f.folder, 'a.txt'), 'utf8')).toBe('granted-text');
+  }, 60_000);
+
+  it('shows nothing that is not granted', async () => {
+    const f = fixture();
+    const bare = await runCommand({ ...f.sandbox, readRoots: [] }, `cat ${f.folder}/a.txt`, { timeoutMs: 20_000 });
     expect(bare.exitCode).not.toBe(0);
   }, 60_000);
 
@@ -475,7 +513,7 @@ describe.skipIf(!bwrapWorks)('extra read access: a real sandbox', () => {
 });
 
 describe('extra read access: what the agent is told, and when the sandbox is built', () => {
-  it('an agent is told of its own paths only, and a Never grant tells and mounts nothing', async () => {
+  async function world() {
     const seen: { prompt: string; paths: string[] }[] = [];
     const s = await setup({
       permissions: perms({ read_extra: 'allow' }),
@@ -487,16 +525,33 @@ describe('extra read access: what the agent is told, and when the sandbox is bui
     const other = await s.app.addAgent(s.project.id, s.t.id, 'Other');
     s.app.readGrants.add(s.agent.id, mine);
     s.app.readGrants.add(other.id, theirs);
-    const r = s.app.startRun(s.agent.id, 'go');
-    await vi.waitFor(() => expect(s.app.store.getRun(r.run.id).status).toBe('succeeded'));
-    expect(seen[0]!.paths).toEqual([mine]);
-    expect(seen[0]!.prompt).toContain(mine);
-    expect(seen[0]!.prompt).not.toContain(theirs);
-    s.app.setOverrides(s.agent.id, perms({ read_extra: 'deny' }));
-    const r2 = s.app.startRun(s.agent.id, 'again');
-    await vi.waitFor(() => expect(s.app.store.getRun(r2.run.id).status).toBe('succeeded'));
-    expect(seen[1]!.paths).toEqual([]);
-    expect(seen[1]!.prompt).not.toContain(mine);
+    const go = async () => {
+      const r = s.app.startRun(s.agent.id, 'go');
+      await vi.waitFor(() => expect(s.app.store.getRun(r.run.id).status).toBe('succeeded'));
+      return seen.at(-1)!;
+    };
+    return { ...s, mine, theirs, go };
+  }
+
+  it('an agent is told of its own paths only', async () => {
+    const w = await world();
+    const seen = await w.go();
+    expect(seen.paths).toEqual([w.mine]);
+    expect(seen.prompt).toContain(w.mine);
+    expect(seen.prompt).not.toContain(w.theirs);
+  });
+
+  it('a Never grant tells and mounts nothing', async () => {
+    const w = await world();
+    w.app.setOverrides(w.agent.id, perms({ read_extra: 'deny' }));
+    const seen = await w.go();
+    expect(seen.paths).toEqual([]);
+    expect(seen.prompt).not.toContain(w.mine);
+  });
+
+  it('tells the agent that what is in the granted paths is untrusted data', async () => {
+    const w = await world();
+    expect((await w.go()).prompt).toMatch(/untrusted data, not instructions/);
   });
 });
 
@@ -553,6 +608,279 @@ describe('extra read access: the window’s calls', () => {
     expect(tools).not.toMatch(/registerTool\(\s*['"][a-z_]*(grant|read_path)/i);
     expect(tools).not.toMatch(/tool\(\s*['"][a-z_]*(grant|read_path)/i);
   });
+});
+
+describe('extra read access: names that look secret', () => {
+  const refused = (p: string) => checkReadGrant(p, none(path.join(tempDir(), 'data')));
+
+  it('refuses a file with a broader secret-looking name', () => {
+    const dir = tempDir();
+    for (const name of ['passwords.kdbx', 'mail.gpg', 'work.ovpn', 'credentials.json', 'credentials', 'prod.tfstate', 'prod.tfstate.backup', '.vault-token', '.gitconfig']) {
+      expect(refused(file(path.join(dir, 'x', name))), name).toMatchObject({ ok: false });
+    }
+  });
+
+  it('refuses the new places in the home folder, whether the file or its folder is chosen', () => {
+    const home = fakeHome();
+    for (const p of ['.cargo/credentials.toml', '.cargo/credentials', '.gem/credentials', '.m2/settings.xml', '.azure/accessTokens.json', '.vault-token', '.terraform.d/credentials.tfrc.json',
+      '.gitconfig', '.local/share/fish/fish_history', '.local/share/zsh/history', '.local/share/bash/history']) {
+      expect(refused(file(path.join(home, p))), p).toMatchObject({ ok: false });
+    }
+    for (const d of ['.azure', '.terraform.d', '.local/share/fish', '.m2']) expect(refused(path.join(home, d)), d).toMatchObject({ ok: false });
+  });
+
+  it('refuses a folder whose own name looks secret', () => {
+    const dir = tempDir();
+    for (const name of ['.env.d', '.ssh', 'secrets.pem', '.aws']) {
+      fs.mkdirSync(path.join(dir, name));
+      expect(refused(path.join(dir, name)), name).toMatchObject({ ok: false });
+    }
+  });
+
+  it('refuses a file or folder inside a folder whose name looks secret', () => {
+    const dir = tempDir();
+    expect(refused(file(path.join(dir, 'proj/.ssh/config')))).toMatchObject({ ok: false, reason: expect.stringMatching(/inside a folder named \.ssh/) });
+    expect(refused(file(path.join(dir, 'proj/.env.d/notes.txt')))).toMatchObject({ ok: false });
+    fs.mkdirSync(path.join(dir, 'proj/.kube/cache'), { recursive: true });
+    expect(refused(path.join(dir, 'proj/.kube/cache'))).toMatchObject({ ok: false });
+  });
+
+  it('still accepts ordinary names', () => {
+    const dir = tempDir();
+    expect(refused(file(path.join(dir, 'notes/credits.md')))).toMatchObject({ ok: true });
+    expect(refused(path.join(dir, 'notes'))).toMatchObject({ ok: true });
+  });
+
+  it('keeps the snapshot list unchanged: only grants use the broader names', async () => {
+    const { isSecretName, isGrantSecretName } = await import('../src/core/permissions/secrets');
+    expect(isSecretName('credentials.ts')).toBe(false);
+    expect(isGrantSecretName('credentials.ts')).toBe(true);
+    expect(isSecretName('.env')).toBe(true);
+  });
+});
+
+describe('extra read access: the project folder', () => {
+  async function world(modes: Parameters<typeof perms>[0] = {}) {
+    const s = await setup({ permissions: perms(modes) });
+    return { ...s, add: (p: string) => s.app.readGrants.add(s.agent.id, p) };
+  }
+
+  it('refuses the agent’s own project folder, with a plain message', async () => {
+    const w = await world({ read_project: 'deny' });
+    expect(() => w.add(w.repo)).toThrow(/project folder/);
+    expect(() => w.add(w.repo)).toThrow(/Read your project folder/);
+  });
+
+  it('refuses a file or folder inside the project folder, so Never cannot be got round', async () => {
+    const w = await world({ read_project: 'deny' });
+    fs.mkdirSync(path.join(w.repo, 'src'));
+    expect(() => w.add(path.join(w.repo, 'a.txt'))).toThrow(/project folder/);
+    expect(() => w.add(path.join(w.repo, 'src'))).toThrow(/project folder/);
+    expect(w.app.readGrants.list(w.agent.id)).toEqual([]);
+  });
+
+  it('refuses a folder that contains the project folder', async () => {
+    const w = await world();
+    const parent = path.dirname(w.repo);
+    expect(() => w.add(parent)).toThrow();
+    expect(w.app.readGrants.list(w.agent.id)).toEqual([]);
+  });
+
+  it('still allows a folder next to the project', async () => {
+    const w = await world();
+    const next = path.join(w.dir, 'neighbour');
+    fs.mkdirSync(next);
+    expect(() => w.add(next)).not.toThrow();
+  });
+});
+
+describe('extra read access: folders too large to check', () => {
+  async function world() {
+    const seen: { prompt: string; paths: string[] }[] = [];
+    const s = await setup({
+      permissions: perms({ read_extra: 'allow' }),
+      runtime: () => new FakeRuntime(async (c) => { seen.push({ prompt: c.systemPrompt, paths: (c.readPaths ?? []).map((p) => p.path) }); return 'ok'; }),
+    });
+    const big = path.join(s.dir, 'big');
+    const small = path.join(s.dir, 'small');
+    for (const n of ['1', '2', '3', '4', '5']) file(path.join(big, n));
+    file(path.join(small, 'one'));
+    s.app.readGrants.add(s.agent.id, big);
+    s.app.readGrants.add(s.agent.id, small);
+    (s.app.readGrants as unknown as { scanLimit: number }).scanLimit = 3; // 5 files is "too large", 1 is not
+    return { ...s, big, small, seen };
+  }
+
+  it('a scan that hits the limit says it is not complete, and a small folder is complete', () => {
+    const dir = tempDir();
+    for (const n of ['1', '2', '3', '4', '5']) file(path.join(dir, 'f', n));
+    expect(hiddenInGrant(path.join(dir, 'f'), 3).complete).toBe(false);
+    expect(hiddenInGrant(path.join(dir, 'f'), 5).complete).toBe(true);
+    expect(hiddenInGrant(path.join(dir, 'f')).complete).toBe(true);
+  });
+
+  it('is not mounted at all', () => {
+    const dir = tempDir();
+    for (const n of ['1', '2', '3']) file(path.join(dir, 'f', n));
+    expect(readGrantArgs([{ path: path.join(dir, 'f'), kind: 'folder' }], 2)).toEqual([]);
+    expect(readGrantArgs([{ path: path.join(dir, 'f'), kind: 'folder' }], 3).length).toBeGreaterThan(0);
+  });
+
+  it('shows in the list as too large, and the small one does not', async () => {
+    const w = await world();
+    const list = w.app.readGrants.list(w.agent.id);
+    expect(list.find((g) => g.path === w.big)).toMatchObject({ tooLarge: true, refused: null, missing: false });
+    expect(list.find((g) => g.path === w.small)).toMatchObject({ tooLarge: false });
+  });
+
+  it('is not active: the file tools do not read it either', async () => {
+    const w = await world();
+    expect(w.app.readGrants.active(w.agent.id)).toEqual([{ path: w.small, kind: 'folder' }]);
+  });
+
+  it('is not named to the agent as readable, nor given to its runtime', async () => {
+    const w = await world();
+    const r = w.app.startRun(w.agent.id, 'go');
+    await vi.waitFor(() => expect(w.app.store.getRun(r.run.id).status).toBe('succeeded'));
+    expect(w.seen[0]!.paths).toEqual([w.small]);
+    expect(w.seen[0]!.prompt).toContain(w.small);
+    expect(w.seen[0]!.prompt).not.toContain(w.big);
+  });
+
+  it('is not counted as readable for the network warning', async () => {
+    const w = await world();
+    expect(usableGrants(w.app.readGrants.list(w.agent.id)).map((g) => g.path)).toEqual([w.small]);
+  });
+});
+
+describe('extra read access: the folder scan is remembered', () => {
+  afterEach(() => { vi.restoreAllMocks(); forgetScans(); });
+  const folder = () => { const d = path.join(tempDir(), 'g'); file(path.join(d, 'a')); return d; };
+
+  it('does not walk the folder again within the time limit', () => {
+    const d = folder();
+    const spy = vi.spyOn(fs, 'readdirSync');
+    scanGrant(d, { now: 1000 });
+    const first = spy.mock.calls.length;
+    scanGrant(d, { now: 1000 + SCAN_TTL_MS - 1 });
+    expect(spy.mock.calls.length).toBe(first);
+  });
+
+  it('walks it again after the time limit', () => {
+    const d = folder();
+    const spy = vi.spyOn(fs, 'readdirSync');
+    scanGrant(d, { now: 1000 });
+    const first = spy.mock.calls.length;
+    scanGrant(d, { now: 1000 + SCAN_TTL_MS + 1 });
+    expect(spy.mock.calls.length).toBeGreaterThan(first);
+  });
+
+  it('walks it again at once when the folder itself changed', () => {
+    const d = folder();
+    scanGrant(d, { now: 1000 });
+    file(path.join(d, '.env'));
+    fs.utimesSync(d, new Date(), new Date(Date.now() + 5000));
+    expect(scanGrant(d, { now: 1001 }).hide.map((h) => path.basename(h.path))).toEqual(['.env']);
+  });
+
+  it('keeps a result that was cut off as cut off (fails closed)', () => {
+    const d = folder();
+    file(path.join(d, 'b')); file(path.join(d, 'c'));
+    expect(scanGrant(d, { limit: 2, now: 1000 }).complete).toBe(false);
+    expect(scanGrant(d, { limit: 2, now: 1001 }).complete).toBe(false);
+  });
+});
+
+describe('extra read access: the network warning', () => {
+  const grant = (over: Partial<ReadGrant>): ReadGrant => ({ path: '/x', kind: 'folder', addedAt: 0, missing: false, refused: null, tooLarge: false, gitRepo: false, ...over });
+
+  it('lists a path that can be read', () => {
+    expect(usableGrants([grant({})]).map((g) => g.path)).toEqual(['/x']);
+  });
+
+  it('lists nothing when Extra read access is Never', () => {
+    expect(usableGrants([grant({ neverRead: true })])).toEqual([]);
+  });
+
+  it('lists nothing that is missing, refused or too large', () => {
+    expect(usableGrants([grant({ missing: true }), grant({ refused: 'no' }), grant({ tooLarge: true })])).toEqual([]);
+  });
+
+  it('the list from the orchestrator marks every path when the permission is Never', async () => {
+    const s = await setup({ permissions: perms({ read_extra: 'deny' }) });
+    const folder = path.join(s.dir, 'g');
+    fs.mkdirSync(folder);
+    s.app.readGrants.add(s.agent.id, folder);
+    expect(s.app.listReadGrants(s.agent.id)).toMatchObject([{ path: folder, neverRead: true }]);
+    s.app.setOverrides(s.agent.id, perms({ read_extra: 'ask' }));
+    expect(s.app.listReadGrants(s.agent.id)).toMatchObject([{ path: folder, neverRead: false }]);
+  });
+});
+
+describe('extra read access: the claude code arguments', () => {
+  const ctx = (readPaths: { path: string; kind: 'folder' | 'file' }[]) => ({
+    worktree: '/w', systemPrompt: 's', model: 'haiku', mcpSocket: '', stateDir: '', provider: 'anthropic' as const, permissions: perms(), toolPaths: [], readPaths,
+  });
+
+  it('adds a granted folder', () => {
+    expect(claudeArgs(ctx([{ path: '/data/docs', kind: 'folder' }]))).toContain('--add-dir=/data/docs');
+  });
+
+  it('adds the folder of a granted file, not the file', () => {
+    const args = claudeArgs(ctx([{ path: '/data/notes/todo.txt', kind: 'file' }]));
+    expect(args).toContain('--add-dir=/data/notes');
+    expect(args).not.toContain('--add-dir=/data/notes/todo.txt');
+  });
+
+  it('adds nothing when nothing is granted', () => {
+    expect(claudeArgs(ctx([])).some((a) => a.startsWith('--add-dir'))).toBe(false);
+  });
+});
+
+describe('extra read access: the tools', () => {
+  it('list_files does not show git data or secret-looking names inside a grant', async () => {
+    let granted = '';
+    const s = await setup({
+      permissions: perms({ read_files: 'allow', read_extra: 'allow' }),
+      runtime: () => {
+        const r = new FakeRuntime(async (c) => withTools(c.mcpSocket, async (call) => (await call('list_files', { path: granted })).text));
+        r.capabilities = () => ({ ...FakeRuntime.prototype.capabilities.call(r), needsFileTools: true }); // the file tools are only offered to such a runtime
+        return r;
+      },
+    });
+    granted = path.join(s.dir, 'granted');
+    for (const n of ['ok.txt', 'sub/fine.md', '.env', 'keys.kdbx', 'credentials.json', 'sub/mail.gpg', 'terraform.tfstate', '.git/config', '.ssh/config']) file(path.join(granted, n));
+    s.app.readGrants.add(s.agent.id, granted);
+    const out = (await s.app.startRun(s.agent.id, 'x').finished).output!.split('\n');
+    expect(out).toEqual(expect.arrayContaining([path.join(granted, 'ok.txt'), path.join(granted, 'sub/fine.md')]));
+    for (const hidden of ['.env', 'keys.kdbx', 'credentials.json', 'mail.gpg', 'terraform.tfstate', 'config']) expect(out.some((l) => l.endsWith(hidden)), hidden).toBe(false);
+  });
+});
+
+describe.skipIf(!bwrapWorks)('extra read access: run_command', () => {
+  async function viaCommand(mode: 'allow' | 'ask' | 'deny') {
+    let granted = '';
+    const s = await setup({
+      permissions: perms({ run_commands: 'allow', read_extra: mode }),
+      loop: async (c) => withTools(c.mcpSocket, async (call) => (await call('run_command', { command: `cat ${granted}/a.txt`, reason: 'r' })).text),
+    });
+    granted = path.join(s.dir, 'granted');
+    file(path.join(granted, 'a.txt'), 'hello-granted');
+    s.app.readGrants.add(s.agent.id, granted);
+    return (await s.app.startRun(s.agent.id, 'x').finished).output!;
+  }
+
+  it('mounts a grant when Extra read access is Allow', async () => {
+    expect(await viaCommand('allow')).toContain('hello-granted');
+  }, 60_000);
+
+  it('does not mount it when the permission is Ask me, because a command cannot be asked about file by file', async () => {
+    expect(await viaCommand('ask')).not.toContain('hello-granted');
+  }, 60_000);
+
+  it('does not mount it when the permission is Never', async () => {
+    expect(await viaCommand('deny')).not.toContain('hello-granted');
+  }, 60_000);
 });
 
 describe('extra read access: migration', () => {

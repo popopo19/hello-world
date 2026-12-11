@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isSecretName } from './secrets';
+import { isGrantSecretName } from './secrets';
 
 const exists = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
@@ -88,6 +88,8 @@ export const HOME_PRIVATE = [
   '.ssh', '.gnupg', '.config', '.claude', '.codex', '.aws', '.kube', '.docker', '.netrc', '.pki', '.password-store', '.var', '.mozilla', '.thunderbird',
   '.librewolf', '.zen', '.waterfox', '.local/share/keyrings', '.local/share/kwalletd', '.local/share/gnupg', '.bash_history', '.zsh_history', '.python_history',
   '.node_repl_history', '.psql_history', '.mysql_history', '.lesshst',
+  '.cargo/credentials', '.cargo/credentials.toml', '.gem/credentials', '.m2/settings.xml', '.azure', '.vault-token', '.terraform.d', '.gitconfig',
+  '.local/share/fish', '.local/share/zsh', '.local/share/bash',
 ];
 /** Places on any Linux system that hold secrets or the running system itself. A folder holding one of these is refused too. */
 export const SYSTEM_PRIVATE = [
@@ -96,7 +98,7 @@ export const SYSTEM_PRIVATE = [
 ];
 
 /** Is `name` (one path part) a folder of git data, or secret-looking? */
-const hiddenName = (name: string) => name === '.git' || isSecretName(name);
+const hiddenName = (name: string) => name === '.git' || isGrantSecretName(name);
 
 /**
  * May the user's folder or file be made readable (read-only) to an agent? Built on checkStandaloneFolder (which refuses the home
@@ -118,12 +120,14 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
   if (!kind) return { ok: false, reason: `Refused: ${real} is neither a folder nor a regular file.` };
   const refuse = (reason: string): ReadCheck => ({ ok: false, reason });
   if (real.split(path.sep).includes('.git')) return refuse(`Refused: ${real} is git data. Git history is not readable through this grant.`);
+  // The root's own name and its parent folder's name too: a file inside ".ssh"-like folder, or a folder named ".env.d", is not a place to share.
+  const nameOf = path.basename(real), parentOf = path.basename(path.dirname(real));
+  if (isGrantSecretName(nameOf)) return refuse(`Refused: ${nameOf} looks like it holds a secret (a key, a token or a password file).`);
+  if (isGrantSecretName(parentOf)) return refuse(`Refused: ${real} is inside a folder named ${parentOf}, which looks like it holds secrets.`);
   if (kind === 'folder') {
     const standalone = checkStandaloneFolder(real, { dataDir: o.dataDir, others: [] });
     if (!standalone.ok) return standalone;
   } else {
-    const name = path.basename(real);
-    if (isSecretName(name)) return refuse(`Refused: ${name} looks like it holds a secret (a key, a token or a password file).`);
     const data = realLocation(o.dataDir) ?? o.dataDir;
     if (inside(data, real)) return refuse(`Refused: ${real} is inside friendship's own data folder.`);
     if (projectFolder(real, o.dataDir) === null) return refuse(`Refused: ${real} is inside a folder that holds logins or credentials (such as ~/.ssh, ~/.gnupg, ~/.claude, ~/.codex).`);

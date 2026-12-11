@@ -10,7 +10,7 @@ import type { Orchestrator } from '../orchestrator';
 import type { Action, Verdict } from '../permissions/gate';
 import { checkPath, projectFolder } from '../permissions/paths';
 import { access } from '../permissions/capabilities';
-import { isSecretName } from '../permissions/secrets';
+import { isGrantSecretName } from '../permissions/secrets';
 import { runCommand } from '../sandbox/bwrap';
 import { agentIdentity } from '../workspace/git';
 import type { AgentInstance, Capability, Project } from '../../shared/types';
@@ -347,7 +347,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         const c = checked(a.path, 'read');
         const root = c.path;
         // Inside a read-only grant, git data and secret-looking names are not even listed.
-        const hidden = (name: string) => !!c.extra && (name === '.git' || isSecretName(name));
+        const hidden = (name: string) => !!c.extra && (name === '.git' || isGrantSecretName(name));
         const found: string[] = [];
         const top = fs.realpathSync(instance.worktreePath);
         const shown = (full: string) => (full.startsWith(top + '/') ? path.relative(top, full) : full);
