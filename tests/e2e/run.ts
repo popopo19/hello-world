@@ -12,6 +12,9 @@ const repo = path.join(dir, 'sample');
 const shots = process.env.E2E_SHOTS;
 const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: repo, encoding: 'utf8' });
 fs.mkdirSync(repo);
+const solo = path.join(dir, 'notes');
+fs.mkdirSync(solo);
+fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
@@ -20,7 +23,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo, E2E_SOLO: solo },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -43,7 +46,20 @@ try {
       .map(([m, a]) => (globalThis as any).friendship.invoke(m, a))));
     assert.ok(r.every((x: any) => x.ok === false));
   });
+  await step('the app opens on the dashboard: nothing waiting, nothing running, nothing used, and no Approvals page', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+    assert.equal(await side('Dashboard').getAttribute('aria-current'), 'true');
+    assert.equal(await side('Approvals').count(), 0);
+    await page.getByText('Nothing waiting for you').waitFor();
+    await page.getByText('No project has an agent working right now.').waitFor();
+    await page.getByText('No agents are up.').waitFor();
+    await page.getByText('Nothing used yet.').waitFor();
+    assert.equal(await side('Dashboard').locator('.badge').count(), 0);
+    await shot('dashboard-empty');
+  });
   await step('example agents ship with nothing allowed', async () => {
+    await button('Agent library').click();
     await button(/Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
     assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(18).fill('ask'));
@@ -193,6 +209,8 @@ try {
     await page.locator('.status', { hasText: 'Working' }).first().waitFor();
     await app.close();
     await launch();
+    await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor(); // the app opens on the dashboard, not on a project
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
     await page.getByText(/^Stopped in/).nth(1).waitFor();
     await page.locator('.status', { hasText: 'Idle' }).first().waitFor();
   });
@@ -222,7 +240,7 @@ try {
     await send('ask');
     await page.getByText('Implementer is asking to message other agents').waitFor();
     await button('Always allow').click();
-    await button('Approvals 1').click();
+    await button('Dashboard 1').click();
     await page.getByText('Implementer wants to interrupt Helper').waitFor();
     await page.getByText('What is the answer?').waitFor();
     await shot('inbox');
@@ -230,7 +248,7 @@ try {
     const bad = await page.evaluate((id) => (globalThis as any).friendship.invoke('resolveApproval', [id, { approved: true, scope: 'always' }]), id);
     assert.equal(bad.ok, false);
     await button('Wait until free').click();
-    await page.getByText('Nothing needs you.').waitFor();
+    await page.getByText('Nothing waiting for you').waitFor();
   });
   await step('the timeline shows the call, its reply and the counts', async () => {
     await button('sample').click();
@@ -286,7 +304,7 @@ try {
     const box = page.getByLabel('Project doc', { exact: true });
     await box.fill('# sample\n\nFirst version.\n');
     await button('Save doc').click();
-    await page.locator('.doc details').waitFor();
+    await page.locator('.doc details', { hasText: 'First version.' }).waitFor();
     await box.fill('# sample\n\nMine.\n');
     await page.evaluate(async () => {
       const bridge = (globalThis as any).friendship;
@@ -312,7 +330,7 @@ try {
     await send('wait');
     await button('Keep waiting').waitFor();
     assert.match(fs.readFileSync(path.join(dir, 'data/notified.txt'), 'utf8'), /Implementer is taking longer/);
-    await button(/^Approvals/).click();
+    await button(/^Dashboard/).click();
     await button('Keep waiting').waitFor();
     await shot('overdue');
     await button('Open Implementer').click();
@@ -570,7 +588,7 @@ try {
     await bar.getByText('YOLO MODE: sample — everything runs without asking').waitFor();
     assert.equal(await sw.isChecked(), true);
     // The bar is above every screen.
-    for (const screen of ['Approvals', 'Agent library', 'Usage', 'Settings']) {
+    for (const screen of ['Dashboard', 'Agent library', 'Usage', 'Settings']) {
       await side(screen).click();
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
@@ -657,6 +675,197 @@ try {
       await call('yoloSet', projectId, false);
       await call('setOverrides', agentId, { modes: {}, commands: [] });
     }
+  });
+  await step('standalone agents: add from the sidebar, tasks and approvals, YOLO bar, delete', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
+    await page.locator('.side-head', { hasText: 'Standalone agents' }).waitFor();
+    // Add one with an app-managed folder.
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    assert.equal(await dialog.getByRole('radio', { name: 'App-managed private folder' }).isChecked(), true);
+    await dialog.getByLabel('Name').fill('Solo');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Solo').waitFor();
+    assert.equal(await side('Solo').getAttribute('aria-current'), 'true');
+    await page.getByRole('heading', { name: 'Solo' }).waitFor();
+    await shot('standalone');
+    // Only the tabs that apply; the project-only parts are absent, not disabled.
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
+    for (const gone of ['Changes', 'Permissions']) assert.equal(await page.getByRole('tab', { name: gone }).count(), 0);
+    for (const gone of ['Message board', 'Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
+    // A task that needs approval.
+    await send('command');
+    await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
+    await side('Dashboard').click();
+    await page.getByText(/^Standalone agent, /).first().waitFor();
+    await page.getByRole('button', { name: 'Open Solo' }).click();
+    await button('Allow once').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    await page.getByText('All finished.').waitFor();
+    // YOLO: its own switch, confirm first, and the red bar names it.
+    const sw = page.getByRole('switch', { name: 'YOLO mode' });
+    assert.equal(await sw.isChecked(), false);
+    await sw.click();
+    dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: Solo — everything runs without asking').waitFor();
+    await side('Dashboard').click();
+    await bar.getByText('YOLO MODE: Solo').waitFor();
+    await side('Solo').click();
+    await bar.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
+    await bar.waitFor({ state: 'detached' });
+    // One that uses a folder the user picked: the window sends no path.
+    await button('Add standalone agent').click();
+    dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByRole('radio', { name: 'Use an existing folder' }).check();
+    await dialog.getByLabel('Name').fill('Mine');
+    await dialog.getByRole('button', { name: 'Choose folder…' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Mine').waitFor();
+    await page.getByText(path.basename(solo), { exact: false }).first().waitFor();
+    // Deleting it only forgets it.
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Forget Mine?' });
+    await dialog.getByText('is never deleted', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Delete folder' }).count(), 0);
+    await shot('standalone-forget');
+    await dialog.getByRole('button', { name: 'Forget agent' }).click();
+    await side('Mine').waitFor({ state: 'detached' });
+    assert.ok(fs.existsSync(path.join(solo, 'n.txt')), 'the picked folder is untouched');
+    // Deleting the app-managed one offers both choices.
+    await side('Solo').click();
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Solo?' });
+    await dialog.getByRole('button', { name: 'Keep folder' }).waitFor();
+    await shot('standalone-delete');
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Solo').waitFor({ state: 'detached' });
+  });
+  await step('the dashboard shows approvals from a project agent and a standalone agent, who is up, and the usage, and resolves approvals', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const dash = page.locator('.side .nav', { hasText: /^Dash$/ }); // not "Dashboard"
+    const approvals = page.getByRole('region', { name: 'Approvals' });
+    const up = page.getByRole('list', { name: 'Agents up' });
+    const running = page.getByRole('list', { name: 'Running projects' });
+    // A standalone agent that is working shows under "Agents up", and leaves when stopped.
+    await button('Add standalone agent').click();
+    const dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByLabel('Name').fill('Dash');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await send('wait');
+    await side('Dashboard').click();
+    await up.getByRole('button', { name: /Dash.*Standalone.*Working/ }).waitFor();
+    await up.getByRole('button', { name: /Dash/ }).click();
+    await page.getByRole('heading', { name: 'Dash', level: 2 }).waitFor();
+    await button('Stop').click();
+    await side('Dashboard').click();
+    await page.getByText('No agents are up.').waitFor();
+    // Approvals from a project agent and from the standalone agent.
+    await dash.click();
+    await send('command');
+    await page.locator('.approval').getByText(/Dash is asking to run a command/).waitFor();
+    await side('sample').click();
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await send('commit');
+    await page.getByText('Implementer is asking to commit').waitFor();
+    await side('Dashboard').click();
+    await approvals.getByText('Implementer is asking to commit').waitFor();
+    await approvals.getByText('Dash is asking to run a command').waitFor();
+    await approvals.getByText(/^sample, /).waitFor();
+    await approvals.getByText(/^Standalone agent, /).waitFor();
+    await approvals.getByLabel(/approved commands/).waitFor(); // the same card, with the approved-commands option
+    assert.deepEqual(await side('Dashboard').locator('.badge').allInnerTexts(), ['2']);
+    await up.getByRole('button', { name: /Implementer.*sample.*Needs you/ }).waitFor();
+    await up.getByRole('button', { name: /Dash.*Standalone.*Needs you/ }).waitFor();
+    await running.getByRole('button', { name: /sample.*waiting for you/ }).waitFor();
+    await shot('dashboard-waiting');
+    // Resolve both there: deny one, allow the other once.
+    await approvals.locator('.request', { hasText: 'Implementer is asking to commit' }).getByRole('button', { name: 'Deny' }).click();
+    await approvals.getByText('Implementer is asking to commit').waitFor({ state: 'detached' });
+    await approvals.getByText('Dash is asking to run a command').waitFor();
+    assert.deepEqual(await side('Dashboard').locator('.badge').allInnerTexts(), ['1']);
+    await approvals.locator('.request', { hasText: 'Dash is asking to run a command' }).getByRole('button', { name: 'Allow once' }).click();
+    await page.getByText('Nothing waiting for you').waitFor();
+    assert.equal(await side('Dashboard').locator('.badge').count(), 0);
+    await page.getByText('No agents are up.').waitFor();
+    await page.getByText('No project has an agent working right now.').waitFor();
+    // Usage: totals, and View all opens the Usage page.
+    const spent = await page.getByLabel('Spent all time').innerText();
+    assert.match(spent, /^\$\d+\.\d\d$|^under \$0\.01$/);
+    assert.notEqual(spent, '$0.00');
+    await page.getByLabel('Spent today').waitFor();
+    await page.getByRole('list', { name: 'Spend by project' }).getByText('sample').waitFor();
+    await shot('dashboard-idle');
+    await button('View all').click();
+    await page.getByRole('heading', { name: 'Usage', level: 1 }).waitFor();
+    // Deleting the extra standalone agent leaves the app as it was.
+    await dash.click();
+    await button('Delete agent…').click();
+    await page.getByRole('dialog', { name: 'Delete Dash?' }).getByRole('button', { name: 'Delete folder' }).click();
+    await dash.waitFor({ state: 'detached' });
+  });
+  await step('blank standalone agent: a clear choice in the dialog, no role, asks before acting', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    // The library has agents, so "From the library" is the default, and its own labels are unchanged.
+    assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isChecked(), true);
+    await dialog.locator('select').waitFor();
+    await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+    assert.equal(await dialog.locator('select').count(), 0); // no library agent to pick
+    assert.equal(await dialog.getByLabel('Name').inputValue(), ''); // it takes no name from a template
+    await dialog.getByText('nothing allowed until you allow it', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Add standalone agent' }).isDisabled(), true); // a name is required
+    await dialog.getByLabel('Name').fill('Plain');
+    await shot('standalone-blank-dialog');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Plain').waitFor();
+    await page.getByRole('heading', { name: 'Plain' }).waitFor();
+    await page.getByText('Blank agent', { exact: false }).first().waitFor();
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
+    // It is not in the library.
+    await button('Agent library').click();
+    assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
+    await side('Plain').click();
+    // Memory starts empty.
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.getByText('Nothing yet. A summary is saved after each task.').waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    // A task that needs approval: nothing is granted, so it asks.
+    await send('command');
+    await page.locator('.approval').getByText(/Plain is asking to run a command/).waitFor();
+    await shot('standalone-blank-approval');
+    await button('Deny').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    // Clean up.
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Plain?' });
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Plain').waitFor({ state: 'detached' });
+  });
+  await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
+    // Empty the library through the window's own calls: remove every project agent, then every library agent.
+    await page.evaluate(async () => {
+      const f = (globalThis as any).friendship;
+      const state = (await f.invoke('getState', [])).value;
+      for (const a of state.agents) await f.invoke('deleteAgent', [a.id, true]);
+      for (const t of state.templates) await f.invoke('deleteTemplate', [t.id]);
+    });
+    await button('Add standalone agent').click();
+    const dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    assert.equal(await dialog.getByRole('radio', { name: 'Blank agent' }).isChecked(), true);
+    assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isDisabled(), true);
+    await dialog.getByText('Your library is empty', { exact: false }).waitFor();
+    await dialog.getByLabel('Name').fill('Only');
+    await shot('standalone-blank-empty-library');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

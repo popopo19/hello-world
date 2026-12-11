@@ -32,6 +32,8 @@ export interface TemplateConfig {
   budget: BudgetLimits;
   expectedDurationMs: number;
 }
+/** Runtime and model a new agent starts with (the library editor's starting values), and the ones a blank agent uses. */
+export const DEFAULT_AGENT = { runtime: 'claude-code', provider: 'anthropic', model: 'sonnet' } as const;
 export interface AgentTemplate extends TemplateConfig { id: string; version: number }
 
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
@@ -61,6 +63,8 @@ export type FolderKind = 'private' | 'existing';
 /** A general agent that belongs to no project. It works in one folder, with no branches. */
 export interface StandaloneAgent {
   id: string; name: string; templateId: string; status: InstanceStatus;
+  /** True for a blank agent: no persona or instructions, and no library template behind it. */
+  blank: boolean;
   folderKind: FolderKind;
   /** Display only. For a private folder: "App-managed private folder". */
   folderLabel: string;
@@ -178,6 +182,10 @@ export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: 
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;
+  /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
+  includesUserFiles: boolean;
+  /** True for a standalone agent (no project); its description already says what stays. */
+  standalone: boolean;
 }
 
 export interface Price { input: number; output: number; cached: number }

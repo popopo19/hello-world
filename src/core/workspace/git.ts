@@ -81,13 +81,13 @@ const MAX_SNAPSHOT_BYTES = 1024 ** 3;
  * A standalone folder must hold no git repository at all (even at its top: the app never runs git where an agent controls
  * the config), and must be small enough to copy into the snapshot store. Links are not followed.
  */
-function checkStandaloneSnapshot(root: string): void {
+export function checkStandaloneSnapshot(root: string): void {
   let files = 0, bytes = 0;
   const queue = [root];
   for (let dir = queue.pop(); dir !== undefined; dir = queue.pop()) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, e.name);
-      if (e.name.toLowerCase() === '.git') throw new NestedRepoError(`Cannot snapshot: ${path.relative(root, full)} is a git repository. Remove it first.`);
+      if (e.name.toLowerCase() === '.git') throw new NestedRepoError(`No checkpoints are taken for folders that contain a git repository (${path.relative(root, full)}). Nothing was removed.`);
       if (e.isDirectory()) { queue.push(full); continue; }
       files++;
       if (e.isFile()) bytes += fs.lstatSync(full).size;

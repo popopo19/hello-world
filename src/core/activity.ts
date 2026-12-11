@@ -148,6 +148,7 @@ export class Activity {
     const summary = summarize(this.store.groupEvents(group.id));
     let note = '';
     try {
+      if (instance.folderKind) this.app.verifyFolder(instance);
       const n = this.store.nextCheckpointNumber(instance.id);
       const ref = checkpointRef(instance.id, n);
       const snap = await this.app.workspaces.snapshot(instance, ref, `Checkpoint ${n}: ${clip(group.request, 100)}`);
@@ -296,6 +297,7 @@ export class Activity {
 
   async preview(agentId: string, checkpointId: string): Promise<RestorePreview> {
     const { instance, project, cp, group } = this.resolve(agentId, checkpointId);
+    if (instance.folderKind) this.app.verifyFolder(instance);
     const later = this.laterGroups(agentId, group);
     const filesChanged = (await this.app.workspaces.changedSince(instance, cp.commitSha)).length;
     const commitsLost = instance.folderKind ? 0 : await this.app.workspaces.commitsSince(project, instance, cp.branchHead);
@@ -304,6 +306,8 @@ export class Activity {
     const agentRunning = this.app.isBusy(agentId);
     return {
       groupsLost: later.length, filesChanged, commitsLost, handedTasks, callsInFlight, agentRunning,
+      includesUserFiles: instance.folderKind === 'existing',
+      standalone: !!instance.folderKind,
       description: `${instance.name} goes back to: ${this.label(group)}. ` +
         `${plural(later.length, 'later step')} (${plural(filesChanged, 'file')} changed${instance.folderKind ? '' : `, ${plural(commitsLost, 'commit')} on its branch`}) will be hidden; ` +
         `what is lost is saved first (under refs/friendship/discarded/ in a private repository). ${agentRunning ? `${instance.name} is running and will be stopped first. ` : ''}` +
@@ -329,6 +333,7 @@ export class Activity {
   async restore(agentId: string, checkpointId: string, o: { confirm: unknown; stopFirst?: boolean }): Promise<void> {
     if (o.confirm !== true) throw new Error('Restoring discards later work, so it needs the user to confirm.');
     const { instance, project, cp, group } = this.resolve(agentId, checkpointId);
+    if (instance.folderKind) this.app.verifyFolder(instance);
     if (this.app.isBusy(agentId) && !o.stopFirst) throw new Error(`${instance.name} is running. Stop it first.`);
     await this.app.exclusive(agentId, async () => {
       if (o.stopFirst) await this.app.cancelRun(agentId);
