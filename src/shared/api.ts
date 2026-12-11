@@ -84,8 +84,9 @@ export interface Api {
   // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (getProjectGraph,
   // callTimeline, listPosts, post, getDoc, saveDoc, publishDoc, setProjectBudget, addAgent, addTeam, yoloSet) refuse them too.
   standaloneList(): StandaloneAgent[];
+  /** templateId null = a blank agent: no instructions, no memory, nothing granted, the app's default runtime and model. */
   /** folderMode 'existing': the main process opens the folder picker itself. null = cancelled. Refusals throw, saying what was refused. */
-  standaloneAdd(req: { templateId: string; name: string; folderMode: FolderKind }): StandaloneAgent | null;
+  standaloneAdd(req: { templateId: string | null; name: string; folderMode: FolderKind }): StandaloneAgent | null;
   /** removeFolder only removes an app-managed private folder. A folder the user picked is never deleted. Refused while it runs. */
   standaloneDelete(req: { id: string; removeFolder: boolean }): void;
   /** Standalone agents with YOLO mode on (memory only; off after restart). */

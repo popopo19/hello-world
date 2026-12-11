@@ -96,7 +96,7 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     },
     standaloneList: () => app.listStandalone(),
     standaloneAdd: async (req) => {
-      const r = z.strictObject({ templateId: str, name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]*$/, 'A name has no control characters.'), folderMode: z.enum(['private', 'existing']) }).parse(req);
+      const r = z.strictObject({ templateId: str.nullable(), name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]*$/, 'A name has no control characters.'), folderMode: z.enum(['private', 'existing']) }).parse(req);
       return thenChanged(await app.addStandalone(r.templateId, r.name, r.folderMode, () => opts.pickFolder('Choose a folder for the agent to work in')));
     },
     standaloneDelete: (req) => {

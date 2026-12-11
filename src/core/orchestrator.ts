@@ -23,8 +23,8 @@ import { Store } from './store';
 import { Teams } from './teams';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type Run,
-  type RuntimeEvent, type RuntimeInfo, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
+  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type Run,
+  type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
 type Done = Extract<RuntimeEvent, { type: 'done' }>;
@@ -54,6 +54,8 @@ export interface OrchestratorOptions {
   runtimes?: Record<string, RuntimeFactory>;
   apiKey?: (provider: string) => Promise<string | undefined>;
   complete?: Completer;
+  /** Runtime and model for blank standalone agents. Defaults to DEFAULT_AGENT. */
+  defaultAgent?: Pick<TemplateConfig, 'runtime' | 'provider' | 'model'>;
 }
 
 interface Events {
@@ -195,16 +197,29 @@ export class Orchestrator extends EventEmitter<Events> {
     return checkStandaloneFolder(folder, { dataDir: this.opts.dataDir, others });
   }
 
+  /**
+   * What a blank agent is made from: no description, no instructions, nothing granted, no budget. Runtime and model are the
+   * app's defaults (the library editor's starting values, or the ones the app was given). Each blank agent gets its own
+   * hidden copy, so nothing is shared and nothing can edit it from the library.
+   */
+  private blankTemplate(): TemplateConfig {
+    const d = this.opts.defaultAgent ?? DEFAULT_AGENT;
+    if (!this.runtimes[d.runtime]) throw new Error('No default way to run agents is set up on this computer, so a blank agent cannot be made. Add one from the library instead.');
+    return { name: 'Blank agent', description: '', systemPrompt: '', ...d, permissions: { modes: {}, commands: [] }, budget: {},
+      expectedDurationMs: this.settings.get().expectedDurationMin * 60_000 };
+  }
+
   listStandalone(): StandaloneAgent[] {
     return this.store.listStandalone().map((i) => ({
-      id: i.id, name: i.name, templateId: i.templateId, status: i.status, folderKind: i.folderKind!,
+      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.isHiddenTemplate(i.templateId), status: i.status, folderKind: i.folderKind!,
       folderLabel: i.folderKind === 'private' ? 'App-managed private folder' : i.worktreePath, createdAt: this.store.createdAt(i.id),
     }));
   }
 
   /** folderMode 'existing' asks pick for a folder (the native picker, in the main process). null = cancelled. */
-  async addStandalone(templateId: string, name: string, folderMode: FolderKind, pick: () => Promise<string | null>): Promise<StandaloneAgent | null> {
-    this.store.requireTemplate(templateId);
+  async addStandalone(templateId: string | null, name: string, folderMode: FolderKind, pick: () => Promise<string | null>): Promise<StandaloneAgent | null> {
+    const blank = templateId === null ? this.blankTemplate() : null; // fails early, with a plain message, if there is no usable default
+    if (templateId !== null) this.store.requireTemplate(templateId);
     if (this.store.hasStandaloneNamed(name)) throw new Error(`There is already a standalone agent named "${name}".`);
     const id = randomUUID();
     let folder: string;
@@ -219,11 +234,11 @@ export class Orchestrator extends EventEmitter<Events> {
       const check = this.folderRefusal(picked);
       if (!check.ok) throw new Error(check.reason);
       folder = check.path;
-      this.store.requireTemplate(templateId); // it may have been deleted while the picker was open
+      if (templateId !== null) this.store.requireTemplate(templateId); // it may have been deleted while the picker was open
       if (this.store.hasStandaloneNamed(name)) throw new Error(`There is already a standalone agent named "${name}".`);
     }
     try {
-      this.store.createStandalone({ id, templateId, name, folder, folderKind: folderMode });
+      this.store.createStandalone({ id, templateId: blank ? { blank } : templateId!, name, folder, folderKind: folderMode });
     } catch (e) {
       if (folderMode === 'private') fs.rmSync(folder, { recursive: true, force: true });
       throw e;

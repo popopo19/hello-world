@@ -138,4 +138,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE projects ADD COLUMN standalone INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE agent_instances ADD COLUMN folder_kind TEXT CHECK (folder_kind IN ('private','existing'));
   `,
+  // Blank standalone agents: each has its own hidden, empty template (hidden = 1). Never listed in the library, never editable
+  // or deletable from it; existing templates are all hidden = 0.
+  `
+  ALTER TABLE agent_templates ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

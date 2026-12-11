@@ -61,6 +61,7 @@ export async function setup(opts: {
   const repo = makeRepo(path.join(dir, 'repo'));
   const app = new Orchestrator({
     dataDir: path.join(dir, 'data'),
+    defaultAgent: { runtime: 'fake', provider: 'anthropic', model: 'fake' },
     complete: opts.complete ?? (async () => { throw new Error('none'); }),
     runtimes: { fake: opts.runtime ?? (() => new FakeRuntime(opts.loop ?? (async (_c, self) => { await self.stopped; return 'ok'; }))) },
   });
