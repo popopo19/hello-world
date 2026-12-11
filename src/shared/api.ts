@@ -26,6 +26,7 @@ export interface Api {
   pickRepo(): RepoInfo | null;
   createProject(name: string, repoPath: string, defaultBranch: string): Project;
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
+  reorderAgents(projectId: string, orderedAgentIds: string[]): void;
   /** id null = a new one. */
   saveTeam(id: string | null, name: string, members: Team['members']): Team;
   deleteTeam(id: string): void;
