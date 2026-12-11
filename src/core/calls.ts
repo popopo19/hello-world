@@ -52,6 +52,7 @@ export class Calls {
 
   /** What the user sees: who called whom, and how much they have been talking. */
   timeline(projectId: string): CallTimeline {
+    this.store.getRealProject(projectId);
     const names = new Map<string, string>();
     const name = (id: string) => {
       if (!names.has(id)) names.set(id, this.store.instanceName(id));
@@ -87,8 +88,10 @@ export class Calls {
   private open(kind: Call['kind'], callerRunId: string, name: string, message: string, reason: string): Call {
     const callerRun = this.store.getRun(callerRunId);
     const caller = this.store.getInstance(callerRun.instanceId);
+    // Standalone agents neither call nor can be called, whatever the permissions say.
+    if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
     const callee = this.store.listInstances().find((i) => i.projectId === caller.projectId && i.name.toLowerCase() === name.trim().toLowerCase());
-    if (!callee) throw new Error(`There is no agent named "${name}" in this project. Use list_agents to see who is here.`);
+    if (!callee || callee.folderKind) throw new Error(`There is no agent named "${name}" in this project. Use list_agents to see who is here.`);
     if (callee.id === caller.id) throw new Error('You cannot call yourself.');
 
     const parent = this.store.callForRun(callerRunId);

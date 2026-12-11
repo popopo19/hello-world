@@ -73,7 +73,32 @@ const secretExcludes = SECRET_NAMES.map((n) => `:(exclude,glob,top)**/${n}`);
 /** A nested repository stops a snapshot; the reason is shown on the graph. */
 export class NestedRepoError extends Error {}
 
-type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch'>;
+/** A folder that is not a git work tree (a standalone agent's) is snapshotted with no repository of its own, and has no branch. */
+const MAX_SNAPSHOT_FILES = 20_000;
+const MAX_SNAPSHOT_BYTES = 1024 ** 3;
+
+/**
+ * A standalone folder must hold no git repository at all (even at its top: the app never runs git where an agent controls
+ * the config), and must be small enough to copy into the snapshot store. Links are not followed.
+ */
+export function checkStandaloneSnapshot(root: string): void {
+  let files = 0, bytes = 0;
+  const queue = [root];
+  for (let dir = queue.pop(); dir !== undefined; dir = queue.pop()) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.name.toLowerCase() === '.git') throw new NestedRepoError(`No checkpoints are taken for folders that contain a git repository (${path.relative(root, full)}). Nothing was removed.`);
+      if (e.isDirectory()) { queue.push(full); continue; }
+      files++;
+      if (e.isFile()) bytes += fs.lstatSync(full).size;
+      if (files > MAX_SNAPSHOT_FILES || bytes > MAX_SNAPSHOT_BYTES) {
+        throw new Error(`Cannot snapshot: the folder has more than ${MAX_SNAPSHOT_FILES} files or ${MAX_SNAPSHOT_BYTES / 1024 ** 3} GB.`);
+      }
+    }
+  }
+}
+
+type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch' | 'folderKind'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
   git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
 
@@ -94,8 +119,11 @@ export class Workspaces {
       await git(['init', '--bare', '-q', this.snapshotRepo], { cwd: path.dirname(this.snapshotRepo) });
     })().catch((e) => { this.snapshotsReady = undefined; throw e; });
   }
+  /** For a folder with no repository, git is pointed at the snapshot repository itself, with the folder as its work tree. */
+  private at(t: Tree): Tree { return t.folderKind ? { ...t, gitDir: this.snapshotRepo, branch: '' } : t; }
   private async snapshotEnv(t: Tree): Promise<Record<string, string>> {
     await this.ensureSnapshotRepo();
+    if (t.folderKind) return { GIT_OBJECT_DIRECTORY: path.join(this.snapshotRepo, 'objects') };
     const objects = (await inTree(t, ['rev-parse', '--path-format=absolute', '--git-path', 'objects'])).trim();
     return { GIT_OBJECT_DIRECTORY: path.join(this.snapshotRepo, 'objects'), GIT_ALTERNATE_OBJECT_DIRECTORIES: objects };
   }
@@ -291,6 +319,18 @@ export class Workspaces {
    * names (SECRET_NAMES): they are neither snapshotted nor restored. New objects go to the private store.
    */
   private async worktreeTree(t: Tree): Promise<{ tree: string; head: string }> {
+    if (t.folderKind) {
+      checkStandaloneSnapshot(fs.realpathSync(t.worktreePath));
+      await this.ensureSnapshotRepo();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+      const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
+      try {
+        await this.inTreeToSnapshots(this.at(t), ['add', '-A', '--', '.', ...secretExcludes], { env });
+        return { tree: (await this.inTreeToSnapshots(this.at(t), ['write-tree'], { env })).trim(), head: '' };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
     const nested = await findNestedGit(t);
     if (nested) throw new NestedRepoError(`Cannot snapshot: ${nested} is a nested git repository. Remove it first.`);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
@@ -313,7 +353,7 @@ export class Workspaces {
   async snapshot(t: Tree, ref: string, message: string): Promise<{ commit: string; tree: string; head: string }> {
     if (!ref.startsWith('refs/friendship/')) throw new Error('Snapshots live under refs/friendship/.');
     const { tree, head } = await this.worktreeTree(t);
-    const commit = (await this.inSnapshots(t, ['commit-tree', tree, '-p', head, '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
+    const commit = (await this.inSnapshots(t, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-F', '-'], { input: message, env: identityEnv(SNAPSHOT_IDENTITY) })).trim();
     await this.inSnapshots(t, ['update-ref', ref, commit]);
     return { commit, tree, head };
   }
@@ -362,8 +402,10 @@ export class Workspaces {
     const backup = await this.snapshot(t, o.backupRef, 'Saved before restoring a checkpoint');
     // The discarded commits would otherwise be reachable only from a ref the project repository does not know about, so
     // its gc could prune them. Copy the ones the branch will lose into the private store.
-    const lost = await this.inSnapshots(t, ['rev-list', '--objects', backup.commit, '--not', o.branchHead]);
-    await this.inSnapshots(t, ['pack-objects', '-q', path.join(this.snapshotRepo, 'objects', 'pack', 'pack')], { input: lost });
+    if (!t.folderKind) {
+      const lost = await this.inSnapshots(t, ['rev-list', '--objects', backup.commit, '--not', o.branchHead]);
+      await this.inSnapshots(t, ['pack-objects', '-q', path.join(this.snapshotRepo, 'objects', 'pack', 'pack')], { input: lost });
+    }
     const snapTree = await this.treeOf(t, o.snapshot);
     const changes = await this.diffTrees(t, snapTree, backup.tree);
     const root = fs.realpathSync(t.worktreePath);
@@ -386,12 +428,13 @@ export class Workspaces {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
       const env = { GIT_INDEX_FILE: path.join(dir, 'index') };
       try {
-        await this.inTreeToSnapshots(t, ['read-tree', snapTree], { env });
-        await this.inTreeToSnapshots(t, ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
+        await this.inTreeToSnapshots(this.at(t), ['read-tree', snapTree], { env });
+        await this.inTreeToSnapshots(this.at(t), ['checkout-index', '-f', '-q', '-z', '--stdin'], { input: restore.join('\0') + '\0', env });
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
+    if (t.folderKind) return; // no branch or index to move
     await inTree(t, ['update-ref', `refs/heads/${t.branch}`, o.branchHead]);
     await inTree(t, ['read-tree', o.branchHead]); // the real index matches the branch again; the files show as uncommitted changes
   }

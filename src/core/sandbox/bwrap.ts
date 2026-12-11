@@ -38,7 +38,9 @@ function projectArgs(folder?: string): string[] {
 
 function worktreeArgs(worktree: string, writable: boolean): string[] {
   const dotGit = path.join(worktree, '.git');
-  return [writable ? '--bind' : '--ro-bind', worktree, worktree, '--ro-bind', dotGit, dotGit, '--chdir', worktree];
+  // A standalone agent's folder has no .git, so there is nothing to protect (and nothing to bind).
+  const hasGit = fs.lstatSync(dotGit, { throwIfNoEntry: false }) !== undefined;
+  return [writable ? '--bind' : '--ro-bind', worktree, worktree, ...(hasGit ? ['--ro-bind', dotGit, dotGit] : []), '--chdir', worktree];
 }
 
 export interface CommandSandbox {

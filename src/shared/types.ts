@@ -52,7 +52,22 @@ export interface AgentInstance {
   status: InstanceStatus;
   worktreePath: string; gitDir: string; branch: string;
   overrides: PermissionSet;
+  /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
+  folderKind?: FolderKind;
 }
+
+/** private = a folder the app made for the agent. existing = one the user picked. */
+export type FolderKind = 'private' | 'existing';
+/** A general agent that belongs to no project. It works in one folder, with no branches. */
+export interface StandaloneAgent {
+  id: string; name: string; templateId: string; status: InstanceStatus;
+  folderKind: FolderKind;
+  /** Display only. For a private folder: "App-managed private folder". */
+  folderLabel: string;
+  createdAt: number;
+}
+/** An agent with YOLO mode on, for the red bar. */
+export interface YoloAgent { id: string; name: string }
 
 export type RunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 export interface Run {
@@ -133,7 +148,10 @@ export interface BoardPost {
 }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
+  /** For a standalone agent this matches no project: use `standalone`. */
   projectId: string; agentId: string; agent: string; day: string; model: string;
+  /** A standalone agent's own line. */
+  standalone?: true;
   inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
 }
 // Activity graph (milestone 7)
@@ -160,6 +178,10 @@ export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: 
 export interface RestorePreview {
   groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
   agentRunning: boolean; description: string;
+  /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
+  includesUserFiles: boolean;
+  /** True for a standalone agent (no project); its description already says what stays. */
+  standalone: boolean;
 }
 
 export interface Price { input: number; output: number; cached: number }

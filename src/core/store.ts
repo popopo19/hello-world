@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  GraphEventKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  FolderKind, GraphEventKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
@@ -90,9 +90,33 @@ export class Store {
   }
 
   // Projects
+  /** Real projects only: the hidden rows kept for standalone agents are not listed. */
   listProjects(): Project[] {
-    return this.all('SELECT id FROM projects ORDER BY name').map((r) => this.getProject(r.id));
+    return this.all('SELECT id FROM projects WHERE standalone = 0 ORDER BY name').map((r) => this.getProject(r.id));
   }
+  /** Throws unless it is a real project (not a standalone agent's hidden row). */
+  getRealProject(id: string): Project {
+    if (this.one('SELECT standalone s FROM projects WHERE id = ?', id)?.s) throw new Error('That is a standalone agent, not a project.');
+    return this.getProject(id);
+  }
+  isStandaloneProject(id: string): boolean {
+    return !!this.one('SELECT 1 x FROM projects WHERE id = ? AND standalone = 1', id);
+  }
+  /** Standalone agent: its hidden bookkeeping row and the agent itself, together. */
+  createStandalone(i: { id: string; templateId: string; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
+    return this.transaction(() => {
+      const projectId = randomUUID();
+      this.exec(`INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES (?,?,?,'','',1,?)`,
+        projectId, i.name, `standalone-${projectId}`, Date.now());
+      const id = i.id;
+      const overrides: PermissionSet = { modes: {}, commands: [] };
+      this.exec(
+        `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at)
+         VALUES (?,?,?,?,?,'','',?,?,?)`, id, projectId, i.templateId, i.name, i.folder, JSON.stringify(overrides), i.folderKind, Date.now());
+      return this.getInstance(id);
+    });
+  }
+  createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
   createProject(p: Omit<Project, 'id' | 'budgetUsd'>): Project {
     const id = randomUUID();
     this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
@@ -125,14 +149,22 @@ export class Store {
       id, projectId: r.project_id, templateId: r.template_id, name: r.name, status: r.status,
       worktreePath: r.worktree_path, gitDir: r.git_dir, branch: r.branch,
       overrides: parsePermissions(JSON.parse(r.overrides)),
+      ...(r.folder_kind ? { folderKind: r.folder_kind } : {}),
     };
   }
   /** Works for deleted agents too. */
   instanceName(id: string): string {
     return this.one('SELECT name FROM agent_instances WHERE id = ?', id)!.name;
   }
+  /** Project agents only. Standalone agents are in listStandalone. */
   listInstances(): AgentInstance[] {
-    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+  }
+  listStandalone(): AgentInstance[] {
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+  }
+  hasStandaloneNamed(name: string): boolean {
+    return this.listStandalone().some((i) => i.name.toLowerCase() === name.toLowerCase());
   }
   hasInstanceNamed(projectId: string, name: string): boolean {
     return !!this.one('SELECT 1 FROM agent_instances WHERE project_id = ? AND name = ? AND deleted_at IS NULL', projectId, name);
@@ -206,13 +238,14 @@ export class Store {
       JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ?`, projectId)!.n;
   }
   usageRows(): UsageRow[] {
-    return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model,
+    return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model, (SELECT standalone FROM projects WHERE id = i.project_id) standalone,
         date(u.created_at / 1000, 'unixepoch', 'localtime') day, SUM(u.input_tokens) input, SUM(u.output_tokens) output,
         SUM(u.cached_tokens) cached, SUM(u.cost_usd) cost
       FROM usage_records u JOIN runs r ON r.id = u.run_id JOIN agent_instances i ON i.id = r.instance_id
       GROUP BY i.id, u.model, day ORDER BY day DESC`).map((r) => ({
       projectId: r.project_id, agentId: r.agent_id, agent: r.agent, day: r.day, model: r.model,
       inputTokens: r.input, outputTokens: r.output, cachedTokens: r.cached, costUsd: r.cost,
+      ...(r.standalone ? { standalone: true as const } : {}),
     }));
   }
 

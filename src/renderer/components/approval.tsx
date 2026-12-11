@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { commandMatches } from '../../core/permissions/commands';
 import type { AppState } from '../../shared/api';
-import type { AgentInstance, ApprovalDecision, ApprovalRequest } from '../../shared/types';
+import type { AgentInstance, ApprovalDecision, ApprovalRequest, StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
 import { Overdue } from './activity';
+import { asInstance } from './standalone';
 
 type Scope = Extract<ApprovalDecision, { approved: true }>['scope'];
 interface Wording { title: string; deny: string; note: boolean; other?: [label: string, scope: Scope, hint?: string]; approve: string }
@@ -83,28 +84,36 @@ export function ApprovalCard({ request, agent }: { request: ApprovalRequest; age
   );
 }
 
-/** Everything waiting on the user, in every project. */
-export function Inbox({ state, open }: { state: AppState; open: (agent: AgentInstance) => void }) {
+/** Everything waiting on the user, in every project and from standalone agents. */
+export function Inbox({ state, standalone, open, openStandalone }: { state: AppState; standalone: StandaloneAgent[]; open: (agent: AgentInstance) => void; openStandalone: (agent: StandaloneAgent) => void }) {
+  /** Where an agent lives: its project, or "Standalone agent". open opens it. */
+  const where = (instanceId: string, projectId: string) => {
+    const agent = state.agents.find((a) => a.id === instanceId);
+    if (agent) return { agent, place: state.projects.find((p) => p.id === (agent.projectId || projectId))?.name, go: () => open(agent) };
+    const solo = standalone.find((a) => a.id === instanceId);
+    if (solo) return { agent: asInstance(solo), place: 'Standalone agent', go: () => openStandalone(solo) };
+    return { agent: undefined, place: state.projects.find((p) => p.id === projectId)?.name, go: undefined };
+  };
   return (
     <main className="page">
       <h1>Approvals</h1>
       {state.approvals.length + state.overdue.length === 0 && <p className="hint">Nothing needs you. Agents that need a decision wait here.</p>}
       {state.overdue.map((o) => {
-        const agent = state.agents.find((a) => a.id === o.instanceId);
+        const { agent, place, go } = where(o.instanceId, '');
         return agent && (
           <div key={o.runId} className="request">
-            <div className="row"><small>{state.projects.find((p) => p.id === agent.projectId)?.name}</small><button className="link" onClick={() => open(agent)}>Open {agent.name}</button></div>
+            <div className="row"><small>{place}</small><button className="link" onClick={go}>Open {agent.name}</button></div>
             <Overdue agent={agent} runId={o.runId} />
           </div>
         );
       })}
       {[...state.approvals].sort((a, b) => a.createdAt - b.createdAt).map((r) => {
-        const agent = state.agents.find((a) => a.id === r.instanceId);
+        const { agent, place, go } = where(r.instanceId, r.projectId);
         return (
           <div key={r.id} className="request">
             <div className="row">
-              <small>{state.projects.find((p) => p.id === r.projectId)?.name}, {new Date(r.createdAt).toLocaleString()}</small>
-              {agent && <button className="link" onClick={() => open(agent)}>Open {agent.name}</button>}
+              <small>{place}, {new Date(r.createdAt).toLocaleString()}</small>
+              {agent && <button className="link" onClick={go}>Open {agent.name}</button>}
             </div>
             <ApprovalCard request={r} agent={agent} />
           </div>

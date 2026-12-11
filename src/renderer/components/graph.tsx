@@ -191,7 +191,8 @@ function RestoreDialog({ agentId, checkpointId, label, title = 'Restore to here'
           {lost!.filter(([n]) => n > 0).map(([n, one, many, what]) => <li key={one}>{n} {n === 1 ? one : many} {n === 1 ? what.replace(/^are /, 'is ').replace(/^keep running and are /, 'keeps running and is ') : what}</li>)}
           {lost!.every(([n]) => n === 0) && <li>Nothing else.</li>}
         </ul>
-        <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>
+        {!preview.standalone && <p className="hint"><b>What stays:</b> commits already merged to main, board posts and project-doc edits, memories from the discarded runs, and ignored files are not rewound.</p>}
+        {preview.includesUserFiles && <p className="warn" role="note">This folder is yours: restoring also removes or overwrites files you changed yourself since this checkpoint.</p>}
         {preview.agentRunning && <p className="warn">The agent is working right now. It will be stopped first.</p>}
       </>}
       <div className="actions">

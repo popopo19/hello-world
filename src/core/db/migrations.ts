@@ -132,4 +132,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE audit_log ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE graph_events ADD COLUMN auto_allowed INTEGER NOT NULL DEFAULT 0;
   `,
+  // Standalone agents: general agents with no project. Each has a hidden bookkeeping row in projects (standalone = 1; never
+  // listed, no repo) so approvals, YOLO and usage keep their one shape. folder_kind: NULL = a project agent.
+  `
+  ALTER TABLE projects ADD COLUMN standalone INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_instances ADD COLUMN folder_kind TEXT CHECK (folder_kind IN ('private','existing'));
+  `,
 ];

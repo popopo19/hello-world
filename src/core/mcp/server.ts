@@ -132,12 +132,16 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       }
     });
   };
+  // A standalone agent has no project: it is not offered git, board, doc or agent-to-agent tools (the gate and calls refuse them too).
+  const standalone = !!instance.folderKind;
+  const projectTool: typeof tool = (name, o) => { if (!standalone) tool(name, o); };
+  const sharedFolder = () => (standalone ? undefined : projectFolder(project.repoPath, instance.worktreePath) ?? undefined);
   const capability = (c: Capability, summary: string, reason = ''): Action => ({ kind: 'capability', capability: c, summary, reason });
   const why = z.string().min(1).describe('Why. Shown to the user if permission is needed.');
 
   tool('run_command', {
-    description: 'Run a bash command in your worktree, inside a sandbox. There is no network unless you set network: true. ' +
-      'Git history is read-only here; use git_commit to commit. If you lack permission the user is asked, so this can take a while.',
+    description: `Run a bash command in your ${standalone ? 'folder' : 'worktree'}, inside a sandbox. There is no network unless you set network: true. ` +
+      `${standalone ? '' : 'Git history is read-only here; use git_commit to commit. '}If you lack permission the user is asked, so this can take a while.`,
     input: {
       command: z.string().min(1), reason: why, network: z.boolean().default(false),
       timeout_seconds: z.number().int().min(1).max(3600).default(300),
@@ -148,15 +152,15 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       const p = app.gate.permissions(s.runId);
       const r = await runCommand({
         worktree: instance.worktreePath, network: a.network, writable: access(p, 'write_files') === 'allow',
-        gitCommonDir: access(p, 'read_default_branch') === 'allow' ? await app.workspaces.commonDir(project) : undefined,
-        projectFolder: access(p, 'read_project') === 'allow' ? projectFolder(project.repoPath, instance.worktreePath) ?? undefined : undefined,
+        gitCommonDir: !standalone && access(p, 'read_default_branch') === 'allow' ? await app.workspaces.commonDir(project) : undefined,
+        projectFolder: access(p, 'read_project') === 'allow' ? sharedFolder() : undefined,
         toolPaths: app.settings.get().toolPaths,
       }, a.command, { timeoutMs: a.timeout_seconds * 1000, signal });
       return { text: [r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), isError: r.exitCode !== 0 };
     }),
   });
 
-  tool('git_commit', {
+  projectTool('git_commit', {
     description: 'Commit every change in your worktree to your own branch. If you lack permission the user is asked.',
     input: { message: z.string().min(1), reason: why }, off: 'git_commit',
     needs: (a) => capability('git_commit', `git commit: ${a.message.split('\n')[0]}`, a.reason),
@@ -168,14 +172,14 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     if (!found) throw new Error(`There is no agent named "${name}" in this project.`);
     return found;
   };
-  tool('merge_branch', {
+  projectTool('merge_branch', {
     description: `Merge an agent's committed work into ${project.defaultBranch}. Leave agent out to merge your own.`,
     input: { agent: z.string().optional(), reason: why }, off: 'merge',
     needs: (a) => capability('merge', `merge ${(a.agent ? agentNamed(a.agent) : instance).branch} into ${project.defaultBranch}`, a.reason),
     run: async (a) => `Merged as ${await app.workspaces.merge(project, (a.agent ? agentNamed(a.agent) : instance).branch, agentIdentity(instance.name))}.`,
   });
 
-  tool('read_agent_work', {
+  projectTool('read_agent_work', {
     description: `Read what another agent has committed, without needing access to its worktree. Without path: its commits, files, and diff against ${project.defaultBranch}. ` +
       'With path: that whole file as it is on its branch. Use this to review or build on their work.',
     input: {
@@ -205,12 +209,12 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     },
   });
 
-  tool('list_agents', {
+  projectTool('list_agents', {
     description: 'See the other agents in this project: name, what they do, and whether they are busy.', input: {}, off: 'list_agents',
     needs: () => capability('list_agents', 'list the other agents'),
     run: async () => JSON.stringify(app.calls.listAgents(project.id, instance.id), null, 1),
   });
-  tool('ask_agent', {
+  projectTool('ask_agent', {
     description: 'Send another agent a message and wait for its reply. If it is busy, the user decides whether to interrupt it.',
     input: { name: z.string(), message: z.string().min(1), reason: why }, off: 'ask_agent',
     needs: (a) => capability('ask_agent', `ask ${a.name}: ${a.message}`, a.reason),
@@ -220,13 +224,13 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       return news ? `${reply}\n\n${news}` : reply;
     },
   });
-  tool('assign_task', {
+  projectTool('assign_task', {
     description: 'Give another agent a task to do in the background. You are sent the result when it ends, so finish your turn instead of waiting.',
     input: { name: z.string(), task: z.string().min(1), reason: why }, off: 'assign_task',
     needs: (a) => capability('assign_task', `give ${a.name} a task: ${a.task}`, a.reason),
     run: async (a) => `Task id: ${app.calls.assign(s.runId, a.name, a.task, a.reason)}\nYou will be sent the result when it ends. Do not wait or poll for it.`,
   });
-  tool('get_task_status', {
+  projectTool('get_task_status', {
     description: 'Check on a task you assigned.', input: { taskId: z.string() }, off: 'get_task_status',
     needs: () => capability('get_task_status', 'check on a task it assigned'),
     run: async (a) => JSON.stringify(app.calls.taskStatus(instance.id, a.taskId)),
@@ -254,13 +258,13 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     run: async (a) => { known(app.store.deleteMemory(instance.id, a.id)); return 'Deleted.'; },
   });
 
-  tool('post_update', {
+  projectTool('post_update', {
     description: "Post a short status update to the project's message board, for the user and other agents.",
     input: { text: z.string().min(1).max(2000), tags: z.array(z.string()).max(5).optional() }, off: 'post_update',
     needs: (a) => capability('post_update', `post to the message board: ${a.text}`),
     run: async (a) => { app.store.addPost(project.id, instance.id, a.text, a.tags); app.changed(); return 'Posted.'; },
   });
-  tool('read_board', {
+  projectTool('read_board', {
     description: "Read the project's message board. since is an ISO date and time; leave it out for the latest posts.",
     input: { since: z.string().optional() }, off: 'read_board',
     needs: () => capability('read_board', 'read the message board'),
@@ -271,7 +275,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       return app.store.listPosts(project.id, since, 50).map((p) => `${new Date(p.createdAt).toISOString()} ${p.author}: ${p.text}`).join('\n') || 'No posts.';
     },
   });
-  tool('update_project_doc', {
+  projectTool('update_project_doc', {
     description: 'Change the project doc that every agent reads. Design and Context are replaced by what you send. ' +
       'Decisions are only added to: send the one new decision, and why it was made as the reason.',
     input: { section: z.enum(SECTIONS), content: z.string().min(1), reason: z.string().min(1) }, off: 'update_project_doc',
@@ -291,7 +295,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
     // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
     const at = (p: string, op: 'read' | 'write') => {
-      const c = checkPath(instance.worktreePath, p, op, projectFolder(project.repoPath, instance.worktreePath));
+      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null);
       if (!c.ok) throw new Error(c.message);
       return c.path;
     };
