@@ -145,3 +145,13 @@ Settled with the user. Styling only: no layout, text, behaviour, IPC or core cha
 - **Boundaries.** Same gate, same hard rules; no project folder is offered. Project-only capabilities (git commit, merge, read default branch, list/ask/assign/status, board, project doc) are blocked in the gate for these agents even when granted or under YOLO, are not registered as MCP tools, and calls are refused in both directions in `calls.ts`.
 - **YOLO.** Per agent, in memory, independent of projects. `standaloneYoloList/Set`; `yolo:changed` carries `projectIds` and `standalone` (id and name).
 - **Checkpoints.** A folder with no repository is snapshotted into the private `snapshots.git`, with the folder as work tree and a temporary index (the folder never becomes a repo; no parent commit). Any `.git` in the folder (even at its top), or more than 20,000 files or 1 GB, means no checkpoint, and the graph says why. Restore reuses the worktree boundary checks and has no branch to move.
+
+## Standalone agents (milestone 10)
+
+- **What they are.** Agents that belong to no project: no repo, branches or worktree. Stored as an `agent_instances` row plus a hidden `projects` row (`standalone=1`) that never appears in project lists.
+- **Folder.** A private folder `<data>/standalone/<agent id>/`, named by the id. Optionally an existing folder, chosen only with the main-process picker. Refused: the home folder or a parent of it, `~/.ssh`, `~/.gnupg`, `~/.claude`, `~/.codex`, `~/.config`, the app data folder, another standalone agent's folder (equal, inside or containing), and a project's repo. No two agents share a folder. Re-checked before every run, preview, restore and snapshot.
+- **Tools.** Calls, tasks, merge, board and project doc tools are not offered, and the core refuses them in both directions.
+- **YOLO.** Per agent, in memory only (`standaloneYoloSet`). The red bar names the agent.
+- **Checkpoints.** The folder is snapshotted into `snapshots.git` without becoming a repo. Any `.git` inside, more than 20,000 files or more than 1 GB means no checkpoint. Restore in a picked folder warns that it can overwrite the user's own files.
+- **Delete.** Hides the agent; runs and logs are kept. `removeFolder` deletes only the exact app-made folder, verified by realpath. A picked folder is never deleted.
+- **Known limits.** Snapshot refs of deleted agents are not pruned. Picked git repos get no checkpoints. The global default task budget still applies. A refused restore says "some files may be changed" even when none were.
