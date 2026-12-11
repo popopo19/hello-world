@@ -143,4 +143,13 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE agent_templates ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
   `,
+  // Extra read access: the read-only folders and files one agent (project or standalone) may read outside its sandbox.
+  // Per agent, never per template. No rows = nothing granted, which is every existing agent.
+  `
+  CREATE TABLE agent_read_paths (
+    id INTEGER PRIMARY KEY, instance_id TEXT NOT NULL REFERENCES agent_instances(id), path TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('folder','file')), added_at INTEGER NOT NULL,
+    UNIQUE (instance_id, path)
+  );
+  `,
 ];

@@ -139,6 +139,17 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .perm select[data-mode=allow] { color: var(--accent); font-weight: 500; }
 .perm select[data-mode=deny] { color: var(--bad); font-weight: 500; }
 .perms > .field { margin-top: 20px; }
+/* Extra read access: one agent's read-only folders and files */
+.read-access { margin: 8px 0 20px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.read-access h3 { margin-top: 12px; }
+.read-access .notes { margin: 12px 0; }
+.paths { list-style: none; margin: 12px 0; padding: 0; border-top: 1px solid var(--line); }
+.paths li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.path-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.path-main code { overflow-wrap: anywhere; }
+.path-main small.bad { color: var(--bad); }
+.read-access .row { justify-content: flex-start; margin-top: 12px; }
+.read-access > .hint[role=status] { margin-top: 10px; }
 
 .agent > header { padding: 24px 32px 0; border-bottom: 1px solid var(--line); flex: none; }
 .agent > header > small { display: block; margin-top: 2px; }

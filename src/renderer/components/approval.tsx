@@ -6,6 +6,7 @@ import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
 import { Overdue } from './activity';
+import { NetworkReadWarning } from './read-access';
 import { asInstance } from './standalone';
 
 type Scope = Extract<ApprovalDecision, { approved: true }>['scope'];
@@ -21,7 +22,7 @@ function wording(r: ApprovalRequest, agent?: AgentInstance): Wording {
       return { title: r.summary, deny: 'Stop', note: false, other: ['Raise the budget', 'always'], approve: 'Continue without a limit' };
     default: {
       const missing = (r.payload.missing as string[] | undefined) ?? [];
-      const names = missing.map((m) => m === 'run_commands' ? 'run a command' : (AVAILABLE.find((a) => a.id === m)?.label ?? m.replaceAll('_', ' ')).toLowerCase());
+      const names = missing.map((m) => m === 'run_commands' ? 'run a command' : m === 'read_extra' ? 'read a folder or file you added for it' : (AVAILABLE.find((a) => a.id === m)?.label ?? m.replaceAll('_', ' ')).toLowerCase());
       return {
         title: `${agent?.name ?? 'An agent'} is asking to ${names.join(' and ') || 'continue'}`, deny: 'Deny', note: true,
         // Commands are offered for the approved list instead.
@@ -71,6 +72,7 @@ export function ApprovalCard({ request, agent }: { request: ApprovalRequest; age
     <section className="approval" aria-label="Request">
       <b>{w.title}</b>
       {detail && <pre>{shorten(detail, agent)}</pre>}
+      {agent && missing.includes('network') && <NetworkReadWarning agentId={agent.id} />}
       {request.reason && <p>{request.kind === 'budget' ? 'Task' : 'Why'}: {request.reason}</p>}
       {command !== null && <AddCommand command={command} network={missing.includes('network')} agent={agent?.name ?? 'this agent'} add={add} setAdd={setAdd} value={entry} setValue={setEntry} />}
       <div className="row">

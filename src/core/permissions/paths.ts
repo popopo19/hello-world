@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isGrantSecretName } from './secrets';
 
 const exists = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
@@ -76,17 +77,103 @@ export function checkStandaloneFolder(folder: string, o: { dataDir: string; othe
   return { ok: true, path: real };
 }
 
-/** shared = it is in the user's project folder, not the agent's worktree. */
-export type PathCheck = { ok: true; path: string; shared: boolean } | { ok: false; message: string };
+// ---- Extra read access (read-only folders and files outside the sandbox) ----
+
+/** What the user chose, as the real location. */
+export interface ReadRoot { path: string; kind: 'folder' | 'file' }
+export type ReadCheck = { ok: true; path: string; kind: 'folder' | 'file' } | { ok: false; reason: string };
+
+/** Inside the home folder: logins, browser profiles, keyrings, password managers, cloud and cluster credentials, shell history. */
+export const HOME_PRIVATE = [
+  '.ssh', '.gnupg', '.config', '.claude', '.codex', '.aws', '.kube', '.docker', '.netrc', '.pki', '.password-store', '.var', '.mozilla', '.thunderbird',
+  '.librewolf', '.zen', '.waterfox', '.local/share/keyrings', '.local/share/kwalletd', '.local/share/gnupg', '.bash_history', '.zsh_history', '.python_history',
+  '.node_repl_history', '.psql_history', '.mysql_history', '.lesshst',
+  '.cargo/credentials', '.cargo/credentials.toml', '.gem/credentials', '.m2/settings.xml', '.azure', '.vault-token', '.terraform.d', '.gitconfig',
+  '.local/share/fish', '.local/share/zsh', '.local/share/bash',
+];
+/** Places on any Linux system that hold secrets or the running system itself. A folder holding one of these is refused too. */
+export const SYSTEM_PRIVATE = [
+  '/proc', '/sys', '/dev', '/run', '/root', '/boot', '/usr', '/etc/shadow', '/etc/shadow-', '/etc/gshadow', '/etc/gshadow-', '/etc/sudoers', '/etc/sudoers.d',
+  '/etc/ssh', '/etc/ssl/private', '/etc/security', '/etc/NetworkManager/system-connections', '/etc/wireguard', '/etc/openvpn',
+];
+
+/** Is `name` (one path part) a folder of git data, or secret-looking? */
+const hiddenName = (name: string) => name === '.git' || isGrantSecretName(name);
+
+/**
+ * May the user's folder or file be made readable (read-only) to an agent? Built on checkStandaloneFolder (which refuses the home
+ * folder or a parent, the app's data, logins, ~/.config and other agents' folders) and stricter: also refuses browser profiles,
+ * keyrings and password managers, system secret locations (and "/"), the agent's own folder, and, for a file, secret-looking
+ * names and anything under a refused folder. Always call it again before use: a path can change (a link swapped in) after it was picked.
+ * `others` lists folders that belong to agents (their worktrees and standalone folders, this agent's included).
+ */
+export function checkReadGrant(target: string, o: { dataDir: string; others: { path: string; owner: string }[] }): ReadCheck {
+  if (typeof target !== 'string' || !path.isAbsolute(target) || target.includes('\0')) return { ok: false, reason: 'Refused: that is not a path.' };
+  let real: string, stat: fs.Stats;
+  try {
+    real = fs.realpathSync(target);
+    stat = fs.statSync(real);
+  } catch {
+    return { ok: false, reason: `Refused: ${target} does not exist or cannot be read.` };
+  }
+  const kind = stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : null;
+  if (!kind) return { ok: false, reason: `Refused: ${real} is neither a folder nor a regular file.` };
+  const refuse = (reason: string): ReadCheck => ({ ok: false, reason });
+  if (real.split(path.sep).includes('.git')) return refuse(`Refused: ${real} is git data. Git history is not readable through this grant.`);
+  // The root's own name and its parent folder's name too: a file inside ".ssh"-like folder, or a folder named ".env.d", is not a place to share.
+  const nameOf = path.basename(real), parentOf = path.basename(path.dirname(real));
+  if (isGrantSecretName(nameOf)) return refuse(`Refused: ${nameOf} looks like it holds a secret (a key, a token or a password file).`);
+  if (isGrantSecretName(parentOf)) return refuse(`Refused: ${real} is inside a folder named ${parentOf}, which looks like it holds secrets.`);
+  if (kind === 'folder') {
+    const standalone = checkStandaloneFolder(real, { dataDir: o.dataDir, others: [] });
+    if (!standalone.ok) return standalone;
+  } else {
+    const data = realLocation(o.dataDir) ?? o.dataDir;
+    if (inside(data, real)) return refuse(`Refused: ${real} is inside friendship's own data folder.`);
+    if (projectFolder(real, o.dataDir) === null) return refuse(`Refused: ${real} is inside a folder that holds logins or credentials (such as ~/.ssh, ~/.gnupg, ~/.claude, ~/.codex).`);
+    const config = realLocation(path.join(os.homedir(), '.config')) ?? path.join(os.homedir(), '.config');
+    if (inside(config, real)) return refuse(`Refused: ${real} is inside ~/.config, which holds settings and credentials.`);
+  }
+  const home = realLocation(os.homedir()) ?? os.homedir();
+  const sensitive = [
+    ...HOME_PRIVATE.map((p) => ({ path: path.join(home, p), what: `~/${p}`, why: 'holds logins, browser data, keys or history' })),
+    ...SYSTEM_PRIVATE.map((p) => ({ path: realLocation(p) ?? p, what: p, why: 'is part of the running system or holds its secrets' })),
+  ];
+  for (const s of sensitive) {
+    const there = realLocation(s.path) ?? s.path;
+    if (inside(there, real)) return refuse(`Refused: ${real} is ${there === real ? '' : 'inside '}${s.what}, which ${s.why}.`);
+    if (kind === 'folder' && inside(real, there)) return refuse(`Refused: ${real} contains ${s.what}, which ${s.why}.`);
+  }
+  if (real === path.parse(real).root) return refuse('Refused: that is the whole computer.');
+  for (const other of o.others) {
+    const there = realLocation(other.path) ?? other.path;
+    if (inside(there, real)) return refuse(`Refused: ${real} is ${there === real ? '' : 'inside '}the folder of ${other.owner} (${there}).`);
+    if (kind === 'folder' && inside(real, there)) return refuse(`Refused: ${real} contains the folder of ${other.owner} (${there}).`);
+  }
+  return { ok: true, path: real, kind };
+}
+
+/** shared = it is in the user's project folder, not the agent's worktree. extra = inside a read-only grant of this agent. */
+export type PathCheck = { ok: true; path: string; shared: boolean; extra?: boolean } | { ok: false; message: string };
 
 /**
  * Hard rule, not grantable: file tools stay inside the agent's own worktree, symlinks included.
- * The one exception is reading the project folder, if given, which the caller must check is allowed.
+ * The exceptions are reading the project folder, if given, and reading the read-only grants (`extra`), which the caller must check
+ * are allowed (for grants: checked fresh with checkReadGrant, then passed as real locations).
  */
-export function checkPath(worktree: string, requested: string, op: 'read' | 'write', project?: string | null): PathCheck {
+export function checkPath(worktree: string, requested: string, op: 'read' | 'write', project?: string | null, extra: ReadRoot[] = []): PathCheck {
   if (requested.includes('\0')) return { ok: false, message: 'Blocked: invalid path.' };
   const root = fs.realpathSync(worktree);
   const real = realLocation(path.resolve(root, requested));
+  if (real !== null && extra.length && !inside(root, real) && !(project && inside(project, real))) {
+    const grant = extra.find((g) => (g.kind === 'folder' ? inside(g.path, real) : real === g.path));
+    if (grant) {
+      if (op === 'write') return { ok: false, message: `Blocked: ${requested} is read-only for you. Write in your worktree (${root}).` };
+      const rel = grant.kind === 'folder' ? path.relative(grant.path, real) : '';
+      if (rel.split(path.sep).some(hiddenName)) return { ok: false, message: 'Blocked: git data and files that look like secrets cannot be read there.' };
+      return { ok: true, path: real, shared: false, extra: true };
+    }
+  }
   if (real !== null && project && !inside(root, real) && inside(project, real)) {
     if (op === 'write') return { ok: false, message: `Blocked: ${requested} is in the user's project folder, which you can only read. Write in your worktree (${root}).` };
     if (path.relative(project, real).split(path.sep).includes('.git')) return { ok: false, message: "Blocked: the project folder's git data cannot be read." };

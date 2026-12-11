@@ -3,6 +3,7 @@ import type { AccessMode, AgentInstance, CallStatus, Capability, InstanceStatus,
 export const AVAILABLE: { group: string; id: Capability; label: string; help: string }[] = [
   { group: 'Files and commands', id: 'read_files', label: 'Read files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'read_project', label: 'Read your project folder', help: 'Read-only, including files not in git yet' },
+  { group: 'Files and commands', id: 'read_extra', label: 'Extra read access', help: 'Folders and files you pick for each agent. Read-only' },
   { group: 'Files and commands', id: 'write_files', label: 'Write files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
   { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs' },

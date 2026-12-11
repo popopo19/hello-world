@@ -23,6 +23,7 @@ const systemCipher: Cipher = {
 interface AppOptions {
   runtimes?: Record<string, RuntimeFactory>;
   pickFolder?: (title?: string) => Promise<string | null>;
+  pickFile?: (title?: string) => Promise<string | null>;
   cipher?: Cipher;
   /** Writes memory summaries. */
   complete?: Completer;
@@ -86,6 +87,10 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     keys, changed,
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    }),
+    pickFile: opts.pickFile ?? (async (title) => {
+      const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a file', properties: ['openFile'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
     }),
   });

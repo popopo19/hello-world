@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
 import { checkPath } from '../permissions/paths';
+import { SECRET_NAMES } from '../permissions/secrets';
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'unnamed';
@@ -64,10 +65,7 @@ const SNAPSHOT_IDENTITY: Identity = { name: 'friendship', email: 'checkpoint@fri
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
-/** Files whose names say they hold secrets. They are never put in a snapshot (so never restored either). */
-export const SECRET_NAMES = [
-  '.env*', '*.pem', '*.key', '*.p12', '*.pfx', '*.keystore', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*', '.netrc', '.npmrc', '.pypirc', '.git-credentials',
-];
+export { SECRET_NAMES };
 const secretExcludes = SECRET_NAMES.map((n) => `:(exclude,glob,top)**/${n}`);
 
 /** A nested repository stops a snapshot; the reason is shown on the graph. */

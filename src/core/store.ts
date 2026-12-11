@@ -179,6 +179,20 @@ export class Store {
   setOverrides(id: string, overrides: PermissionSet): void {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
+  // Extra read access: per agent instance, never per template.
+  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number }[] {
+    return this.all('SELECT path, kind, added_at FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
+      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at }));
+  }
+  addReadPath(instanceId: string, p: string, kind: 'folder' | 'file'): void {
+    this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', instanceId, p, kind, Date.now());
+  }
+  /** True if it was there. */
+  removeReadPath(instanceId: string, p: string): boolean {
+    const had = !!this.one('SELECT 1 x FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
+    this.exec('DELETE FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
+    return had;
+  }
   /** Soft delete, so past runs and the audit log stay readable. */
   deleteInstance(id: string): void {
     this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);

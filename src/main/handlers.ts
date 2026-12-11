@@ -14,8 +14,14 @@ const decisionSchema = z.discriminatedUnion('approved', [
 ]);
 
 /** Arguments come from the window, so each one is checked before use. */
-export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; changed: () => void }): Handlers {
+export function createHandlers(app: Orchestrator, opts: {
+  keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string) => Promise<string | null>; changed: () => void;
+}): Handlers {
   const { store } = app;
+  const pickFile = async (title?: string) => {
+    if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
+    return opts.pickFile(title);
+  };
   /** A project id (never a standalone agent's hidden one). */
   const real = (id: string) => store.getRealProject(str.parse(id)).id;
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
@@ -86,6 +92,17 @@ export function createHandlers(app: Orchestrator, opts: { keys: ApiKeys; pickFol
     commitAgent: async (id, message) => thenChanged(await app.commitAsUser(str.parse(id), str.parse(message.trim()))),
     mergeAgent: async (id) => thenChanged(await app.mergeAsUser(str.parse(id))),
     rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
+    readGrantList: (id) => app.listReadGrants(store.getInstance(str.parse(id)).id),
+    readGrantAdd: async (req) => {
+      const r = z.strictObject({ agentId: str, kind: z.enum(['folder', 'file']) }).parse(req);
+      // The picker runs here, in the main process. Nothing typed in the window is ever used as the path.
+      const pick = () => (r.kind === 'folder' ? opts.pickFolder('Choose a folder the agent may read (read-only)') : pickFile('Choose a file the agent may read (read-only)'));
+      return thenChanged(await app.addReadGrant(r.agentId, pick));
+    },
+    readGrantRemove: (req) => {
+      const r = z.strictObject({ agentId: str, path: str }).parse(req);
+      return thenChanged(app.removeReadGrant(r.agentId, r.path));
+    },
     yoloList: () => app.yoloList(),
     yoloSet: (projectId, on, confirm) => {
       const id = str.parse(projectId);

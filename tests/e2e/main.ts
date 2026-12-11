@@ -34,12 +34,12 @@ class ScriptedAgent implements RuntimeAdapter {
     if (task === 'fail') throw new Error('The model is unavailable.');
     if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }
     if (task === 'report') { yield { type: 'text', text: 'Helper says the answer is 42.' }; yield { type: 'done', ok: true, output: 'Helper says the answer is 42.' }; return; }
-    if (task === 'command' || task === 'commit' || task === 'ask' || task === 'assign') {
+    if (task === 'command' || task === 'netcommand' || task === 'commit' || task === 'ask' || task === 'assign') {
       if (task === 'commit') fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
       const client = new Client({ name: 'e2e', version: '1' });
       await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
-      const name = task === 'command' ? 'run_command' : task === 'commit' ? 'git_commit' : task === 'assign' ? 'assign_task' : 'ask_agent';
-      const args = task === 'command' ? { command: 'echo one', reason: 'To see it.' } : task === 'commit' ? { message: 'Add hello', reason: 'The file is ready.' }
+      const name = task === 'command' || task === 'netcommand' ? 'run_command' : task === 'commit' ? 'git_commit' : task === 'assign' ? 'assign_task' : 'ask_agent';
+      const args = task === 'command' ? { command: 'echo one', reason: 'To see it.' } : task === 'netcommand' ? { command: 'echo net', network: true, reason: 'To fetch it.' } : task === 'commit' ? { message: 'Add hello', reason: 'The file is ready.' }
         : task === 'assign' ? { name: 'Helper', task: 'Find the answer.', reason: 'The plan depends on it.' }
         : { name: 'Helper', message: 'What is the answer?', reason: 'The plan depends on it.' };
       yield { type: 'tool_use', id: 't1', tool: `mcp__friendship__${name}`, input: args };
@@ -65,5 +65,6 @@ void startApp({
   // Not the real keyring, and no real notifications.
   cipher: { problem: () => null, encrypt: (t) => Buffer.from([...t].reverse().join('')), decrypt: (d) => [...d.toString()].reverse().join('') },
   notify: (title) => fs.appendFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'notified.txt'), title + '\n'),
-  pickFolder: async (title) => (title?.includes('agent to work in') ? process.env.E2E_SOLO! : process.env.E2E_REPO!),
+  pickFolder: async (title) => (title?.includes('agent to work in') ? process.env.E2E_SOLO! : title?.includes('may read') ? process.env.E2E_READ! : process.env.E2E_REPO!),
+  pickFile: async () => process.env.E2E_READ_FILE!,
 });
