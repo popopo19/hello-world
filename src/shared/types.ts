@@ -54,6 +54,19 @@ export interface AgentInstance {
   overrides: PermissionSet;
 }
 
+/** An agent that works on its own, outside any project. */
+export interface StandaloneAgent {
+  id: string; name: string; templateId: string; status: InstanceStatus;
+  /** private = a folder the app made and manages. existing = one the user picked; never deleted by the app. */
+  folderKind: 'private' | 'existing';
+  /** What to show for the folder. Never a path the window may send back. */
+  folderLabel: string;
+  createdAt: number;
+}
+export type YoloTarget = { kind: 'project'; id: string } | { kind: 'standalone'; id: string };
+/** Something with YOLO mode on, with the name to show. */
+export type YoloEntry = YoloTarget & { name: string };
+
 export type RunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
 export interface Run {
   id: string; instanceId: string; templateId: string; templateVersion: number;

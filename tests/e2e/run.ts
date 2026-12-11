@@ -623,7 +623,7 @@ try {
     const agentId: string = state.agents.find((a: any) => a.name === 'Implementer').id;
     const projectId: string = state.agents.find((a: any) => a.name === 'Implementer').projectId;
     await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
-    assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
+    assert.equal(((await call('yoloSet', { kind: 'project', id: projectId }, true, true)) as any).ok, true);
     try {
       const expandAll = async () => {
         const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
@@ -654,9 +654,77 @@ try {
       assert.ok((await events.count()) > eventsBefore);
       assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
     } finally {
-      await call('yoloSet', projectId, false);
+      await call('yoloSet', { kind: 'project', id: projectId }, false);
       await call('setOverrides', agentId, { modes: {}, commands: [] });
     }
+  });
+  await step('standalone agents: add from the sidebar, tasks and approvals, YOLO bar, delete', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
+    await page.locator('.side-head', { hasText: 'Standalone agents' }).waitFor();
+    // Add one with an app-managed folder.
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    assert.equal(await dialog.getByRole('radio', { name: 'App-managed private folder' }).isChecked(), true);
+    await dialog.getByLabel('Name').fill('Solo');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Solo').waitFor();
+    assert.equal(await side('Solo').getAttribute('aria-current'), 'true');
+    await page.getByRole('heading', { name: 'Solo' }).waitFor();
+    await shot('standalone');
+    // Only the tabs that apply; the project-only parts are absent, not disabled.
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
+    for (const gone of ['Changes', 'Permissions']) assert.equal(await page.getByRole('tab', { name: gone }).count(), 0);
+    for (const gone of ['Message board', 'Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
+    // A task that needs approval.
+    await send('command');
+    await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
+    await side('Approvals').click();
+    await page.getByText('Standalone agent', { exact: true }).first().waitFor();
+    await page.getByRole('button', { name: 'Open Solo' }).click();
+    await button('Allow once').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    await page.getByText('All finished.').waitFor();
+    // YOLO: its own switch, confirm first, and the red bar names it.
+    const sw = page.getByRole('switch', { name: 'YOLO mode' });
+    assert.equal(await sw.isChecked(), false);
+    await sw.click();
+    dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: Solo — everything runs without asking').waitFor();
+    await side('Approvals').click();
+    await bar.getByText('YOLO MODE: Solo').waitFor();
+    await side('Solo').click();
+    await bar.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
+    await bar.waitFor({ state: 'detached' });
+    // One that uses a folder the user picked: the window sends no path.
+    await button('Add standalone agent').click();
+    dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByRole('radio', { name: 'Use an existing folder' }).check();
+    await dialog.getByLabel('Name').fill('Mine');
+    await dialog.getByRole('button', { name: 'Choose folder…' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Mine').waitFor();
+    await page.getByText(path.basename(repo), { exact: false }).first().waitFor();
+    // Deleting it only forgets it.
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Forget Mine?' });
+    await dialog.getByText('is never deleted', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Delete folder' }).count(), 0);
+    await shot('standalone-forget');
+    await dialog.getByRole('button', { name: 'Forget agent' }).click();
+    await side('Mine').waitFor({ state: 'detached' });
+    assert.ok(fs.existsSync(path.join(repo, 'a.txt')), 'the picked folder is untouched');
+    // Deleting the app-managed one offers both choices.
+    await side('Solo').click();
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Solo?' });
+    await dialog.getByRole('button', { name: 'Keep folder' }).waitFor();
+    await shot('standalone-delete');
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Solo').waitFor({ state: 'detached' });
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');

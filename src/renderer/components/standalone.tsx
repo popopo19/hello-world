@@ -1,0 +1,117 @@
+import { useState } from 'react';
+import type { AppState } from '../../shared/api';
+import type { AgentInstance, StandaloneAgent } from '../../shared/types';
+import { api } from '../client';
+import { Dialog, useAction } from '../hooks';
+import { STATUS } from '../labels';
+import { Activity } from './activity';
+import { AgentGraph } from './graph';
+import { Icon } from './icons';
+import { MemoryTab } from './memory';
+import { StandaloneYoloSwitch } from './yolo';
+
+/** The shared agent components take an AgentInstance; a standalone agent has no project, branch or worktree, so those stay empty. */
+export function asInstance(s: StandaloneAgent): AgentInstance {
+  return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] } };
+}
+
+const folderText = (s: StandaloneAgent) => `${s.folderKind === 'private' ? 'App-managed folder' : 'Your folder'}: ${s.folderLabel}`;
+
+/** The dialog behind the "+" in the sidebar. */
+export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: StandaloneAgent) => void }) {
+  const { templates } = state;
+  const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
+  const [name, setName] = useState(templates[0]?.name ?? '');
+  const [mode, setMode] = useState<'private' | 'existing'>('private');
+  const { busy, act } = useAction();
+  return (
+    <Dialog title="Add standalone agent" onClose={onClose}>
+      {templates.length === 0 ? <>
+        <p>Your library is empty. Create an agent there first.</p>
+        <div className="actions"><button onClick={onClose}>Cancel</button><button className="primary" onClick={openLibrary}>Open agent library</button></div>
+      </> : (
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          // With "existing", the main process opens the folder picker. null = the user cancelled, so stay here.
+          void act(async () => { const a = await api.standaloneAdd({ templateId, name: name.trim(), folderMode: mode }); if (a) onAdded(a); });
+        }}>
+          <p className="hint">Works on its own, outside any project. It has no branch to merge and no team.</p>
+          <label className="field"><span>Agent</span>
+            <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+          <label className="field"><span>Name</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <fieldset className="field">
+            <legend>Folder</legend>
+            <label className="check"><input type="radio" name="folder-mode" checked={mode === 'private'} onChange={() => setMode('private')} /> App-managed private folder</label>
+            <label className="check"><input type="radio" name="folder-mode" checked={mode === 'existing'} onChange={() => setMode('existing')} /> Use an existing folder</label>
+            <small className="hint">{mode === 'private' ? 'The app makes an empty folder for this agent.' : 'You pick the folder when you add. The agent can only write inside it.'}</small>
+          </fieldset>
+          <div className="actions"><button type="button" onClick={onClose}>Cancel</button>
+            <button className="primary" disabled={busy || !name.trim()}>{mode === 'existing' ? 'Choose folder…' : 'Add standalone agent'}</button></div>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: StandaloneAgent; state: AppState; yolo: boolean; onDeleted: () => void }) {
+  const [tab, setTab] = useState<'activity' | 'graph' | 'memory'>('activity');
+  const [deleting, setDeleting] = useState(false);
+  const instance = asInstance(agent);
+  const template = state.templates.find((t) => t.id === agent.templateId);
+  return (
+    <main className="split one">
+      <section className="pane agent" aria-label={`Standalone agent ${agent.name}`}>
+        <header>
+          <div className="row"><h2 className="clip">{agent.name}</h2><span className="status" data-status={agent.status}>{STATUS[agent.status]}</span></div>
+          <small className="clip" title={agent.folderLabel}>{folderText(agent)}{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
+          <div className="row">
+            <StandaloneYoloSwitch agent={agent} on={yolo} />
+            <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>
+          </div>
+          <div className="tabs" role="tablist">
+            {(['activity', 'graph', 'memory'] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
+            ))}
+          </div>
+        </header>
+        {/* Stays mounted so a half-written task survives switching tabs. */}
+        <div className="tab-body" hidden={tab !== 'activity'}>
+          <Activity agent={instance} approvals={state.approvals.filter((a) => a.instanceId === agent.id)}
+            overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
+        </div>
+        {tab === 'graph' && <div className="tab-body scroll"><AgentGraph agentId={agent.id} /></div>}
+        {tab === 'memory' && <MemoryTab agent={instance} />}
+      </section>
+      {deleting && <DeleteStandalone agent={agent} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
+    </main>
+  );
+}
+
+function DeleteStandalone({ agent, onClose, onDeleted }: { agent: StandaloneAgent; onClose: () => void; onDeleted: () => void }) {
+  const { busy, act } = useAction();
+  const go = (removeFolder: boolean) => act(async () => { await api.standaloneDelete({ id: agent.id, removeFolder }); onClose(); onDeleted(); });
+  const managed = agent.folderKind === 'private';
+  return (
+    <Dialog title={managed ? `Delete ${agent.name}?` : `Forget ${agent.name}?`} onClose={onClose}>
+      {managed ? <>
+        <p>The agent's folder, <code>{agent.folderLabel}</code>, was made by the app. Keep it to look at the files later, or delete it with the agent.</p>
+        <p className="hint">Its tasks, memory and history are removed either way.</p>
+        <div className="actions">
+          <button onClick={onClose}>Cancel</button>
+          <button disabled={busy} onClick={() => go(false)}>Keep folder</button>
+          <button className="danger" disabled={busy} onClick={() => go(true)}>Delete folder</button>
+        </div>
+      </> : <>
+        <p>This forgets the agent in friendship. The folder <code>{agent.folderLabel}</code> is yours and is never deleted.</p>
+        <p className="hint">Its tasks, memory and history are removed.</p>
+        <div className="actions">
+          <button onClick={onClose}>Cancel</button>
+          <button className="danger" disabled={busy} onClick={() => go(false)}>Forget agent</button>
+        </div>
+      </>}
+    </Dialog>
+  );
+}

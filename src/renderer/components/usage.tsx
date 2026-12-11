@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AppState } from '../../shared/api';
-import type { Project, UsageRow } from '../../shared/types';
+import type { Project, StandaloneAgent, UsageRow } from '../../shared/types';
 import { api } from '../client';
 import { NumberInput, useAction, useLive } from '../hooks';
 import { count, money } from '../labels';
@@ -17,12 +17,16 @@ function totals(rows: UsageRow[], by: (r: UsageRow) => [key: string, label: stri
   return [...out.values()];
 }
 
-export function Usage({ state }: { state: AppState }) {
+const SOLO = 'standalone';
+
+export function Usage({ state, standalone }: { state: AppState; standalone: StandaloneAgent[] }) {
   const all = useLive('usage', () => api.usage());
   const [projectId, setProjectId] = useState('');
   if (!all) return <main className="page" />;
-  const rows = projectId ? all.filter((r) => r.projectId === projectId) : all;
+  const isSolo = (r: UsageRow) => standalone.some((a) => a.id === r.agentId);
+  const rows = projectId === SOLO ? all.filter(isSolo) : projectId ? all.filter((r) => r.projectId === projectId && !isSolo(r)) : all;
   const project = (id: string) => state.projects.find((p) => p.id === id)?.name ?? 'Unknown';
+  const place = (r: UsageRow): [string, string] => isSolo(r) ? [SOLO, 'Standalone agents'] : [r.projectId, project(r.projectId)];
   const costly = (a: Total, b: Total) => b.cost - a.cost || b.output - a.output;
   return (
     <main className="page">
@@ -31,19 +35,20 @@ export function Usage({ state }: { state: AppState }) {
         <select className="inline" aria-label="Project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
           <option value="">All projects</option>
           {state.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {standalone.length > 0 && <option value={SOLO}>Standalone agents</option>}
         </select>
       </div>
       <p className="hint">On a Claude subscription, costs are estimates of what the API would charge.</p>
       {rows.length === 0 ? <p className="hint">Nothing used yet.</p> : <>
-        <Table title="By project" rows={totals(rows, (r) => [r.projectId, project(r.projectId)]).sort(costly)} />
-        <Table title="By agent" rows={totals(rows, (r) => [r.agentId, projectId ? r.agent : `${r.agent} (${project(r.projectId)})`]).sort(costly)} />
+        <Table title="By project" rows={totals(rows, place).sort(costly)} />
+        <Table title="By agent" rows={totals(rows, (r) => [r.agentId, projectId ? r.agent : `${r.agent} (${place(r)[1]})`]).sort(costly)} />
         <Table title="By model" rows={totals(rows, (r) => [r.model, r.model]).sort(costly)} />
         <Table title="By day" rows={totals(rows, (r) => [r.day, r.day])} />
       </>}
       <h3>Project budgets</h3>
       <p className="hint">At its budget, a project's agents pause and ask you. Limits for single tasks are in the agent library and Settings.</p>
       {state.projects.length === 0 && <p className="hint">No projects yet.</p>}
-      {state.projects.map((p) => <Budget key={`${p.id}:${p.budgetUsd}`} project={p} spent={all.filter((r) => r.projectId === p.id).reduce((n, r) => n + r.costUsd, 0)} />)}
+      {state.projects.map((p) => <Budget key={`${p.id}:${p.budgetUsd}`} project={p} spent={all.filter((r) => r.projectId === p.id && !isSolo(r)).reduce((n, r) => n + r.costUsd, 0)} />)}
     </main>
   );
 }
