@@ -118,8 +118,8 @@ function StandalonePermissions({ agent }: { agent: StandaloneAgent }) {
   return (
     <div className="scroll narrow">
       <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
-      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
       <ReadAccess agent={agent} mode={modes.read_extra ?? 'ask'} network={modes.network ?? 'ask'} />
+      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
       <div className="actions">
         <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
       </div>

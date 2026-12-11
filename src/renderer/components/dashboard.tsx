@@ -210,8 +210,8 @@ function AgentSettings({ agent, template }: { agent: AgentInstance; template: Ag
     <div className="scroll narrow">
       <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
       {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
       <ReadAccess agent={agent} mode={{ ...base.modes, ...draft.modes }.read_extra ?? 'ask'} network={{ ...base.modes, ...draft.modes }.network ?? 'ask'} />
+      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
       <div className="actions">
         <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
       </div>
