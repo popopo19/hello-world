@@ -1,7 +1,7 @@
 import type {
   ActivityGraph, CheckpointInfo, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
-  FolderKind, StandaloneAgent, YoloAgent,
+  FolderKind, ReadGrant, StandaloneAgent, YoloAgent,
 } from './types';
 
 export interface AppState {
@@ -70,6 +70,12 @@ export interface Api {
   previewRestore(agentId: string, checkpointId: string): RestorePreview;
   /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
   restoreCheckpoint(req: { agentId: string; checkpointId: string; confirm: true; stopFirst?: boolean }): void;
+  /** Extra read access: the read-only folders and files the user chose for one agent (project or standalone). Templates never carry paths. */
+  readGrantList(agentId: string): ReadGrant[];
+  /** Opens the native folder or file picker in the main process (the window never sends a path). null = cancelled. Refusals throw, saying why. */
+  readGrantAdd(req: { agentId: string; kind: 'folder' | 'file' }): ReadGrant | null;
+  /** Takes effect at once, even in the middle of a run. `path` is one shown by readGrantList. */
+  readGrantRemove(req: { agentId: string; path: string }): void;
   /** Ids of the projects with YOLO mode on. */
   yoloList(): string[];
   /** Turning on needs confirm === true. Returns the projects with YOLO on. */

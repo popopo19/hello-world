@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ReadRoot } from '../permissions/paths';
+import { isSecretName } from '../permissions/secrets';
 
 /** Base for every sandbox: system files read-only, empty home and /tmp, no inherited environment. */
 function base(network: boolean): string[] {
@@ -36,6 +38,46 @@ function projectArgs(folder?: string): string[] {
   return ['--ro-bind', folder, folder, ...(!stat ? [] : stat.isDirectory() ? ['--tmpfs', dotGit] : ['--ro-bind', '/dev/null', dotGit])];
 }
 
+const SCAN_LIMIT = 100_000;
+
+/**
+ * The git data and secret-looking files (and folders) inside a granted folder, which must not be readable through the grant.
+ * Links are not followed. complete = false: the folder has more than SCAN_LIMIT entries, so it was not fully checked.
+ */
+export function hiddenInGrant(root: string): { hide: { path: string; dir: boolean }[]; complete: boolean } {
+  const hide: { path: string; dir: boolean }[] = [];
+  const queue = [root];
+  let seen = 0;
+  for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (++seen > SCAN_LIMIT) return { hide, complete: false };
+      const full = path.join(dir, e.name);
+      if (e.isSymbolicLink()) continue;
+      if (e.name === '.git' || isSecretName(e.name)) {
+        if (e.isDirectory() || e.isFile()) hide.push({ path: full, dir: e.isDirectory() });
+      } else if (e.isDirectory()) queue.push(full);
+    }
+  }
+  return { hide, complete: true };
+}
+
+/**
+ * Extra read access: each folder or file, read-only, at the SAME absolute path as on the host (so what the agent is told and what it
+ * sees agree). In a folder, .git and secret-looking files are covered by an empty file or folder. A path that is gone is skipped, and
+ * so is a folder too big to check. `roots` must be real locations that were checked just now (ReadGrants.active).
+ */
+export function readGrantArgs(roots: ReadRoot[] = []): string[] {
+  return roots.flatMap((r) => {
+    if (!path.isAbsolute(r.path) || !fs.existsSync(r.path)) return [];
+    if (r.kind === 'file') return ['--ro-bind', r.path, r.path];
+    const scan = hiddenInGrant(r.path);
+    if (!scan.complete) return [];
+    return ['--ro-bind', r.path, r.path, ...scan.hide.flatMap((h) => (h.dir ? ['--tmpfs', h.path] : ['--ro-bind', '/dev/null', h.path]))];
+  });
+}
+
 function worktreeArgs(worktree: string, writable: boolean): string[] {
   const dotGit = path.join(worktree, '.git');
   // A standalone agent's folder has no .git, so there is nothing to protect (and nothing to bind).
@@ -52,11 +94,13 @@ export interface CommandSandbox {
   /** The user's project folder, if the agent may read it. */
   projectFolder?: string;
   toolPaths?: string[];
+  /** Extra read access, read-only. Real locations, checked just now. */
+  readRoots?: ReadRoot[];
 }
 
 export function commandSandboxArgs(s: CommandSandbox, command: string): string[] {
   return [
-    ...base(s.network), ...toolPathArgs(s.toolPaths), ...projectArgs(s.projectFolder),
+    ...base(s.network), ...toolPathArgs(s.toolPaths), ...readGrantArgs(s.readRoots), ...projectArgs(s.projectFolder),
     ...(s.gitCommonDir ? ['--ro-bind', s.gitCommonDir, s.gitCommonDir, '--setenv', 'GIT_OPTIONAL_LOCKS', '0'] : []),
     ...worktreeArgs(s.worktree, s.writable),
     '/usr/bin/bash', '-c', command,
@@ -71,6 +115,7 @@ export interface RuntimeSandbox {
   /** Files in the worktree that appear empty. */
   hidden?: string[];
   toolPaths?: string[];
+  readRoots?: ReadRoot[];
   env: Record<string, string>;
   roBinds: [from: string, to: string][];
   binds: [from: string, to: string][];
@@ -87,6 +132,7 @@ export function runtimeSandboxArgs(s: RuntimeSandbox, argv: string[]): string[] 
     ...s.binds.flatMap(([from, to]) => ['--bind', from, to]),
     ...s.roBinds.flatMap(([from, to]) => ['--ro-bind', from, to]),
     ...(s.toolPaths?.length ? toolPathArgs(s.toolPaths) : []),
+    ...readGrantArgs(s.readRoots),
     ...(s.worktree ? worktreeArgs(s.worktree, !s.readOnly) : ['--chdir', '/tmp']),
     ...(s.hidden ?? []).flatMap((f) => ['--ro-bind', '/dev/null', f]),
     ...Object.entries(s.env).flatMap(([k, v]) => ['--setenv', k, v]),

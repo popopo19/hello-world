@@ -4,6 +4,7 @@ import type { AccessMode, AgentInstance, AuditEntry, Capability, PermissionSet }
 import { access, commandAccess, effectivePermissions } from './capabilities';
 import { Yolo } from './yolo';
 import { checkPath, type PathCheck, projectFolder } from './paths';
+import type { ReadGrants } from './read-grants';
 
 export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
@@ -23,7 +24,7 @@ export const NEEDS_A_PROJECT: Capability[] = [
  * Hard rules first (never grantable), then grants, then the user.
  */
 export class PermissionGate {
-  constructor(private store: Store, private approvals: Approvals) {}
+  constructor(private store: Store, private approvals: Approvals, private grants: ReadGrants) {}
 
   async authorize(runId: string, action: Action, signal?: AbortSignal): Promise<Verdict> {
     const run = this.store.getRun(runId);
@@ -136,7 +137,8 @@ export class PermissionGate {
   private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>): PathCheck {
     // A standalone agent has no project folder to read: only its own folder.
     const shared = instance.folderKind ? null : projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath);
-    return checkPath(instance.worktreePath, a.path, a.op, shared);
+    // Read-only grants chosen by the user for this agent, checked fresh on every action.
+    return checkPath(instance.worktreePath, a.path, a.op, shared, a.op === 'read' ? this.grants.active(instance.id) : []);
   }
 
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
@@ -148,6 +150,7 @@ export class PermissionGate {
         needs.push({ capability, access: access(p, capability) });
         const where = this.checkFile(this.store.getInstance(this.store.getRun(runId).instanceId), action);
         if (where.ok && where.shared) needs.push({ capability: 'read_project', access: access(p, 'read_project') });
+        if (where.ok && where.extra) needs.push({ capability: 'read_extra', access: access(p, 'read_extra') });
         break;
       }
       case 'command':
@@ -180,9 +183,9 @@ export class PermissionGate {
   }
 }
 
-/** YOLO allows what would only have asked. Never what is turned off, and never network. */
+/** YOLO allows what would only have asked. Never what is turned off, never network, and never extra read access. */
 function yoloCovers(needs: { capability: Capability; access: AccessMode }[]): boolean {
-  return needs.every((n) => n.access === 'ask' && n.capability !== 'network');
+  return needs.every((n) => n.access === 'ask' && n.capability !== 'network' && n.capability !== 'read_extra');
 }
 
 function describe(a: Action): string {

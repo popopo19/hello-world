@@ -12,6 +12,7 @@ import { startRunServer } from './mcp/server';
 import { access, effectivePermissions } from './permissions/capabilities';
 import { checkStandaloneFolder, projectFolder } from './permissions/paths';
 import { PermissionGate } from './permissions/gate';
+import { ReadGrants } from './permissions/read-grants';
 import { AiderRuntime } from './runtime/aider';
 import { BuiltinRuntime } from './runtime/builtin';
 import { claudeComplete, ClaudeCodeRuntime } from './runtime/claude-code';
@@ -23,7 +24,7 @@ import { Store } from './store';
 import { Teams } from './teams';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type Run,
+  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
@@ -78,6 +79,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly approvals: Approvals;
   readonly workspaces: Workspaces;
   readonly gate: PermissionGate;
+  /** Extra read access (read-only folders and files), per agent. Only the user changes them. */
+  readonly readGrants: ReadGrants;
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
@@ -99,7 +102,8 @@ export class Orchestrator extends EventEmitter<Events> {
     this.teams = new Teams(this.store);
     this.approvals = new Approvals(this.store);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
-    this.gate = new PermissionGate(this.store, this.approvals);
+    this.readGrants = new ReadGrants(this.store, opts.dataDir);
+    this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);
     this.calls = new Calls(this, this.store, this.approvals, this.settings);
     this.runtimes = opts.runtimes ?? {
       'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
@@ -317,6 +321,22 @@ export class Orchestrator extends EventEmitter<Events> {
   setOverrides(instanceId: string, overrides: PermissionSet): void {
     this.store.setOverrides(instanceId, overrides);
     this.gate.recheckPending();
+  }
+
+  /** Extra read access (project and standalone agents alike). `pick` is the native picker, run in the main process. null = cancelled. */
+  async addReadGrant(agentId: string, pick: () => Promise<string | null>): Promise<ReadGrant | null> {
+    const agent = this.store.getInstance(agentId);
+    const picked = await pick();
+    if (!picked) return null;
+    const grant = this.readGrants.add(agent.id, picked);
+    this.store.audit({ instanceId: agent.id, runId: null, action: `extra read access added: ${grant.path}`, outcome: 'allowed', detail: `By the user. Read-only ${grant.kind}.` });
+    this.gate.recheckPending();
+    return grant;
+  }
+  removeReadGrant(agentId: string, target: string): void {
+    const agent = this.store.getInstance(agentId);
+    this.readGrants.remove(agent.id, target);
+    this.store.audit({ instanceId: agent.id, runId: null, action: `extra read access removed: ${target}`, outcome: 'allowed', detail: 'By the user. Takes effect at once.' });
   }
 
   /** The user's own git actions on an agent's work. */
@@ -552,6 +572,7 @@ export class Orchestrator extends EventEmitter<Events> {
         provider: template.provider, apiKey: await this.opts.apiKey?.(template.provider),
         baseUrl: settings.servers.find((s) => s.id === template.provider)?.baseUrl,
         permissions: this.gate.permissions(run.id), projectFolder: this.readableProject(instance, template), toolPaths: settings.toolPaths,
+        readPaths: this.readableExtra(instance, template),
         ...(remaining !== null ? { maxCostUsd: remaining } : {}),
       };
       if (abort.signal.aborted) return undefined;
@@ -670,9 +691,17 @@ export class Orchestrator extends EventEmitter<Events> {
     return projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath) ?? undefined;
   }
 
+  /** The user's extra read-only folders and files for this agent, unless reading them is turned off. Each read is still checked. */
+  private readableExtra(instance: AgentInstance, template: AgentTemplate): { path: string; kind: 'folder' | 'file' }[] {
+    const p = effectivePermissions(template.permissions, this.store.getInstance(instance.id).overrides);
+    return access(p, 'read_extra') === 'deny' ? [] : this.readGrants.active(instance.id);
+  }
+
   private systemPrompt(instance: AgentInstance, template: AgentTemplate): string {
     const p = effectivePermissions(template.permissions, instance.overrides);
     const folder = this.readableProject(instance, template);
+    // An agent is told only of its own paths, and only what it needs: that they exist and are read-only.
+    const extra = this.readableExtra(instance, template);
     const granted = CAPABILITIES.filter((c) => p.modes[c] === 'allow');
     const standalone = !!instance.folderKind;
     return [
@@ -685,6 +714,8 @@ export class Orchestrator extends EventEmitter<Events> {
       !standalone && access(p, 'read_default_branch') !== 'deny' && "You cannot open other agents' worktrees. To see what one has committed, use read_agent_work.",
       folder &&`The user's own project folder is ${folder}. It can have newer files than your worktree, including ones not in git yet. ` +
       'You can read files there by absolute path (permission: read_project), but never write there. If you cannot find a file in your worktree, look there.',
+      extra.length && `The user also lets you read these, by absolute path and read-only (permission: read_extra): ${extra.map((g) => g.path).join(', ')}. ` +
+      'Git data and files that look like secrets in them are hidden. You can never write there.',
       `Permissions granted: ${granted.join(', ') || 'none'}.` +
       (p.commands.length ? ` Commands you may run: ${p.commands.join(' | ')}.` : '') +
       ' Anything else needs the user: just try it, and the user is asked. If something is blocked or denied, do not look for a way around it; ' +

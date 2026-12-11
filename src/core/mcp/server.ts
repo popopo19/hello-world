@@ -10,6 +10,7 @@ import type { Orchestrator } from '../orchestrator';
 import type { Action, Verdict } from '../permissions/gate';
 import { checkPath, projectFolder } from '../permissions/paths';
 import { access } from '../permissions/capabilities';
+import { isSecretName } from '../permissions/secrets';
 import { runCommand } from '../sandbox/bwrap';
 import { agentIdentity } from '../workspace/git';
 import type { AgentInstance, Capability, Project } from '../../shared/types';
@@ -155,6 +156,8 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         gitCommonDir: !standalone && access(p, 'read_default_branch') === 'allow' ? await app.workspaces.commonDir(project) : undefined,
         projectFolder: access(p, 'read_project') === 'allow' ? sharedFolder() : undefined,
         toolPaths: app.settings.get().toolPaths,
+        // A command's own reads cannot be checked one by one, so these are mounted only while the grant is "Allow". Read fresh now.
+        readRoots: access(p, 'read_extra') === 'allow' ? app.readGrants.active(instance.id) : undefined,
       }, a.command, { timeoutMs: a.timeout_seconds * 1000, signal });
       return { text: [r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), isError: r.exitCode !== 0 };
     }),
@@ -294,11 +297,12 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   if (s.fileTools) {
     const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
     // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
-    const at = (p: string, op: 'read' | 'write') => {
-      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null);
+    const checked = (p: string, op: 'read' | 'write') => {
+      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null, op === 'read' ? app.readGrants.active(instance.id) : []);
       if (!c.ok) throw new Error(c.message);
-      return c.path;
+      return c;
     };
+    const at = (p: string, op: 'read' | 'write') => checked(p, op).path;
     const readText = (p: string) => {
       const full = at(p, 'read');
       if (!fs.statSync(full).isFile()) throw new Error(`${p} is not a file.`);
@@ -340,14 +344,17 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       description: 'List files under a folder, skipping .git and node_modules. Paths are relative to your worktree.', input: { path: z.string().default('.') },
       off: 'read_files', needs: (a) => file('read', 'list_files', a.path),
       run: (a) => inTurn(async () => {
-        const root = at(a.path, 'read');
+        const c = checked(a.path, 'read');
+        const root = c.path;
+        // Inside a read-only grant, git data and secret-looking names are not even listed.
+        const hidden = (name: string) => !!c.extra && (name === '.git' || isSecretName(name));
         const found: string[] = [];
         const top = fs.realpathSync(instance.worktreePath);
         const shown = (full: string) => (full.startsWith(top + '/') ? path.relative(top, full) : full);
         const queue = [root];
         for (let dir = queue.shift(); dir !== undefined && found.length < 1000; dir = queue.shift()) {
           for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-            if (e.name === '.git' || e.name === 'node_modules') continue;
+            if (e.name === '.git' || e.name === 'node_modules' || hidden(e.name)) continue;
             const full = path.join(dir, e.name);
             if (e.isDirectory()) queue.push(full); else found.push(shown(full));
           }

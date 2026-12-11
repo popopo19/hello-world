@@ -18,6 +18,8 @@ export interface RuntimeContext {
   permissions: PermissionSet;
   /** The user's project folder, unless the agent may never read it. Each read is still checked. */
   projectFolder?: string;
+  /** Extra read-only folders and files the user chose for this agent (real locations), unless reading them is turned off. Each read is still checked. */
+  readPaths?: { path: string; kind: 'folder' | 'file' }[];
   /** Stop before spending more than this. */
   maxCostUsd?: number;
   toolPaths: string[];
