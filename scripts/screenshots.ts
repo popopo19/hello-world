@@ -46,6 +46,7 @@ const side = (name: string) => page.locator('.side .nav', { hasText: name });
 const tab = async (name: string) => { await page.getByRole('tab', { name }).click(); };
 
 try {
+  await button('Agent library').click();
   await page.locator('.perm select').first().waitFor();
   await snap('library');
 
@@ -71,8 +72,8 @@ try {
   await page.getByText('Implementer is asking to commit').waitFor();
   await page.locator('.dot[data-state=waiting]').waitFor();
   await snap('agent-approval');
-  await side('Approvals').click();
-  await snap('approvals-inbox');
+  await side('Dashboard').click();
+  await snap('dashboard');
   await side('sample').click();
   await page.locator('.item', { hasText: 'Implementer' }).click();
   await button('Allow once').click();

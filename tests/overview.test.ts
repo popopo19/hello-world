@@ -59,6 +59,19 @@ describe('home overview', () => {
     ]);
   });
 
+  it('warns at exactly 80% of a budget, not just below it', () => {
+    const at = overview(state([project('p', 10)], []), [], [row('p', 'd', 8)], 'd');
+    expect(at.usage.warnings).toEqual([{ projectId: 'p', name: 'P', spent: 8, budget: 10, over: false }]);
+    const below = overview(state([project('p', 10)], []), [], [row('p', 'd', 7.99)], 'd');
+    expect(below.usage.warnings).toEqual([]);
+  });
+
+  it('names an agent whose project is missing "Unknown project", without making a running project', () => {
+    const o = overview(state([project('p')], [agent('x', 'gone', 'running')]), [], [], 'd');
+    expect(o.agentsUp.map((a) => [a.name, a.place])).toEqual([['x', 'Unknown project']]);
+    expect(o.runningProjects).toEqual([]);
+  });
+
   it('formats the local day like the usage rows', () => {
     expect(localDay(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
   });
