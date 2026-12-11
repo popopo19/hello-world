@@ -99,7 +99,7 @@ try {
     await page.getByText('Implementer is asking to commit').waitFor();
     await page.locator('.status', { hasText: 'Needs you' }).first().waitFor();
     await page.locator('.dot[data-state=waiting]').waitFor();
-    assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the inbox, and the project
+    assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the Dashboard, and the project
     await shot('approval');
     await button('Allow once').click();
     await page.getByText('All finished.').waitFor();
@@ -345,6 +345,10 @@ try {
     await button('Save').click();
     await page.locator('.budget button:disabled').waitFor();
     await shot('usage');
+    // The dashboard warns about the budget.
+    await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+    await page.getByRole('status').filter({ hasText: /sample has reached its budget: .* of \$0\.10\./ }).waitFor();
+    await button('Usage').click();
     await button(/^sample/).click();
     await page.locator('.item', { hasText: 'Implementer' }).click();
     await send('hi');
@@ -799,6 +803,7 @@ try {
     assert.notEqual(spent, '$0.00');
     await page.getByLabel('Spent today').waitFor();
     await page.getByRole('list', { name: 'Spend by project' }).getByText('sample').waitFor();
+    await page.getByRole('list', { name: 'Spend by project' }).getByText('Standalone agents').waitFor();
     await shot('dashboard-idle');
     await button('View all').click();
     await page.getByRole('heading', { name: 'Usage', level: 1 }).waitFor();

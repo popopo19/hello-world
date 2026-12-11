@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
@@ -19,7 +20,12 @@ interface HomeProps {
 /** The home page: what waits for you, what is running, and what has been spent. */
 export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage }: HomeProps) {
   const usage = useLive('usage', () => api.usage());
-  const ov = overview(state, standalone, usage ?? [], localDay(new Date()));
+  const [day, setDay] = useState(() => localDay(new Date()));
+  useEffect(() => { // "Today" rolls over at midnight
+    const t = setInterval(() => setDay(localDay(new Date())), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const ov = overview(state, standalone, usage ?? [], day);
   const waiting = state.approvals.length + state.overdue.length;
   const goAgent = (a: AgentUp) => (a.standalone ? openStandalone(a.id) : openAgent(a.projectId, a.id));
   return (
@@ -81,11 +87,13 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
               {ov.usage.moreLines > 0 && <li className="hint">and {ov.usage.moreLines} more</li>}
             </ul>
           )}
-          {ov.usage.warnings.map((w) => (
-            <p key={w.projectId} className="home-warn" role="status">
-              {w.over ? `${w.name} has reached its budget` : `${w.name} is close to its budget`}: {money(w.spent)} of {money(w.budget)}.
-            </p>
-          ))}
+          <div role="status">
+            {ov.usage.warnings.map((w) => (
+              <p key={w.projectId} className="home-warn">
+                {w.over ? `${w.name} has reached its budget` : `${w.name} is close to its budget`}: {money(w.spent)} of {money(w.budget)}.
+              </p>
+            ))}
+          </div>
         </>}
       </section>
     </main>
