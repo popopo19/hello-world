@@ -72,13 +72,12 @@ export class PermissionGate {
 
     const needs = this.missing(runId, action);
     const missing = needs.map((m) => m.capability);
-    if (!missing.length) { log('allowed'); this.allowed(runId, action); return { ok: true }; }
+    if (!missing.length) { log('allowed'); return { ok: true }; }
 
     if (this.yolo.has(instance.projectId) && yoloCovers(needs)) {
       const late = stop(); // decided; check again that nothing was revoked meanwhile
       if (late && !late.ok) return refuse(late);
       log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
-      this.allowed(runId, action, { autoAllowed: true });
       return { ok: true };
     }
 
@@ -105,7 +104,6 @@ export class PermissionGate {
     if (late && !late.ok) return refuse(late);
     if (decision.auto) { // released by YOLO mode: leaves no grant behind
       log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
-      this.allowed(runId, action, { autoAllowed: true });
       return { ok: true };
     }
     if (action.kind === 'access') {
@@ -114,13 +112,11 @@ export class PermissionGate {
       this.grants.approve(instance.id, v, action.write);
       log('approved', `remembered: ${action.write ? 'read and write' : 'read-only'} ${v.kind}`);
       this.recheckPending();
-      this.allowed(runId, action);
       return { ok: true };
     }
     if (decision.scope === 'always') this.remember(instance.id, runId, action, missing);
     if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
     log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
-    this.allowed(runId, action);
     return { ok: true };
   }
 
@@ -143,11 +139,6 @@ export class PermissionGate {
     }
   }
 
-  /** Told of every action that was allowed (never denied, blocked or still waiting). Cannot affect the verdict. */
-  onAllowed?: (runId: string, action: Action, how?: { autoAllowed?: boolean }) => void;
-  private allowed(runId: string, action: Action, how?: { autoAllowed?: boolean }): void {
-    try { this.onAllowed?.(runId, action, how); } catch { /* the graph is a record, not a gate */ }
-  }
 
   /** Read fresh every time, so a revoked grant takes effect in the middle of a run. */
   permissions(runId: string): PermissionSet {

@@ -180,35 +180,6 @@ export interface UsageRow {
   standalone?: true;
   inputTokens: number; outputTokens: number; cachedTokens: number; costUsd: number;
 }
-// Activity graph (milestone 7)
-export type GraphEventKind = 'read' | 'write' | 'update' | 'delete' | 'command' | 'commit' | 'message' | 'call' | 'task';
-export interface GraphNode {
-  id: string; kind: 'user' | 'agent' | 'group' | 'event'; agentId?: string;
-  /** Plain string; agent-written text, so the window shows it as Markdown. */
-  label: string;
-  eventKind?: GraphEventKind; groupId?: string; at: number; checkpointId?: string;
-  /** Rewound away: kept in the database, but hidden by default. */
-  discarded?: boolean; running?: boolean;
-  /** An event that YOLO mode allowed without asking. */
-  autoAllowed?: boolean;
-}
-export interface GraphEdge {
-  id: string; from: string; to: string; kind: 'contains' | 'request' | 'call' | 'task' | 'next';
-  /** The edge comes from history that was rewound. */
-  fromDiscarded?: boolean;
-}
-export interface ActivityGraph { nodes: GraphNode[]; edges: GraphEdge[] }
-/** The newest checkpoint still standing, for offering "resume from the last checkpoint" (for example after a crash). */
-/** restoredAt: when the user last restored this agent to any checkpoint (null = never). */
-export interface CheckpointInfo { checkpointId: string; groupLabel: string; at: number; restoredAt: number | null }
-export interface RestorePreview {
-  groupsLost: number; filesChanged: number; commitsLost: number; handedTasks: number; callsInFlight: number;
-  agentRunning: boolean; description: string;
-  /** True for an agent in a folder the user picked: files they changed themselves may be removed or overwritten. */
-  includesUserFiles: boolean;
-  /** True for a standalone agent (no project); its description already says what stays. */
-  standalone: boolean;
-}
 
 export interface Price { input: number; output: number; cached: number }
 export interface Settings {

@@ -86,23 +86,11 @@ try {
   await snap('agent-markdown');
 
   await tab('Changes'); await page.getByText('+hello').waitFor(); await snap('agent-changes');
-  await tab('Graph');
-  await page.locator('.gbox.group').first().waitFor();
-  await page.locator('.gbox.group').first().getByRole('button', { name: /Show actions/ }).click();
-  await page.locator('.gbox.event, .gbox.reads').first().waitFor();
-  await snap('agent-graph');
-  await page.locator('.gbox.group').first().getByRole('button', { name: 'Restore to here' }).click();
-  await page.getByRole('dialog', { name: 'Restore to here' }).getByText('What stays:', { exact: true }).waitFor();
-  await snap('restore-dialog');
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await tab('Permissions'); await snap('agent-permissions');
   await tab('Memory'); await page.locator('.entry').first().waitFor(); await snap('agent-memory');
   await tab('Activity');
 
   await side('sample').click();
-  await button('Activity graph').click();
-  await page.locator('.gbox.user').waitFor();
-  await snap('project-graph');
   await button('Calls').click(); await snap('calls');
   await button('Message board').click();
   await page.getByLabel('New post').fill('Release on Friday.');
