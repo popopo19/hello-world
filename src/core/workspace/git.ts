@@ -194,8 +194,17 @@ export class Workspaces {
     if (nested) throw new Error(`Cannot commit: ${nested} is a nested git repository. Remove it first.`);
     const head = (await inTree(t, ['symbolic-ref', 'HEAD'])).trim();
     if (head !== `refs/heads/${t.branch}`) throw new Error(`Cannot commit: the worktree is on ${head}, not ${t.branch}.`);
+    const merging = fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'));
+    if (merging) {
+      const left = [];
+      for (const f of (await inTree(t, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean)) {
+        const full = path.join(t.worktreePath, f);
+        if (fs.lstatSync(full, { throwIfNoEntry: false })?.isFile() && /^(<{7}|>{7}) /m.test(fs.readFileSync(full, 'utf8'))) left.push(f);
+      }
+      if (left.length) throw new Error(`Cannot commit: conflicts are still marked in ${left.join(', ')}.`);
+    }
     await inTree(t, ['add', '-A', '--', '.', ':(exclude,top).aider*']);
-    if (!(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
+    if (!merging && !(await inTree(t, ['diff', '--cached', '--name-only', '--ignore-submodules=all'])).trim()) throw new Error('Nothing to commit.');
     await inTree(t, ['commit', '--quiet', '--no-verify', '-F', '-'], {
       input: message,
       env: identityEnv(author),
@@ -239,7 +248,7 @@ export class Workspaces {
    * Merges an agent's branch into the default branch. The merge is worked out without touching any
    * files, so a conflict changes nothing.
    */
-  async merge(project: Project, branch: string, author: Identity): Promise<string> {
+  async merge(project: Project, branch: string, author: Identity, squash = false): Promise<string> {
     const inRepo = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => git(args, { cwd: project.repoPath, ...o });
     const target = `refs/heads/${project.defaultBranch}`;
     const base = (await inRepo(['rev-parse', target])).trim();
@@ -252,10 +261,10 @@ export class Workspaces {
       if (!(e instanceof GitError) || e.code !== 1) throw e;
       const files = e.stdout.split('\n\n')[0]!.split('\n').slice(1).filter(Boolean);
       throw new Error(`${branch} conflicts with ${project.defaultBranch} in: ${files.join(', ')}. Nothing was changed. ` +
-        `Resolve it by running "git merge ${branch}" in ${project.repoPath}, or ask the agent to fix it after updating from ${project.defaultBranch}.`);
+        `The agent on that branch can fix it: update_branch, resolve the marked files, git_commit. Or run "git merge ${branch}" in ${project.repoPath}.`);
     }
-    const commit = (await inRepo(['commit-tree', tree, '-p', base, '-p', tip, '-F', '-'], {
-      input: `Merge branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
+    const commit = (await inRepo(['commit-tree', tree, '-p', base, ...(squash ? [] : ['-p', tip]), '-F', '-'], {
+      input: `${squash ? 'Squash' : 'Merge'} branch '${branch}' into ${project.defaultBranch}\n`, env: identityEnv(author),
     })).trim();
     await this.advance(project, base, commit);
     return commit.slice(0, 8);
@@ -289,13 +298,42 @@ export class Workspaces {
     const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
       .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
     if (checkout) {
-      if ((await git(['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all'], { cwd: checkout })).trim()) {
-        throw new Error(`${checkout} has uncommitted changes. Commit or stash them, then try again.`);
+      // git itself refuses, changing nothing, if this would touch a file with uncommitted changes. Other changes can stay.
+      try { await git(['merge', '--ff-only', '--no-autostash', '--quiet', commit], { cwd: checkout }); } catch (e) {
+        if (!/would be overwritten|not uptodate|local changes/i.test((e as Error).message)) throw e;
+        throw new Error(`${checkout} has uncommitted changes to files this merge changes. Commit or stash them, then try again. ${(e as Error).message}`);
       }
-      await git(['merge', '--ff-only', '--quiet', commit], { cwd: checkout });
     } else {
       await inRepo(['update-ref', target, commit, base]);
     }
+  }
+
+  /**
+   * Brings a branch (the default one unless named) into the agent's own, for an agent that cannot run git itself. Conflicts are left in
+   * the files, marked, for the agent to resolve; committing then finishes the merge. Returns the conflicted files.
+   */
+  async update(project: Project, t: Tree, author: Identity, from?: string): Promise<{ from: string; conflicts: string[]; head: string }> {
+    const source = from ?? project.defaultBranch;
+    if (fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'))) throw new Error('A merge is already under way here. Resolve the marked files and use git_commit, or cancel it with update_branch and cancel: true.');
+    if ((await this.status(t)).trim()) throw new Error('You have uncommitted changes. Commit them first.');
+    const nested = await findNestedGit(t);
+    if (nested) throw new Error(`${nested} is a nested git repository. Remove it first.`);
+    const head = async () => (await inTree(t, ['rev-parse', '--short', 'HEAD'])).trim();
+    try {
+      await inTree(t, ['merge', '--no-edit', '--no-autostash', '--quiet', '-m', `Merge branch '${source}' into ${t.branch}`, `refs/heads/${source}`], { env: identityEnv(author) });
+    } catch (e) {
+      const conflicts = (await inTree(t, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+      if (conflicts.length) return { from: source, conflicts, head: await head() };
+      await inTree(t, ['merge', '--abort']).catch(() => {});
+      throw e;
+    }
+    return { from: source, conflicts: [], head: await head() };
+  }
+
+  /** Gives up a merge that update left for the agent to finish. Everything is as it was before it. */
+  async cancelUpdate(t: Tree): Promise<void> {
+    if (!fs.existsSync(path.join(t.gitDir, 'MERGE_HEAD'))) throw new Error('There is no merge under way.');
+    await inTree(t, ['merge', '--abort']);
   }
 
   /** Replays the agent's work on top of the latest default branch. A conflict changes nothing. */
@@ -433,6 +471,7 @@ export class Workspaces {
       }
     }
     if (t.folderKind) return; // no branch or index to move
+    await inTree(t, ['merge', '--quit']).catch(() => {}); // a half-done merge must not be finished by the next commit
     await inTree(t, ['update-ref', `refs/heads/${t.branch}`, o.branchHead]);
     await inTree(t, ['read-tree', o.branchHead]); // the real index matches the branch again; the files show as uncommitted changes
   }

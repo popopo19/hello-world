@@ -13,8 +13,8 @@ export const networkWarning = (paths: string[]) =>
   `This agent can read ${paths.join(', ')} and can use the network, so it could send what it reads elsewhere.`;
 
 /**
- * One agent's extra read access: read-only folders and files outside its own, picked by the user with the system's picker (the window
- * never sends a typed path). It is per agent, kept apart from the template, and the agent cannot see or change it.
+ * One agent's extra access: folders and files outside its own, picked by the user with the system's picker (read-only; the window
+ * never sends a typed path) or asked for by the agent and approved. It is per agent, kept apart from the template.
  * `mode` is the agent's Extra read access setting and `network` its Use the network setting, both as they stand now.
  */
 export function ReadAccess({ agent, mode, network }: { agent: { id: string; name: string }; mode: AccessMode; network: AccessMode }) {
@@ -31,10 +31,10 @@ export function ReadAccess({ agent, mode, network }: { agent: { id: string; name
   const risky = network === 'allow' && mode !== 'deny' && usable(list).length > 0;
   return (
     <section className="read-access" aria-label="Extra read access">
-      <h3>Folders and files it can read</h3>
+      <h3>Folders and files it can use</h3>
       <p className="hint">
-        Read-only, outside {agent.name}'s own folder. You pick each one; the agent cannot see, add or widen this list.
-        {mode === 'deny' ? ' Extra read access is set to Never, so none of these can be read.' : mode === 'ask' ? ' Each read asks you first.' : ''}
+        Outside {agent.name}'s own folder. Pick them here (read-only), or approve one when the agent asks.
+        {mode === 'deny' ? ' Extra read access is set to Never, so none of these can be read.' : mode === 'ask' ? ' Reads from ones you picked ask first; ones you approved do not.' : ''}
       </p>
       {risky && <ul className="notes" aria-label="Network warning"><li>{networkWarning(usable(list).map((g) => g.path))}</li></ul>}
       {list.length === 0
@@ -44,7 +44,7 @@ export function ReadAccess({ agent, mode, network }: { agent: { id: string; name
             <li key={g.path}>
               <div className="path-main">
                 <code title={g.path}>{g.path}</code>
-                <small>{g.kind === 'folder' ? 'Folder' : 'File'}</small>
+                <small>{g.kind === 'folder' ? 'Folder' : 'File'}, {g.write ? 'read and write' : 'read-only'}{g.approved && ', approved when it asked'}</small>
                 {g.missing && <small className="bad">Missing: skipped when the agent starts</small>}
                 {g.refused && <small className="bad">{g.refused}</small>}
                 {g.tooLarge && <small className="bad">Too large, not usable: it has too many files to check for secrets. Pick a smaller folder.</small>}

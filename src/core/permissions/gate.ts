@@ -1,7 +1,9 @@
+import path from 'node:path';
 import type { Approvals } from '../approvals';
 import type { Store } from '../store';
 import type { AccessMode, AgentInstance, AuditEntry, Capability, PermissionSet } from '../../shared/types';
 import { access, commandAccess, effectivePermissions } from './capabilities';
+import { programsToAllow } from './commands';
 import { Yolo } from './yolo';
 import { checkPath, type PathCheck, projectFolder } from './paths';
 import type { ReadGrants } from './read-grants';
@@ -9,7 +11,9 @@ import type { ReadGrants } from './read-grants';
 export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
   | { kind: 'command'; command: string; network: boolean; reason: string }
-  | { kind: 'capability'; capability: Capability; summary: string; reason: string };
+  | { kind: 'capability'; capability: Capability; summary: string; reason: string }
+  /** Asking to use a folder or file outside the sandbox. Approved once, it is remembered. */
+  | { kind: 'access'; path: string; write: boolean; reason: string };
 
 export type Verdict = { ok: true } | { ok: false; message: string };
 
@@ -29,11 +33,27 @@ export class PermissionGate {
   async authorize(runId: string, action: Action, signal?: AbortSignal): Promise<Verdict> {
     const run = this.store.getRun(runId);
     const instance = this.store.getInstance(run.instanceId);
+    let refusal: string | null = null;
+    if (action.kind === 'access') {
+      // From here on it is about the real location, which is what the user is shown.
+      const v = this.grants.vet(instance.id, action.path.startsWith('~') ? action.path : path.resolve(instance.worktreePath, action.path), action.write);
+      if (v.ok) action = { ...action, path: v.path }; else refusal = v.reason;
+    }
     const summary = describe(action);
     const log = (outcome: AuditEntry['outcome'], detail = '', autoAllowed = false) =>
       this.store.audit({ instanceId: instance.id, runId, action: summary, outcome, detail, ...(autoAllowed ? { autoAllowed } : {}) });
 
-    const hardRule = () => action.kind === 'file' ? this.checkFile(instance, action) : null;
+    const hardRule = (): { ok: true } | { ok: false; message: string } | null => {
+      if (action.kind === 'file') {
+        const c = this.checkFile(instance, action);
+        if (c.ok || !/outside your worktree|read-only for you/.test(c.message) || access(this.permissions(runId), 'read_extra') === 'deny') return c;
+        return { ok: false, message: `${c.message} If you need it, ask the user with request_access.` };
+      }
+      if (action.kind !== 'access') return null;
+      if (refusal) return { ok: false, message: `Blocked: ${refusal}` };
+      const v = this.grants.vet(instance.id, action.path, action.write); // again: a link may have been swapped in
+      return v.ok && v.path !== action.path ? { ok: false, message: 'Blocked: that path changed while you waited.' } : v.ok ? v : { ok: false, message: `Blocked: ${v.reason}` };
+    };
     const stop = (): Verdict | null => {
       if (signal?.aborted || this.store.getRun(runId).status !== 'running') return blocked('Blocked: this run has ended.');
       const rule = hardRule();
@@ -62,10 +82,14 @@ export class PermissionGate {
       return { ok: true };
     }
 
+    const target: Action = action;
     const ask = () => this.approvals.request({
       kind: 'permission', projectId: instance.projectId, instanceId: instance.id, runId, summary,
       reason: 'reason' in action ? action.reason : '',
-      payload: { missing, action },
+      payload: {
+        missing, action: target,
+        ...(target.kind === 'command' ? { programs: programsToAllow(this.permissions(runId).commands, target.command) } : {}),
+      },
     }, signal);
     const stale = (d: Awaited<ReturnType<typeof ask>>) => d.approved && !!d.auto && !this.yolo.has(instance.projectId);
     let decision = await ask();
@@ -84,7 +108,16 @@ export class PermissionGate {
       this.allowed(runId, action, { autoAllowed: true });
       return { ok: true };
     }
-    if (decision.scope === 'always') this.remember(instance.id, action, missing);
+    if (action.kind === 'access') {
+      const v = this.grants.vet(instance.id, action.path, action.write);
+      if (!v.ok) return refuse({ ok: false, message: `Blocked: ${v.reason}` });
+      this.grants.approve(instance.id, v, action.write);
+      log('approved', `remembered: ${action.write ? 'read and write' : 'read-only'} ${v.kind}`);
+      this.recheckPending();
+      this.allowed(runId, action);
+      return { ok: true };
+    }
+    if (decision.scope === 'always') this.remember(instance.id, runId, action, missing);
     if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
     log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
     this.allowed(runId, action);
@@ -138,7 +171,7 @@ export class PermissionGate {
     // A standalone agent has no project folder to read: only its own folder.
     const shared = instance.folderKind ? null : projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath);
     // Read-only grants chosen by the user for this agent, checked fresh on every action.
-    return checkPath(instance.worktreePath, a.path, a.op, shared, a.op === 'read' ? this.grants.active(instance.id) : []);
+    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id));
   }
 
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
@@ -147,10 +180,20 @@ export class PermissionGate {
     switch (action.kind) {
       case 'file': {
         const capability = action.op === 'read' ? 'read_files' : 'write_files';
-        needs.push({ capability, access: access(p, capability) });
         const where = this.checkFile(this.store.getInstance(this.store.getRun(runId).instanceId), action);
+        // Approved when the agent asked: not asked again, though "Never" still blocks.
+        const settled = (c: Capability): AccessMode => (where.ok && where.approved && access(p, c) === 'ask' ? 'allow' : access(p, c));
+        needs.push({ capability, access: settled(capability) });
         if (where.ok && where.shared) needs.push({ capability: 'read_project', access: access(p, 'read_project') });
-        if (where.ok && where.extra) needs.push({ capability: 'read_extra', access: access(p, 'read_extra') });
+        if (where.ok && where.extra) needs.push({ capability: 'read_extra', access: settled('read_extra') });
+        break;
+      }
+      case 'access': {
+        const { instanceId } = this.store.getRun(runId);
+        const off = (['read_extra', 'read_files', ...(action.write ? ['write_files' as const] : [])] as const).filter((c) => access(p, c) === 'deny');
+        if (off.length) needs.push(...off.map((capability) => ({ capability, access: 'deny' as const })));
+        // Always the user's call the first time, even where Extra read access is Allow: nobody has seen this path yet.
+        else if (!this.grants.approved(instanceId, action.path, action.write)) needs.push({ capability: 'read_extra', access: 'ask' });
         break;
       }
       case 'command':
@@ -169,13 +212,16 @@ export class PermissionGate {
     this.recheckPending();
   }
 
-  private remember(instanceId: string, action: Action, missing: Capability[]): void {
+  private remember(instanceId: string, runId: string, action: Action, missing: Capability[]): void {
     const { overrides } = this.store.getInstance(instanceId);
     for (const capability of missing) {
-      // "Always" on one command allows that exact command, not every command.
+      // "Always" on a command allows the programs it runs, however they are used. Never the network along with them.
+      if (capability === 'network' && missing.includes('run_commands')) continue;
       if (capability === 'run_commands' && action.kind === 'command') {
         // One ending in " *" would be saved as a wildcard, which is more than was approved.
-        if (!action.command.trim().endsWith(' *')) overrides.commands.push(action.command.trim());
+        const programs = programsToAllow(this.permissions(runId).commands, action.command);
+        if (programs) overrides.commands.push(...programs.map((p) => `${p} *`).filter((e) => !overrides.commands.includes(e)));
+        else if (!action.command.trim().endsWith(' *')) overrides.commands.push(action.command.trim());
       } else overrides.modes[capability] = 'allow';
     }
     this.store.setOverrides(instanceId, overrides);
@@ -193,5 +239,6 @@ function describe(a: Action): string {
     case 'file': return `${a.tool} ${a.path}`;
     case 'command': return `run${a.network ? ' with network' : ''}: ${a.command}`;
     case 'capability': return a.summary;
+    case 'access': return `${a.write ? 'read and write' : 'read'} ${a.path}`;
   }
 }

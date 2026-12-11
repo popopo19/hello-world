@@ -190,12 +190,17 @@ export class Store {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
   // Extra read access: per agent instance, never per template.
-  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number }[] {
-    return this.all('SELECT path, kind, added_at FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
-      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at }));
+  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number; approved: boolean; write: boolean }[] {
+    return this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
+      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at, approved: !!r.approved, write: !!r.writable }));
   }
   addReadPath(instanceId: string, p: string, kind: 'folder' | 'file'): void {
     this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', instanceId, p, kind, Date.now());
+  }
+  /** Access the user approved when the agent asked. Never narrows what is already there. */
+  approveReadPath(instanceId: string, p: string, kind: 'folder' | 'file', write: boolean): void {
+    this.exec(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,1,?)
+      ON CONFLICT (instance_id, path) DO UPDATE SET approved = 1, writable = MAX(writable, excluded.writable)`, instanceId, p, kind, Date.now(), write ? 1 : 0);
   }
   /** True if it was there. */
   removeReadPath(instanceId: string, p: string): boolean {

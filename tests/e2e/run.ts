@@ -459,18 +459,12 @@ try {
     await page.getByText('Helper says the answer is 42.').waitFor();
     await shot('report');
   });
-  await step('allowing a command offers to add it to the approved list', async () => {
+  await step('always allowing a command allows every use of that program', async () => {
     await send('command');
     await page.getByText('asking to run a command').waitFor();
-    assert.equal(await button('Always allow').count(), 0);
-    await page.getByLabel(/approved commands/).check();
-    assert.equal(await page.getByLabel('Command to approve').inputValue(), 'echo one');
-    await page.getByLabel('Command to approve').fill('ls');
-    await page.getByText(/does not cover the command above/).waitFor();
-    await page.getByLabel('Command to approve').fill('echo *');
-    await page.getByText(/with any plain arguments\.$/).waitFor();
+    await button('Allow once').waitFor();
     await shot('command');
-    await button('Allow and add').click();
+    await button('Always allow echo').click();
     await page.getByText(/^Done in/).last().waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
@@ -787,7 +781,7 @@ try {
     await approvals.getByText('Dash is asking to run a command').waitFor();
     await approvals.getByText(/^sample, /).waitFor();
     await approvals.getByText(/^Standalone agent, /).waitFor();
-    await approvals.getByLabel(/approved commands/).waitFor(); // the same card, with the approved-commands option
+    await approvals.getByRole('button', { name: 'Always allow echo' }).waitFor(); // the same card
     assert.deepEqual(await side('Dashboard').locator('.badge').allInnerTexts(), ['2']);
     await up.getByRole('button', { name: /Implementer.*sample.*Needs you/ }).waitFor();
     await up.getByRole('button', { name: /Dash.*Standalone.*Needs you/ }).waitFor();
@@ -873,7 +867,7 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await side('Reader').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
-    await panel.getByText('Folders and files it can read').waitFor();
+    await panel.getByText('Folders and files it can use').waitFor();
     await panel.getByText('None. Nothing outside its own folder can be read.').waitFor();
     // Add a folder with the picker: the window sends no path, and the list shows what the main process validated.
     await panel.getByRole('button', { name: 'Add folder…' }).click();
