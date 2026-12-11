@@ -38,11 +38,12 @@ export class Store {
   }
 
   // Templates
-  createTemplate(config: TemplateConfig): AgentTemplate {
+  /** hidden: the template of a blank standalone agent. Never in the library. */
+  createTemplate(config: TemplateConfig, hidden = false): AgentTemplate {
     const parsed = parseTemplate(config);
     const id = randomUUID();
     this.db.transaction(() => {
-      this.exec('INSERT INTO agent_templates (id, current_version) VALUES (?, 1)', id);
+      this.exec('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?, 1, ?)', id, hidden ? 1 : 0);
       this.insertVersion(id, 1, parsed);
     })();
     return { ...parsed, id, version: 1 };
@@ -69,18 +70,19 @@ export class Store {
     return { ...parseTemplate(JSON.parse(r.config)), id, version: r.version };
   }
 
-  /** Throws if it has been deleted from the library. */
+  /** Throws if it has been deleted from the library, or is not a library agent at all (a blank agent's hidden template). */
   requireTemplate(id: string): void {
-    if (!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0', id)) throw new Error('That agent is no longer in the library.');
+    if (!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0 AND hidden = 0', id)) throw new Error('That agent is no longer in the library.');
   }
   /** Hidden, not erased: past runs still point at it. */
   archiveTemplate(id: string): void {
     this.exec('UPDATE agent_templates SET archived = 1 WHERE id = ?', id);
   }
   /** Counts deleted ones too. */
-  hasHadTemplates(): boolean { return !!this.one('SELECT 1 FROM agent_templates'); }
+  hasHadTemplates(): boolean { return !!this.one('SELECT 1 FROM agent_templates WHERE hidden = 0'); }
+  isHiddenTemplate(id: string): boolean { return !!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND hidden = 1', id); }
   listTemplates(): AgentTemplate[] {
-    return this.all('SELECT id FROM agent_templates WHERE archived = 0').map((r) => this.getTemplate(r.id))
+    return this.all('SELECT id FROM agent_templates WHERE archived = 0 AND hidden = 0').map((r) => this.getTemplate(r.id))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
   /** Newest first. */
@@ -103,8 +105,10 @@ export class Store {
     return !!this.one('SELECT 1 x FROM projects WHERE id = ? AND standalone = 1', id);
   }
   /** Standalone agent: its hidden bookkeeping row and the agent itself, together. */
-  createStandalone(i: { id: string; templateId: string; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
+  /** A blank agent passes the config for its own hidden template instead of a library template's id. */
+  createStandalone(i: { id: string; templateId: string | { blank: TemplateConfig }; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
     return this.transaction(() => {
+      const templateId = typeof i.templateId === 'string' ? i.templateId : this.createTemplate(i.templateId.blank, true).id;
       const projectId = randomUUID();
       this.exec(`INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES (?,?,?,'','',1,?)`,
         projectId, i.name, `standalone-${projectId}`, Date.now());
@@ -112,7 +116,7 @@ export class Store {
       const overrides: PermissionSet = { modes: {}, commands: [] };
       this.exec(
         `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at)
-         VALUES (?,?,?,?,?,'','',?,?,?)`, id, projectId, i.templateId, i.name, i.folder, JSON.stringify(overrides), i.folderKind, Date.now());
+         VALUES (?,?,?,?,?,'','',?,?,?)`, id, projectId, templateId, i.name, i.folder, JSON.stringify(overrides), i.folderKind, Date.now());
       return this.getInstance(id);
     });
   }

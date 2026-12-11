@@ -11,7 +11,7 @@ import type { RuntimeContext } from '../src/core/runtime/types';
 import { Store } from '../src/core/store';
 import { checkStandaloneSnapshot } from '../src/core/workspace/git';
 import { createHandlers, dispatch } from '../src/main/handlers';
-import { perms, setup, tempDir, withTools } from './helpers';
+import { perms, setup, template, tempDir, withTools } from './helpers';
 import type { FakeRuntime } from './helpers';
 
 const write = (p: string): Action => ({ kind: 'file', op: 'write', path: p, tool: 'Write' });
@@ -673,6 +673,140 @@ describe('standalone agents: migration', () => {
     expect(store.listInstances().map((i) => i.id)).toEqual(['a']);
     expect(store.listStandalone().map((i) => i.id)).toEqual(['s']);
     expect(() => store.getRealProject(s.projectId)).toThrow(/standalone/);
+    raw.close();
+  });
+});
+
+describe('standalone agents: blank agent (no context)', () => {
+  it('has no instructions, no memory, no grants, and is not in the library', async () => {
+    let seen: RuntimeContext | undefined;
+    const w = await world(perms({ run_commands: 'allow' }), async (c) => { seen = c; return 'done'; });
+    const a = (await w.app.addStandalone(null, 'Plain', 'private', async () => null))!;
+    expect(a).toMatchObject({ name: 'Plain', blank: true, folderKind: 'private', status: 'idle' });
+    // its hidden template: nothing to play, nothing granted, the app's default runtime
+    const t = w.app.store.getTemplate(a.templateId);
+    expect(t).toMatchObject({ systemPrompt: '', description: '', runtime: 'fake', permissions: { modes: {}, commands: [] }, budget: {} });
+    expect(w.app.store.getInstance(a.id).overrides).toEqual({ modes: {}, commands: [] });
+    // nothing remembered
+    expect(w.handlers.listMemory(a.id)).toEqual([]);
+    // the library does not show it, a library agent's own list is unchanged
+    expect(w.app.store.listTemplates().map((x) => x.id)).toEqual([w.t.id]);
+    expect((w.handlers.getState() as { templates: { id: string }[] }).templates.map((x) => x.id)).toEqual([w.t.id]);
+    expect(w.app.listStandalone().find((x) => x.id === a.id)?.blank).toBe(true);
+    // the prompt has the framing and no role
+    const { run, finished } = w.app.startRun(a.id, 'hello');
+    await finished;
+    const prompt = seen!.systemPrompt;
+    expect(prompt).not.toContain('Be useful.');
+    expect(prompt.startsWith(`You are "Plain", a standalone agent`)).toBe(true);
+    expect(prompt).toContain('Permissions granted: none.');
+    expect(prompt).toContain('Anything else needs the user');
+    expect(seen!.projectFolder).toBeUndefined();
+    expect(w.app.store.getRun(run.id).templateId).toBe(a.templateId);
+    // memory starts empty and works normally afterwards
+    w.app.store.addMemory(a.id, 'fact', 'it likes tea');
+    expect((w.handlers.listMemory(a.id) as { text: string }[]).map((m) => m.text)).toContain('it likes tea');
+  });
+
+  it('asks for every action, even where a library template would allow it', async () => {
+    const w = await world(perms({ run_commands: 'allow', write_files: 'allow' }));
+    const a = (await w.app.addStandalone(null, 'Plain', 'private', async () => null))!;
+    const r = await w.running(a.id);
+    const asked = r.ask(command('ls'));
+    await vi.waitFor(() => expect(w.app.approvals.list().some((x) => x.instanceId === a.id)).toBe(true));
+    w.app.approvals.resolve(w.app.approvals.list()[0]!.id, { approved: false });
+    expect((await asked).ok).toBe(false);
+    await r.stop();
+  });
+
+  it('cannot be edited, used or deleted as a library agent, and does not block library deletes', async () => {
+    const w = await world();
+    const a = (await w.app.addStandalone(null, 'Plain', 'private', async () => null))!;
+    expect(() => w.app.deleteTemplate(a.templateId)).toThrow(/no longer in the library/);
+    expect(() => w.app.store.updateTemplate(a.templateId, { systemPrompt: 'You are a pirate.' })).toThrow(/no longer in the library/);
+    await expect(w.app.addStandalone(a.templateId, 'Copy', 'private', async () => null)).rejects.toThrow(/no longer in the library/);
+    await expect(w.app.addAgent(w.project.id, a.templateId, 'Copy')).rejects.toThrow(/no longer in the library/);
+    expect(w.app.store.getTemplate(a.templateId).systemPrompt).toBe('');
+    // a library agent used by a project still cannot be deleted; an unused one still can; blank agents do not matter
+    expect(() => w.app.deleteTemplate(w.t.id)).toThrow(/Remove it from its projects first/);
+    const spare = w.app.store.createTemplate({ ...template(), name: 'Spare' });
+    w.app.deleteTemplate(spare.id);
+    // two blank agents do not share a template
+    const b = (await w.app.addStandalone(null, 'Plain 2', 'private', async () => null))!;
+    expect(b.templateId).not.toBe(a.templateId);
+    // deleting the blank agent keeps working, and the library is untouched
+    w.app.deleteStandalone(a.id, true);
+    expect(w.app.store.listTemplates().map((x) => x.id)).toEqual([w.t.id]);
+  });
+
+  it('works with an empty library', async () => {
+    const w = await world();
+    w.app.store.archiveTemplate(w.t.id);
+    const a = (await w.app.addStandalone(null, 'Plain', 'private', async () => null))!;
+    expect(a.blank).toBe(true);
+    expect(w.app.store.listTemplates()).toEqual([]);
+  });
+
+  it('checks the name, the argument shape and the default runtime', async () => {
+    const w = await world();
+    const call = (...args: unknown[]) => dispatch(w.handlers, 'standaloneAdd', args);
+    expect((await call({ templateId: null, name: 'Blank one', folderMode: 'private' })).ok).toBe(true);
+    for (const bad of [
+      { templateId: null, name: '  ', folderMode: 'private' }, { templateId: null, name: 'a\nb', folderMode: 'private' },
+      { templateId: null, name: 'Blank one', folderMode: 'private' }, // duplicate
+      { name: 'X', folderMode: 'private' }, { templateId: null, name: 'X', folderMode: 'private', blank: true }, { templateId: null, name: 'X', folderMode: 'private', path: '/tmp' },
+    ]) expect((await call(bad)).ok, JSON.stringify(bad)).toBe(false);
+    expect(w.app.listStandalone()).toHaveLength(1);
+    // no usable default: a plain message, and nothing is left behind
+    const none = await setup({ runtime: undefined });
+    (none.app as unknown as { opts: { defaultAgent: unknown } }).opts.defaultAgent = { runtime: 'gone', provider: 'x', model: 'y' };
+    await expect(none.app.addStandalone(null, 'X', 'private', async () => null)).rejects.toThrow(/No default way to run agents/);
+    expect(none.app.listStandalone()).toEqual([]);
+    expect(fs.existsSync(path.join(none.dir, 'data', 'standalone'))).toBe(false);
+  });
+
+  it('keeps a blank agent’s YOLO switch per agent, off by default', async () => {
+    const w = await world();
+    const a = (await w.app.addStandalone(null, 'Plain', 'private', async () => null))!;
+    expect(w.app.standaloneYoloList()).toEqual([]);
+    expect(w.app.setStandaloneYolo(a.id, true)).toEqual([{ id: a.id, name: 'Plain' }]);
+  });
+});
+
+describe('standalone agents: blank agent migration', () => {
+  it('adds the hidden flag to a database with templates, which stay in the library', () => {
+    const raw = new Database(path.join(tempDir(), 'before.db'));
+    raw.pragma('foreign_keys = ON');
+    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.length - 1));
+    const config = { name: 'W', description: '', systemPrompt: 'x', runtime: 'fake', provider: 'p', model: 'm', permissions: { modes: {}, commands: [] }, budget: {}, expectedDurationMs: 1000 };
+    raw.exec(`
+      INSERT INTO agent_templates (id, current_version) VALUES ('t', 1);
+      INSERT INTO template_versions VALUES ('t', 1, '${JSON.stringify(config)}', 1);
+      INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES ('p', 'S', 'standalone-p', '', '', 1, 1);
+      INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at)
+        VALUES ('a', 'p', 't', 'Old standalone', '/w', '', '', '{"modes":{},"commands":[]}', 'private', 1);
+    `);
+    migrate(raw);
+    expect(raw.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+    const store = new Store(raw);
+    expect(store.listTemplates().map((t) => t.id)).toEqual(['t']);
+    expect(store.hasHadTemplates()).toBe(true);
+    expect(store.isHiddenTemplate('t')).toBe(false);
+    expect(() => store.requireTemplate('t')).not.toThrow();
+    expect(store.listStandalone().map((i) => i.id)).toEqual(['a']);
+    const b = store.createStandalone({ id: 'b', templateId: { blank: { ...config, name: 'Blank agent', systemPrompt: '' } }, name: 'B', folder: '/f', folderKind: 'private' });
+    expect(store.isHiddenTemplate(b.templateId)).toBe(true);
+    expect(store.listTemplates().map((t) => t.id)).toEqual(['t']);
+    raw.close();
+  });
+
+  it('a database with only blank agents still counts as having no library, for seeding', () => {
+    const raw = new Database(path.join(tempDir(), 'blank-only.db'));
+    raw.pragma('foreign_keys = ON');
+    migrate(raw);
+    const store = new Store(raw);
+    store.createStandalone({ id: 'b', templateId: { blank: { name: 'Blank agent', description: '', systemPrompt: '', runtime: 'r', provider: 'p', model: 'm', permissions: { modes: {}, commands: [] }, budget: {}, expectedDurationMs: 1000 } }, name: 'B', folder: '/f', folderKind: 'private' });
+    expect(store.hasHadTemplates()).toBe(false);
     raw.close();
   });
 });

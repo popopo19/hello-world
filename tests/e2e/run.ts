@@ -729,6 +729,65 @@ try {
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await side('Solo').waitFor({ state: 'detached' });
   });
+  await step('blank standalone agent: a clear choice in the dialog, no role, asks before acting', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    // The library has agents, so "From the library" is the default, and its own labels are unchanged.
+    assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isChecked(), true);
+    await dialog.locator('select').waitFor();
+    await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+    assert.equal(await dialog.locator('select').count(), 0); // no library agent to pick
+    assert.equal(await dialog.getByLabel('Name').inputValue(), ''); // it takes no name from a template
+    await dialog.getByText('nothing allowed until you allow it', { exact: false }).waitFor();
+    assert.equal(await dialog.getByRole('button', { name: 'Add standalone agent' }).isDisabled(), true); // a name is required
+    await dialog.getByLabel('Name').fill('Plain');
+    await shot('standalone-blank-dialog');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Plain').waitFor();
+    await page.getByRole('heading', { name: 'Plain' }).waitFor();
+    await page.getByText('Blank agent', { exact: false }).first().waitFor();
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory']);
+    // It is not in the library.
+    await button('Agent library').click();
+    assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
+    await side('Plain').click();
+    // Memory starts empty.
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.getByText('Nothing yet. A summary is saved after each task.').waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    // A task that needs approval: nothing is granted, so it asks.
+    await send('command');
+    await page.locator('.approval').getByText(/Plain is asking to run a command/).waitFor();
+    await shot('standalone-blank-approval');
+    await button('Deny').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    // Clean up.
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Plain?' });
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Plain').waitFor({ state: 'detached' });
+  });
+  await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
+    // Empty the library through the window's own calls: remove every project agent, then every library agent.
+    await page.evaluate(async () => {
+      const f = (globalThis as any).friendship;
+      const state = (await f.invoke('getState', [])).value;
+      for (const a of state.agents) await f.invoke('deleteAgent', [a.id, true]);
+      for (const t of state.templates) await f.invoke('deleteTemplate', [t.id]);
+    });
+    await button('Add standalone agent').click();
+    const dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    assert.equal(await dialog.getByRole('radio', { name: 'Blank agent' }).isChecked(), true);
+    assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isDisabled(), true);
+    await dialog.getByText('Your library is empty', { exact: false }).waitFor();
+    await dialog.getByLabel('Name').fill('Only');
+    await shot('standalone-blank-empty-library');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
+  });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
