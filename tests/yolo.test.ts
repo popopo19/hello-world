@@ -155,15 +155,13 @@ describe('YOLO mode', () => {
     expect((await v).ok).toBe(false);
   });
 
-  it('tags the audit entry and the graph event as auto-allowed', async () => {
+  it('tags the audit entry as auto-allowed', async () => {
     const r = await running();
     r.app.setYolo(r.project.id, true);
     expect(await r.ask(write('new.txt'))).toEqual({ ok: true });
     const entry = r.audit().find((e) => e.action.includes('new.txt'))!;
     expect(entry).toMatchObject({ outcome: 'allowed', autoAllowed: true });
     expect(entry.detail).toContain('auto-allowed (YOLO)');
-    const nodes = r.app.activity.agentGraph(r.agent.id).nodes.filter((n) => n.kind === 'event');
-    expect(nodes.map((n) => [n.label, n.autoAllowed])).toEqual([['Created new.txt', true]]);
   });
 
   it('releases waiting requests when turned on, and leaves network and hard-rule ones', async () => {
@@ -278,15 +276,6 @@ describe('YOLO mode', () => {
     expect((await off.ask(command('make all'))).ok).toBe(false);
     expect((await off.ask(command('rm -rf build'))).ok).toBe(false);
     expect(off.app.approvals.list()).toHaveLength(0);
-  });
-
-  it('shows the auto-allowed mark on the graph, and not on what was allowed by a grant', async () => {
-    const r = await running(perms({ git_commit: 'allow' }));
-    r.app.setYolo(r.project.id, true);
-    await r.ask(commit);
-    await r.ask(write('new.txt'));
-    const events = r.app.activity.projectGraph(r.project.id).nodes.filter((n) => n.kind === 'event');
-    expect(events.map((n) => [n.label, !!n.autoAllowed])).toEqual([['Committed: x', false], ['Created new.txt', true]]);
   });
 
   it('gives agents nothing to see or switch it', async () => {

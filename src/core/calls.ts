@@ -112,7 +112,6 @@ export class Calls {
       this.fail(call, e as Error);
       throw e;
     }
-    this.app.activity.recordCall(call);
     this.app.changed();
     return call;
   }

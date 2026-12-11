@@ -277,15 +277,6 @@ describe('extra read access: the permission gate', () => {
     expect(r.pending()).toHaveLength(0);
   });
 
-  it('a read through the grant shows on the graph, naming the path, not marked auto-allowed', async () => {
-    const r = await running({ read_extra: 'allow' });
-    await r.ask(read(r.inGranted));
-    const graph = r.app.activity.agentGraph(r.agent.id);
-    const node = graph.nodes.find((n) => n.eventKind === 'read' && n.label.includes(r.inGranted));
-    expect(node).toBeTruthy();
-    expect(node!.autoAllowed).toBeFalsy();
-  });
-
   it('with Ask me (the default): asks the user, and "once" leaves no grant behind', async () => {
     const r = await running();
     const v = r.ask(read(r.inGranted));
