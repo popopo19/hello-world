@@ -15,7 +15,7 @@ export function asInstance(s: StandaloneAgent): AgentInstance {
   return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] } };
 }
 
-const folderText = (s: StandaloneAgent) => `${s.folderKind === 'private' ? 'App-managed folder' : 'Your folder'}: ${s.folderLabel}`;
+const folderText = (s: StandaloneAgent) => (s.folderKind === 'private' ? s.folderLabel : `Your folder: ${s.folderLabel}`);
 
 /** The dialog behind the "+" in the sidebar. */
 export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: StandaloneAgent) => void }) {
@@ -97,7 +97,7 @@ function DeleteStandalone({ agent, onClose, onDeleted }: { agent: StandaloneAgen
   return (
     <Dialog title={managed ? `Delete ${agent.name}?` : `Forget ${agent.name}?`} onClose={onClose}>
       {managed ? <>
-        <p>The agent's folder, <code>{agent.folderLabel}</code>, was made by the app. Keep it to look at the files later, or delete it with the agent.</p>
+        <p>The agent's folder was made by the app. Keep it to look at the files later, or delete it with the agent.</p>
         <p className="hint">Its tasks, memory and history are removed either way.</p>
         <div className="actions">
           <button onClick={onClose}>Cancel</button>

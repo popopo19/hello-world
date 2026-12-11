@@ -289,7 +289,7 @@ try {
     const box = page.getByLabel('Project doc', { exact: true });
     await box.fill('# sample\n\nFirst version.\n');
     await button('Save doc').click();
-    await page.locator('.doc details').waitFor();
+    await page.locator('.doc details', { hasText: 'First version.' }).waitFor();
     await box.fill('# sample\n\nMine.\n');
     await page.evaluate(async () => {
       const bridge = (globalThis as any).friendship;
