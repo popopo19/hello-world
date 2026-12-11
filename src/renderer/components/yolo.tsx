@@ -1,14 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
+import { Switch } from './switch';
 
 /** The red bar above the whole app while any project is in YOLO mode. It has no way to be hidden except turning YOLO off. */
 export function YoloBar({ projects }: { projects: Project[] }) {
   const { busy, act } = useAction();
-  if (projects.length === 0) return null;
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = projects.length > 0;
+  // Publish the bar's real height so a modal's backdrop can leave it solid, however many rows or wrapped lines it has.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--yolo-bar-h', `${el.getBoundingClientRect().height}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty('--yolo-bar-h'); };
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <div className="yolo-bar" role="alert">
+    <div className="yolo-bar" role="alert" ref={ref}>
       {projects.map((p) => (
         <div key={p.id} className="yolo-row">
           <b>YOLO MODE: {p.name} — everything runs without asking</b>
@@ -25,10 +39,8 @@ export function YoloSwitch({ project, on }: { project: Project; on: boolean }) {
   const { busy, act } = useAction();
   return (
     <div className="yolo-switch">
-      <label className="check">
-        <input type="checkbox" role="switch" checked={on} disabled={busy}
-          onChange={() => (on ? void act(() => api.yoloSet(project.id, false)) : setAsking(true))} /> YOLO mode
-      </label>
+      <Switch label="YOLO mode" checked={on} disabled={busy}
+        onChange={(next) => (next ? setAsking(true) : void act(() => api.yoloSet(project.id, false)))} />
       {asking && (
         <Dialog title="Turn on YOLO mode?" onClose={() => setAsking(false)}>
           <p>For <b>{project.name}</b>, the agents will be allowed to do everything they would normally ask you about, without asking:</p>

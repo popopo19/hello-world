@@ -12,5 +12,6 @@ fs.mkdirSync('out/mcp', { recursive: true });
 fs.copyFileSync('src/core/mcp/bridge.mjs', 'out/mcp/bridge.mjs');
 await build({
   configFile: false, root: 'src/renderer', base: './', plugins: [react()], logLevel: 'warn',
+  resolve: { dedupe: ['react', 'react-dom'] }, // one React copy only: two make every hook call fail with a blank window
   build: { outDir: '../../out/renderer', emptyOutDir: true, modulePreload: { polyfill: false } },
 });

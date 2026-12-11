@@ -30,6 +30,8 @@ async function launch() {
 const shot = async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const send = async (text: string) => { await page.getByLabel(/^Task for/).fill(text); await button('Send').click(); };
+/** The Implementer's own groups: its graph also shows the Helper's, for the questions it asked, and those restore the Helper. */
+const ownGroups = () => page.locator('.gbox.group').filter({ hasNotText: 'Implementer asked:' });
 const step = async (name: string, fn: () => Promise<void>) => { await fn(); console.log(`  ok  ${name}`); };
 
 try {
@@ -333,6 +335,13 @@ try {
     await button('Continue without a limit').click();
     await page.getByText(/^Done in/).last().waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
+    // Take the budget off again, or every later run in this project waits for approval.
+    await button('Usage').click();
+    await page.getByLabel('Budget for sample').fill('');
+    await button('Save').click();
+    await page.locator('.budget button:disabled').waitFor();
+    await button(/^sample/).click();
+    await page.locator('.item', { hasText: 'Implementer' }).click();
   });
   await step('settings save: a key is kept secret, and a server can be added', async () => {
     await button('Settings').click();
@@ -458,7 +467,7 @@ try {
   await step('restoring to a checkpoint warns plainly, and goes ahead only when confirmed', async () => {
     await page.locator('.item', { hasText: 'Implementer' }).click();
     await page.getByRole('tab', { name: 'Graph' }).click();
-    const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
+    const restore = ownGroups().getByRole('button', { name: 'Restore to here' });
     await restore.last().click();
     const dialog = page.getByRole('dialog', { name: 'Restore to here' });
     await dialog.getByText('What stays:', { exact: true }).waitFor();
@@ -474,7 +483,7 @@ try {
   await step('if things change while the restore dialog is open, it shows the new picture and waits for a second confirm', async () => {
     const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
     const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
-    const restore = page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' });
+    const restore = ownGroups().getByRole('button', { name: 'Restore to here' });
     await restore.last().click();
     const dialog = page.getByRole('dialog', { name: 'Restore to here' });
     await dialog.getByText('What stays:', { exact: true }).waitFor();
@@ -514,7 +523,7 @@ try {
     await page.getByRole('tab', { name: 'Graph' }).click();
     await banner.getByText(/The last run failed\./).waitFor();
     // Restoring through a node, not the banner, also clears it.
-    await page.locator('.gbox.group').getByRole('button', { name: 'Restore to here' }).last().click();
+    await ownGroups().getByRole('button', { name: 'Restore to here' }).last().click();
     const dialog = page.getByRole('dialog', { name: 'Restore to here' });
     await dialog.getByText('What stays:', { exact: true }).waitFor();
     await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
@@ -543,6 +552,9 @@ try {
     const sw = page.getByRole('switch', { name: 'YOLO mode' });
     await side('sample').click();
     assert.equal(await bar.count(), 0);
+    // It starts off.
+    assert.equal(await sw.isChecked(), false);
+    assert.equal(await sw.getAttribute('aria-checked'), 'false');
     // Cancel does nothing.
     await sw.click();
     const dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
@@ -583,10 +595,68 @@ try {
     await bar.getByRole('button', { name: 'Turn off YOLO for sample' }).click();
     await bar.getByText('YOLO MODE: sample').waitFor({ state: 'detached' });
     await bar.getByText('YOLO MODE: second').waitFor();
+    // "Turn off" in the bar turns that project's switch off too (the switch on screen is for "second", still on).
+    assert.equal(await sw.isChecked(), true);
+    await bar.getByRole('button', { name: 'Turn off YOLO for second' }).click();
+    await bar.waitFor({ state: 'detached' });
+    assert.equal(await sw.isChecked(), false);
+    // Turning on from the keyboard also asks first; Space on the switch opens the dialog and Cancel leaves it off.
+    await sw.focus();
+    await page.keyboard.press('Space');
+    await dialog.waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await sw.isChecked(), false);
+    // Turn it on and off with the switch itself.
+    await sw.click();
+    await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await bar.getByText('YOLO MODE: second').waitFor();
     await sw.click();
     await bar.waitFor({ state: 'detached' });
     await side('sample').click();
     assert.equal(await sw.isChecked(), false);
+  });
+  await step('the Graph tab marks what YOLO mode allowed as auto-allowed, and only that', async () => {
+    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
+    const state: any = ((await call('getState')) as any).value;
+    const agentId: string = state.agents.find((a: any) => a.name === 'Implementer').id;
+    const projectId: string = state.agents.find((a: any) => a.name === 'Implementer').projectId;
+    await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
+    assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
+    try {
+      const expandAll = async () => {
+        const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
+        while (await buttons.count()) await buttons.first().click();
+      };
+      const events = page.locator('.gbox.event');
+      const badges = page.locator('.gbox.event .auto-badge');
+      // Before: earlier work was not allowed by YOLO, so it carries no badge.
+      await page.locator('.item', { hasText: 'Implementer' }).click();
+      await page.getByRole('tab', { name: 'Graph' }).click();
+      await ownGroups().first().waitFor();
+      await expandAll();
+      await events.first().waitFor();
+      assert.equal(await badges.count(), 0);
+      const eventsBefore = await events.count();
+      assert.equal(((await call('startRun', agentId, 'commit')) as any).ok, true);
+      let last = '';
+      for (let i = 0; i < 300; i++) {
+        const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
+        last = ((await call('listRuns', agentId)) as any).value.at(-1).status;
+        if (s === 'idle' && last === 'succeeded') break;
+        await page.waitForTimeout(100);
+      }
+      assert.equal(last, 'succeeded');
+      assert.equal(await page.locator('.approval').count(), 0);
+      await expandAll();
+      await badges.first().waitFor({ timeout: 20000 });
+      assert.ok((await events.count()) > eventsBefore);
+      assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
+    } finally {
+      await call('yoloSet', projectId, false);
+      await call('setOverrides', agentId, { modes: {}, commands: [] });
+    }
   });
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
