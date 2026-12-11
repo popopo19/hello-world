@@ -930,6 +930,7 @@ try {
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await side('Reader').waitFor({ state: 'detached' });
   });
+  await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -958,4 +959,49 @@ try {
 } finally {
   await app!.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- Reorder agents (milestone 13) ----
+async function reorderAgentsTest() {
+  const invoke = (method: string, args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]);
+  const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
+  const handle = (name: string) => page.getByRole('button', { name: `Drag to reorder ${name}`, exact: true });
+  const opened = async () => { await page.locator('.side .nav', { hasText: 'sample' }).click(); await page.getByTestId('agent-row').first().waitFor(); };
+  // The project may already have agents; three more are added through the window's own call.
+  const state = (await invoke('getState', [])).value;
+  const project = state.projects.find((p: any) => p.name === 'sample');
+  const base: string[] = state.agents.filter((a: any) => a.projectId === project.id).map((a: any) => a.name);
+  for (const n of ['Ann', 'Bob', 'Cy']) assert.equal((await invoke('addAgent', [project.id, state.templates[0].id, n])).ok, true);
+  await opened();
+  const total = base.length + 3;
+  assert.deepEqual(await names(), [...base, 'Ann', 'Bob', 'Cy']); // new agents go last
+  // Drag the bottom one to the top.
+  await handle('Cy').dragTo(page.getByTestId('agent-row').first(), { targetPosition: { x: 40, y: 2 } });
+  await page.waitForFunction(() => document.querySelector('[data-testid=agent-row] .item b')?.textContent === 'Cy');
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  assert.equal(await page.locator('.agent-row.dragging').count(), 0);
+  await shot('reorder-after-drag');
+  // The keyboard way: Alt+Up on the handle moves it up one, announces it, and keeps focus on the handle.
+  await handle('Bob').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.getByText(`Bob moved to position ${total - 1} of ${total}`, { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Bob', 'Ann']);
+  assert.equal(await page.locator('[role=status][aria-live=polite]', { hasText: `Bob moved to position ${total - 1} of ${total}` }).count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Drag to reorder Bob');
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.getByText(`Bob moved to position ${total} of ${total}`, { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  // It was saved: a restart on the same data folder shows the same order.
+  await app.close();
+  await launch();
+  await opened();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  // Orders that are not exactly this project's agents are refused, and nothing changes.
+  const ids = (await invoke('getState', [])).value.agents.filter((a: any) => a.projectId === project.id).map((a: any) => a.id);
+  assert.equal(ids.length, total);
+  for (const bad of [ids.slice(1), [...ids, 'nope'], [ids[0], ids[0], ...ids.slice(2)], [], [...ids.slice(1), 'nope']]) {
+    assert.equal((await invoke('reorderAgents', [project.id, bad])).ok, false);
+  }
+  assert.equal((await invoke('reorderAgents', ['nope', ids])).ok, false);
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
 }

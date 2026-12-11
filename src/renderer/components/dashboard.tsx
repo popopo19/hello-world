@@ -15,6 +15,7 @@ import { loadSetup } from './library';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
 import { ReadAccess } from './read-access';
+import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { warnings } from './runtime';
 
 const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board', doc: 'Project doc' } as const;
@@ -24,6 +25,7 @@ const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
 export function Dashboard({ project, state, focus, openLibrary, yolo }: { project: Project; state: AppState; focus?: string; openLibrary: () => void; yolo: boolean }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
+  const reorder = useReorder(project.id, agents);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState<'agent' | 'team' | null>(null);
   const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
@@ -34,12 +36,15 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
-        {agents.map((a) => (
-          <button key={a.id} className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
-            <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-            <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
-          </button>
+        {reorder.items.map((a) => (
+          <ReorderRow key={a.id} r={reorder} agent={a}>
+            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
+              <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
+              <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
+            </button>
+          </ReorderRow>
         ))}
+        <ReorderStatus r={reorder} />
         <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
         <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
         <div className="side-head">Project</div>

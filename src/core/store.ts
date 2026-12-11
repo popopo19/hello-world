@@ -141,10 +141,20 @@ export class Store {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
     this.exec(
-      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now());
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position)
+       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL))`,
+      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId);
     return { ...i, id, status: 'idle', overrides };
+  }
+  /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
+  reorderInstances(projectId: string, ids: string[]): void {
+    this.db.transaction(() => {
+      const current = this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL AND folder_kind IS NULL', projectId).map((r) => r.id as string);
+      const set = new Set(ids);
+      if (set.size !== ids.length) throw new Error('An agent is listed twice.');
+      if (ids.length !== current.length || current.some((c) => !set.has(c))) throw new Error('The order must list exactly the agents of this project.');
+      ids.forEach((id, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, id));
+    })();
   }
   getInstance(id: string): AgentInstance {
     const r = this.one('SELECT * FROM agent_instances WHERE id = ? AND deleted_at IS NULL', id);
@@ -162,7 +172,7 @@ export class Store {
   }
   /** Project agents only. Standalone agents are in listStandalone. */
   listInstances(): AgentInstance[] {
-    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY position, created_at, id').map((r) => this.getInstance(r.id));
   }
   listStandalone(): AgentInstance[] {
     return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
@@ -195,7 +205,15 @@ export class Store {
   }
   /** Soft delete, so past runs and the audit log stay readable. */
   deleteInstance(id: string): void {
-    this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+    this.db.transaction(() => {
+      const r = this.one('SELECT project_id, folder_kind FROM agent_instances WHERE id = ?', id);
+      this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+      // Close the gap: the remaining agents of that project are renumbered 0..n-1 in their current order.
+      if (r && !r.folder_kind) {
+        this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id', r.project_id)
+          .forEach((o, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, o.id));
+      }
+    })();
   }
 
   // Runs
