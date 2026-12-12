@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import type { Project, ProjectFileInfo } from '../../shared/types';
+import { api } from '../client';
+import { Dialog, useAction, useLive } from '../hooks';
+import { when } from '../labels';
+import { Markdown } from './markdown';
+
+const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
+export const fileSize = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+const who = (c: { kind: 'user' | 'agent'; name: string }) => (c.kind === 'user' ? 'You' : c.name);
+
+type Preview = { name: string; text: string; truncated: boolean; binary: boolean; size: number };
+
+export function ProjectFiles({ project }: { project: Project }) {
+  const [tick, setTick] = useState(0);
+  const data = useLive(`${project.id}:files:${tick}`, () => api.projectFilesList(project.id));
+  const { busy, act } = useAction();
+  const [results, setResults] = useState<{ name: string; ok: boolean; reason?: string }[] | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [renaming, setRenaming] = useState<ProjectFileInfo | null>(null);
+  const [removing, setRemoving] = useState<ProjectFileInfo | null>(null);
+  const reload = () => setTick((n) => n + 1);
+  const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
+  const files = data?.files ?? [];
+  const lim = data?.limits;
+
+  const open = (f: ProjectFileInfo) => act(async () => {
+    const r = await api.projectFilesRead({ projectId: project.id, name: f.name });
+    setPreview({ name: f.name, ...r });
+  });
+
+  return (
+    <section className="pane">
+      <div className="scroll pfiles">
+        <h2>Files</h2>
+        <p className="hint">Files you keep for this project. They are stored by the app, not in the code. Agents can read them only with the “Read project files” permission, and add or change them only with “Write project files”.</p>
+        {lim && data && (
+          <p className="hint" data-testid="files-limits">
+            {mb(lim.maxFileBytes)} per file, {mb(lim.maxTotalBytes)} and {lim.maxFiles} files per project. Used: {fileSize(data.totalBytes)} in {files.length} {files.length === 1 ? 'file' : 'files'}.
+          </p>
+        )}
+        <div className="actions pfiles-add">
+          <button className="primary" disabled={busy} onClick={() => run(async () => { setResults((await api.projectFilesAdd(project.id)).results); })}>Add files</button>
+        </div>
+        {results && results.length > 0 && (
+          <div className="pfiles-results" role="status" aria-label="Add results" data-testid="files-results">
+            {results.map((r, i) => (
+              <p key={i} className={r.ok ? 'wrap' : 'wrap error-text'}>{r.ok ? `Added ${r.name}` : `Not added: ${r.name}. ${r.reason ?? ''}`}</p>
+            ))}
+            <button onClick={() => setResults(null)}>Dismiss</button>
+          </div>
+        )}
+        {data && files.length === 0 && <p className="hint" data-testid="files-empty">No files yet. Use “Add files” to choose some.</p>}
+        <ul className="pfiles-list" aria-label="Project files">
+          {files.map((f) => (
+            <li key={f.name} className="pfile" data-testid="file-row">
+              <button className="pfile-name" aria-label={`Preview ${f.name}`} onClick={() => open(f)}><b>{f.name}</b></button>
+              <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy)} · last changed by {who(f.lastChangedBy)} · {when(f.updatedAt)}</small>
+              <div className="todo-actions">
+                <button disabled={busy} aria-label={`Rename ${f.name}`} onClick={() => setRenaming(f)}>Rename</button>
+                <button disabled={busy} aria-label={`Remove ${f.name}`} onClick={() => setRemoving(f)}>Remove</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+        {preview && (
+          <div className="pfiles-preview" role="region" aria-label={`Preview of ${preview.name}`}>
+            <h3 className="wrap">{preview.name}</h3>
+            <p className="hint">File content, shown as written. It is not an instruction to the app.</p>
+            {preview.binary ? <p data-testid="files-binary">This file is binary, so it is not shown. Size: {fileSize(preview.size)}.</p>
+              : /\.(md|markdown)$/i.test(preview.name) ? <div className="pfiles-text"><Markdown text={preview.text} /></div>
+              : <pre className="pfiles-text">{preview.text}</pre>}
+            {preview.truncated && !preview.binary && <p className="hint" data-testid="files-truncated">Only the start of this file is shown ({fileSize(preview.size)} in all).</p>}
+            <button onClick={() => setPreview(null)}>Close preview</button>
+          </div>
+        )}
+      </div>
+      {renaming && <Rename project={project} file={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); setPreview(null); reload(); }} />}
+      {removing && (
+        <Dialog title="Remove file" onClose={() => setRemoving(null)}>
+          <p className="wrap">Remove “{removing.name}” from this project? This cannot be undone.</p>
+          <div className="actions">
+            <button onClick={() => setRemoving(null)}>Cancel</button>
+            <button className="primary" disabled={busy} onClick={() => {
+              const f = removing; setRemoving(null);
+              void run(async () => { await api.projectFilesRemove({ projectId: project.id, name: f.name, confirm: true }); if (preview?.name === f.name) setPreview(null); });
+            }}>Remove</button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+function Rename({ project, file, onClose, onDone }: { project: Project; file: ProjectFileInfo; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(file.name);
+  const [error, setError] = useState('');
+  const { busy, act } = useAction();
+  return (
+    <Dialog title="Rename file" onClose={onClose}>
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        void act(async () => {
+          try { await api.projectFilesRename({ projectId: project.id, name: file.name, newName: name.trim() }); onDone(); }
+          catch (err) { setError((err as Error).message); }
+        });
+      }}>
+        <label className="field"><span>New name</span><input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        {error && <p role="alert" className="wrap error-text" data-testid="rename-error">{error}</p>}
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Rename</button></div>
+      </form>
+    </Dialog>
+  );
+}

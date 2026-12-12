@@ -8,6 +8,7 @@ import type { OllamaRemover } from '../core/ollama-remove';
 import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
 import { todoSchemas } from '../core/todos';
+import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
@@ -25,6 +26,8 @@ const decisionSchema = z.discriminatedUnion('approved', [
 export function createHandlers(app: Orchestrator, opts: {
   keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string, extensions?: string[]) => Promise<string | null>; changed: () => void;
   ollamaImporter?: OllamaImporter;
+  /** Native multi-select file picker. [] = cancelled. */
+  pickFiles?: (title?: string) => Promise<string[]>;
   localServer?: LocalServer;
   ollamaInstaller?: OllamaInstaller;
   ollamaModels?: OllamaModelManager;
@@ -55,6 +58,10 @@ export function createHandlers(app: Orchestrator, opts: {
   const pickFile = async (title?: string, extensions?: string[]) => {
     if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
     return opts.pickFile(title, extensions);
+  };
+  const pickFiles = async (): Promise<string[]> => {
+    if (!opts.pickFiles) throw new Error('Choosing files is not available here.');
+    return opts.pickFiles('Choose files to add to the project');
   };
   const importer = () => {
     if (!opts.ollamaImporter) throw new Error('Importing a model file is not available here.');
@@ -120,6 +127,17 @@ export function createHandlers(app: Orchestrator, opts: {
     todoReorder: (...a) => { const [r] = todoSchemas.reorder.parse(a); return thenChanged(store.reorderTodos(real(r.projectId), r.ids)); },
     todoComplete: (...a) => thenChanged(store.completeTodo(todoSchemas.one.parse(a)[0])),
     todoReopen: (...a) => thenChanged(store.reopenTodo(todoSchemas.one.parse(a)[0])),
+    projectFilesList: (...a) => app.projectFiles.overview(real(projectFileSchemas.list.parse(a)[0])),
+    projectFilesAdd: async (...a) => {
+      const [projectId] = projectFileSchemas.add.parse(a);
+      const id = real(projectId);
+      // The picker runs here, in the main process. The window never sends a path.
+      const picked = await pickFiles();
+      return thenChanged({ results: picked.length ? app.projectFiles.add(id, picked) : [] });
+    },
+    projectFilesRename: (...a) => { const [r] = projectFileSchemas.rename.parse(a); app.projectFiles.rename(real(r.projectId), r.name, r.newName); opts.changed(); },
+    projectFilesRemove: (...a) => { const [r] = projectFileSchemas.remove.parse(a); app.projectFiles.remove(real(r.projectId), r.name); opts.changed(); },
+    projectFilesRead: (...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');

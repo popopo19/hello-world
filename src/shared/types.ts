@@ -5,7 +5,7 @@ export const CAPABILITIES = [
   'git_commit', 'read_default_branch', 'merge',
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
-  'update_project_doc', 'read_todos',
+  'update_project_doc', 'read_todos', 'read_project_files', 'write_project_files',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -179,6 +179,14 @@ export interface MemoryEntry {
 export interface Todo {
   id: string; projectId: string; title: string; details: string; position: number; done: boolean; createdAt: number; completedAt: number | null;
 }
+/** Files the user keeps for one project, in an app-owned folder (not in the repo). Agents reach them only through gated tools. */
+export interface ProjectFileInfo {
+  name: string; size: number;
+  addedBy: { kind: 'user' | 'agent'; name: string };
+  lastChangedBy: { kind: 'user' | 'agent'; name: string };
+  createdAt: number; updatedAt: number;
+}
+export interface ProjectFileLimits { maxFileBytes: number; maxTotalBytes: number; maxFiles: number }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
   /** For a standalone agent this matches no project: use `standalone`. */

@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { z } from 'zod';
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session, shell } from 'electron';
 import { Orchestrator } from '../core/orchestrator';
@@ -31,6 +32,7 @@ interface AppOptions {
   runtimes?: Record<string, RuntimeFactory>;
   pickFolder?: (title?: string) => Promise<string | null>;
   pickFile?: (title?: string, extensions?: string[]) => Promise<string | null>;
+  pickFiles?: (title?: string) => Promise<string[]>;
   cipher?: Cipher;
   /** Writes memory summaries. */
   complete?: Completer;
@@ -112,6 +114,13 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   });
   const handlers = createHandlers(core, {
     keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover, ollamaImporter,
+    // Window tests: FRIENDSHIP_FAKE_PROJECT_FILES is a JSON array of absolute paths the "picker" returns (only with FRIENDSHIP_E2E=1).
+    pickFiles: opts.pickFiles ?? (process.env.FRIENDSHIP_E2E === '1' && process.env.FRIENDSHIP_FAKE_PROJECT_FILES
+      ? async () => z.array(z.string()).parse(JSON.parse(process.env.FRIENDSHIP_FAKE_PROJECT_FILES!))
+      : async (title) => {
+        const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose files', properties: ['openFile', 'multiSelections'] });
+        return r.canceled ? [] : r.filePaths;
+      }),
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;

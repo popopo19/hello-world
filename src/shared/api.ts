@@ -1,6 +1,7 @@
 import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
+  ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
@@ -66,6 +67,16 @@ export interface Api {
   todoComplete(id: string): Todo;
   /** Goes to the bottom of the open list. */
   todoReopen(id: string): Todo;
+  // Project Files (window only). Copies kept in the app's own folder; agents reach them only through gated tools.
+  /** `files` sorted by name. `limits` are enforced by the app. */
+  projectFilesList(projectId: string): { files: ProjectFileInfo[]; limits: ProjectFileLimits; totalBytes: number };
+  /** Opens the native multi-select picker in the main process (the window sends no path). One result per file; empty if cancelled. A refused file has `ok: false` and a `reason`. */
+  projectFilesAdd(projectId: string): { results: { name: string; ok: boolean; reason?: string }[] };
+  /** Refused if newName (cleaned up) is taken. */
+  projectFilesRename(req: { projectId: string; name: string; newName: string }): void;
+  projectFilesRemove(req: { projectId: string; name: string; confirm: true }): void;
+  /** For the preview: at most 200 KB of text. `binary` files give no text. */
+  projectFilesRead(req: { projectId: string; name: string }): { text: string; truncated: boolean; binary: boolean; size: number };
   usage(): UsageRow[];
   setProjectBudget(projectId: string, usd: number | null): void;
   runtimes(): RuntimeInfo[];

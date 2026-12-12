@@ -3,7 +3,7 @@ import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
   FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
-  PermissionSet, Project, Todo, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
+  PermissionSet, Project, ProjectFileInfo, Todo, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
 type Row = Record<string, any>;
@@ -487,6 +487,40 @@ export class Store {
   transaction<T>(fn: () => T): T { return this.db.transaction(fn)(); }
 
   /** After a crash nothing is really running: clear state left by the previous process. */
+  // Project files (records only; the content is on disk, see project-files.ts)
+  private projectFileFrom(r: Row): ProjectFileInfo {
+    return {
+      name: r.name, size: r.size,
+      addedBy: { kind: r.added_by_kind, name: r.added_by_name }, lastChangedBy: { kind: r.last_changed_kind, name: r.last_changed_by },
+      createdAt: r.created_at, updatedAt: r.updated_at,
+    };
+  }
+  listProjectFiles(projectId: string): ProjectFileInfo[] {
+    return this.all('SELECT * FROM project_files WHERE project_id = ? ORDER BY name', projectId).map((r) => this.projectFileFrom(r));
+  }
+  getProjectFile(projectId: string, name: string): ProjectFileInfo | undefined {
+    const r = this.one('SELECT * FROM project_files WHERE project_id = ? AND name = ?', projectId, name);
+    return r && this.projectFileFrom(r);
+  }
+  /** A new file, or the replacement of one (which keeps who added it and when). */
+  putProjectFile(projectId: string, name: string, size: number, by: { kind: 'user' | 'agent'; agentId?: string; name: string }): void {
+    const now = Date.now();
+    this.exec(
+      `INSERT INTO project_files (project_id, name, size, added_by_kind, added_by_agent_id, added_by_name, last_changed_kind, last_changed_by, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT (project_id, name) DO UPDATE SET size = excluded.size, last_changed_kind = excluded.last_changed_kind, last_changed_by = excluded.last_changed_by, updated_at = excluded.updated_at`,
+      projectId, name, size, by.kind, by.agentId ?? null, by.name, by.kind, by.name, now, now);
+  }
+  setProjectFileSize(projectId: string, name: string, size: number): void {
+    this.exec('UPDATE project_files SET size = ? WHERE project_id = ? AND name = ?', size, projectId, name);
+  }
+  renameProjectFile(projectId: string, name: string, newName: string): void {
+    this.exec('UPDATE project_files SET name = ?, last_changed_kind = ?, last_changed_by = ?, updated_at = ? WHERE project_id = ? AND name = ?', newName, 'user', 'User', Date.now(), projectId, name);
+  }
+  deleteProjectFile(projectId: string, name: string): void {
+    this.exec('DELETE FROM project_files WHERE project_id = ? AND name = ?', projectId, name);
+  }
+
   recover(): void {
     const now = Date.now();
     this.db.transaction(() => {
