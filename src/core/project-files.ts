@@ -155,7 +155,7 @@ export class ProjectFiles {
     if (first.isSymbolicLink()) throw new Error('That is a link, not a file. Choose the real file.');
     if (first.isDirectory()) throw new Error('That is a folder. Choose files.');
     if (!first.isFile()) throw new Error('That is not a regular file (a device, pipe or socket).');
-    const c = checkReadGrant(source, { dataDir: this.dataDir, others: [] });
+    const c = checkReadGrant(source, { dataDir: this.dataDir, others: [], allowRunMedia: true });
     if (!c.ok) throw new Error(c.reason.replace(/^Refused: /, ''));
     if (c.kind !== 'file') throw new Error('That is not a regular file.');
     let fd: number;
@@ -167,10 +167,11 @@ export class ProjectFiles {
       if (!st.isFile() || !now || !isSame(st, now)) throw new Error('The file changed while it was being added.');
       if (st.size > PROJECT_FILE_LIMITS.maxFileBytes) throw new Error(`Too large: ${kb(st.size)}. A file can be at most ${kb(PROJECT_FILE_LIMITS.maxFileBytes)}.`);
       // Never trust the size alone: read one byte more than allowed and refuse if it is there.
-      const buf = Buffer.alloc(PROJECT_FILE_LIMITS.maxFileBytes + 1);
+      const buf = Buffer.alloc(Math.min(st.size + 1, PROJECT_FILE_LIMITS.maxFileBytes + 1));
       let n = 0;
       for (let r = 1; r > 0 && n < buf.length;) { r = fs.readSync(fd, buf, n, buf.length - n, null); n += r; }
       if (n > PROJECT_FILE_LIMITS.maxFileBytes) throw new Error(`Too large: a file can be at most ${kb(PROJECT_FILE_LIMITS.maxFileBytes)}.`);
+      if (n > st.size) throw new Error('The file changed while it was being added.');
       data = buf.subarray(0, n);
     } finally { fs.closeSync(fd); }
     const name = this.uniqueName(projectId, folder, sanitiseFileName(path.basename(source)));

@@ -86,6 +86,23 @@ describe('project files: adding (window)', () => {
     expect(w.files.list(w.pid)).toEqual([]);
   });
 
+  it('allows /run/media for adding a file, but keeps every other /run path refused', async () => {
+    const w = await world();
+    const other = ['/run/utmp', '/run/lock', '/run/systemd/resolve/stub-resolv.conf'].find((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+    if (other) {
+      const r = w.files.add(w.pid, [other]);
+      expect(r[0]!.ok).toBe(false);
+      expect(r[0]!.reason).toMatch(/\/run/);
+    }
+    // A real file under /run/media can only be made where /run is writable (root); skip otherwise.
+    const dir = '/run/media/friendship-test-drive';
+    try { fs.mkdirSync(dir, { recursive: true }); } catch { return; }
+    try {
+      fs.writeFileSync(path.join(dir, 'doc.txt'), 'on a drive');
+      expect(w.files.add(w.pid, [path.join(dir, 'doc.txt')])).toEqual([{ name: 'doc.txt', ok: true }]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
   it('refuses a file inside a login folder', async () => {
     const w = await world();
     const home = process.env.HOME ?? '';
@@ -294,6 +311,24 @@ describe('project files: permissions and agent tools', () => {
     expect(out[0]!.text).toMatch(/Created/);
     expect(out[1]!.isError).toBe(true);
     expect(fs.readFileSync(path.join(folder(w), 'a.txt'), 'utf8')).toBe('abcd');
+  });
+
+  it('read_project_files set to ask goes through the gate: allowed when approved, blocked when denied', async () => {
+    const out: Res[] = [];
+    const w = await world(perms({ read_project_files: 'ask' }), calls([['read_project_file', { name: 'user.txt' }], ['read_project_file', { name: 'user.txt' }]], out));
+    w.files.add(w.pid, [w.make('user.txt', 'secret-ish')]);
+    const { finished } = w.app.startRun(w.agent.id, 'go');
+    const waitNew = async (prev?: string) => { for (let i = 0; i < 200 && (w.app.approvals.list().length === 0 || w.app.approvals.list()[0]!.id === prev); i++) await new Promise((r) => setTimeout(r, 20)); return w.app.approvals.list()[0]!; };
+    const first = await waitNew();
+    expect(out).toHaveLength(0); // nothing read before the answer
+    w.app.approvals.resolve(first.id, { approved: true, scope: 'once' });
+    const second = await waitNew(first.id);
+    w.app.approvals.resolve(second.id, { approved: false, message: 'no' });
+    await finished;
+    expect(out[0]!.isError).toBe(false);
+    expect(out[0]!.text).toContain('secret-ish');
+    expect(out[1]!.isError).toBe(true);
+    expect(out[1]!.text).not.toContain('secret-ish');
   });
 
   it('YOLO auto-allows an ask, with the auto-allowed mark in the audit log, but not a Never', async () => {

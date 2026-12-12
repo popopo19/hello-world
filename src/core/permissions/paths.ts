@@ -107,7 +107,7 @@ const hiddenName = (name: string) => name === '.git' || isGrantSecretName(name);
  * names and anything under a refused folder. Always call it again before use: a path can change (a link swapped in) after it was picked.
  * `others` lists folders that belong to agents (their worktrees and standalone folders, this agent's included).
  */
-export function checkReadGrant(target: string, o: { dataDir: string; others: { path: string; owner: string }[] }): ReadCheck {
+export function checkReadGrant(target: string, o: { dataDir: string; others: { path: string; owner: string }[]; allowRunMedia?: boolean }): ReadCheck {
   if (typeof target !== 'string' || !path.isAbsolute(target) || target.includes('\0')) return { ok: false, reason: 'Refused: that is not a path.' };
   let real: string, stat: fs.Stats;
   try {
@@ -141,6 +141,8 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
   ];
   for (const s of sensitive) {
     const there = realLocation(s.path) ?? s.path;
+    // Removable drives are mounted under /run/media; a single file there may be added (only when the caller says so). Every other /run path stays refused.
+    if (o.allowRunMedia && kind === 'file' && s.path === '/run' && real.startsWith('/run/media/')) continue;
     if (inside(there, real)) return refuse(`Refused: ${real} is ${there === real ? '' : 'inside '}${s.what}, which ${s.why}.`);
     if (kind === 'folder' && inside(real, there)) return refuse(`Refused: ${real} contains ${s.what}, which ${s.why}.`);
   }
