@@ -5,7 +5,7 @@ export const CAPABILITIES = [
   'git_commit', 'read_default_branch', 'merge',
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
-  'update_project_doc',
+  'update_project_doc', 'read_todos',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -174,6 +174,10 @@ export interface CallTimeline {
 }
 export interface MemoryEntry {
   id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
+}
+/** A project's to-do list item. Written by the user in the window; agents can only read it. */
+export interface Todo {
+  id: string; projectId: string; title: string; details: string; position: number; done: boolean; createdAt: number; completedAt: number | null;
 }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
