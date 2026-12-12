@@ -875,6 +875,7 @@ try {
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
+  await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
@@ -985,6 +986,58 @@ async function ollamaModelsTest() {
   await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
   await page.getByLabel('Details tinyllama:latest').waitFor({ state: 'detached' });
   assert.equal(await page.getByLabel('Details locked-model:latest').count(), 1); // the locked one is still there
+}
+
+// Runs while the fake server is up (after ollamaModelsTest). The fake picker always offers "my-model.gguf".
+async function ollamaImportTest() {
+  await button('Settings').click();
+  const add = button('Add your own model (.gguf)');
+  const nameBox = () => page.getByRole('dialog').getByLabel('Imported model name');
+  // Pick shows file, size, copy wording; a bad name blocks Confirm.
+  await add.click();
+  const dialog = page.getByRole('dialog', { name: 'Add your own model' });
+  await dialog.getByText('my-model.gguf').waitFor();
+  await dialog.getByText(/copied into the local model store/).waitFor();
+  await dialog.getByText(/original file is left untouched/).waitFor();
+  await nameBox().fill('Bad Name!');
+  assert.equal(await dialog.getByRole('button', { name: 'Import model' }).isDisabled(), true);
+  // Cancelling the dialog adds nothing.
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await page.getByLabel('Details my-model:latest').count(), 0);
+  // Import with progress; the model appears and has tools.
+  await add.click();
+  await dialog.getByRole('button', { name: 'Import model' }).click();
+  await page.getByLabel('Model import progress').waitFor();
+  await page.getByLabel('Details my-model:latest').waitFor({ timeout: 15_000 });
+  assert.equal(await page.getByText(/can't use tools/).count(), 0);
+  // Same name again: asks to replace or rename; Replace works.
+  await add.click();
+  await dialog.getByRole('button', { name: 'Import model' }).click();
+  await dialog.getByText(/Replace it or choose another name/).waitFor();
+  await dialog.getByRole('button', { name: 'Replace it' }).click();
+  await page.getByText('Imported my-model:latest.').waitFor({ timeout: 15_000 });
+  // A model without tools says so plainly.
+  await add.click();
+  await nameBox().fill('my-notools');
+  await dialog.getByRole('button', { name: 'Import model' }).click();
+  await page.getByText(/can't use tools/).waitFor({ timeout: 15_000 });
+  await page.getByText(/Built-in runtime can't use it/).waitFor();
+  await page.getByLabel('Details my-notools:latest').waitFor();
+  // Cancel mid-import: nothing is added.
+  await add.click();
+  await nameBox().fill('my-cancelled');
+  await dialog.getByRole('button', { name: 'Import model' }).click();
+  await page.getByLabel('Model import progress').waitFor();
+  await button('Cancel import').click();
+  await page.getByRole('alert').filter({ hasText: /cancelled/i }).first().waitFor();
+  assert.equal(await page.getByLabel('Details my-cancelled:latest').count(), 0);
+  // Delete works like any model.
+  await page.getByLabel('Delete my-notools:latest').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
+  await page.getByLabel('Details my-notools:latest').waitFor({ state: 'detached' });
+  await page.getByLabel('Delete my-model:latest').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
+  await page.getByLabel('Details my-model:latest').waitFor({ state: 'detached' });
 }
 
 // Needs the fake Ollama to be running (ollamaModelsTest starts it), which adds the "Ollama (local)" provider.

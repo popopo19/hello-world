@@ -124,6 +124,33 @@ export function createFakeOllama() {
     close() { stopPull(); },
   };
 
+  // Import of the user's own .gguf (window tests only). The picker always "chooses" the same fake file.
+  // A name containing "notools" gets a model without tools; importing over an existing name needs overwrite.
+  // Backend wiring (main/app.ts) should hand these to the import handlers when the fake is on.
+  const importer = {
+    async importPick() {
+      return { token: 'fake-token', fileName: 'my-model.gguf', sizeBytes: 1 * GB, freeBytes: 100 * GB, suggestedName: 'my-model', ownServer: false };
+    },
+    async importStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }) {
+      const full = key(arg.name);
+      if (store.has(full) && !arg.overwrite) throw new Error(`NAME_EXISTS: ${full} already exists.`);
+      if (pull.phase === 'pulling') throw new Error('IMPORT_FAILED: another download is running.');
+      pull = { phase: 'pulling', model: full, status: 'importing', completedBytes: 0, totalBytes: 1 * GB };
+      for (let n = 1; n <= PULL_STEPS; n++) {
+        await new Promise((r) => setTimeout(r, PULL_STEP_MS));
+        if (pull.phase !== 'pulling') throw new Error('CANCELLED: import cancelled.');
+        pull = { ...pull, completedBytes: Math.round(1 * GB * n / PULL_STEPS) };
+      }
+      store.set(full, { name: full, sizeBytes: 1 * GB, modifiedAt: new Date().toISOString(), digest: `sha256:${full}` });
+      pull = { ...pull, phase: 'done', status: 'success' };
+      const toolsSupported = !full.includes('notools');
+      return { name: full, capabilities: toolsSupported ? ['completion', 'tools'] : ['completion'], toolsSupported };
+    },
+    async importCancel() {
+      if (pull.phase === 'pulling') pull = { ...pull, phase: 'cancelled', status: 'cancelled' };
+    },
+  };
+
   // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
   let up = false;
   const server = {
@@ -139,5 +166,5 @@ export function createFakeOllama() {
     },
   };
 
-  return { installer, models, server };
+  return { installer, models, server, importer };
 }
