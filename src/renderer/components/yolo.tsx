@@ -87,7 +87,3 @@ function YoloControl({ target, name, on }: { target: YoloTarget; name: string; o
     </div>
   );
 }
-
-export function AutoBadge() {
-  return <span className="auto-badge" title="Allowed without asking because YOLO mode was on">auto-allowed</span>;
-}
