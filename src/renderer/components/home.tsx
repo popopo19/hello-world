@@ -15,10 +15,31 @@ interface HomeProps {
   openAgent: (projectId: string, agentId: string) => void;
   openStandalone: (agentId: string) => void;
   openUsage: () => void;
+  openSettings: () => void;
+}
+
+/** Read-only status of the local model server. Starting, stopping and models are managed in Settings. */
+function LocalModelsCard({ openSettings }: { openSettings: () => void }) {
+  const status = useLive('local-server', () => api.localServerStatus());
+  const running = status?.state === 'running';
+  const count = useLive(`local-models:${running}`, async () => {
+    if (!running) return null;
+    try { return (await api.ollamaModelList()).length; } catch { return null; }
+  });
+  const text = !status ? 'Checking…'
+    : status.state === 'not-installed' ? 'Not installed'
+    : status.state === 'installed' ? 'Installed, not running'
+    : `Running${status.startedByApp ? ', started by this app' : ', started outside this app'}${count === null ? '' : `, ${count === 1 ? '1 model' : `${count} models`}`}`;
+  return (
+    <section className="home-card" aria-labelledby="home-local">
+      <div className="row"><h2 id="home-local">Local models</h2><button className="link" onClick={openSettings}>Open in Settings</button></div>
+      <p className="hint" role="status" aria-label="Local model server">{text}</p>
+    </section>
+  );
 }
 
 /** The home page: what waits for you, what is running, and what has been spent. */
-export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage }: HomeProps) {
+export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage, openSettings }: HomeProps) {
   const usage = useLive('usage', () => api.usage());
   const [day, setDay] = useState(() => localDay(new Date()));
   useEffect(() => { // "Today" rolls over at midnight
@@ -73,6 +94,8 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
           </ul>
         )}
       </section>
+
+      <LocalModelsCard openSettings={openSettings} />
 
       <section className="home-card" aria-labelledby="home-usage">
         <div className="row"><h2 id="home-usage">Usage</h2><button className="link" onClick={openUsage}>View all</button></div>

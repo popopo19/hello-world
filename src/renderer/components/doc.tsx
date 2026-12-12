@@ -3,10 +3,12 @@ import type { Project } from '../../shared/types';
 import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
+import { Markdown } from './markdown';
 
 export function Doc({ project }: { project: Project }) {
   const doc = useLive(project.id, () => api.getDoc(project.id));
   const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
+  const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState('');
   const [published, setPublished] = useState('');
   const { busy, act } = useAction();
@@ -17,7 +19,7 @@ export function Doc({ project }: { project: Project }) {
   const text = edit?.text ?? doc.content;
   const changed = edit !== null && text !== base;
   const stale = changed && base !== doc.content;
-  const write = (t: string) => { setPublished(''); setEdit(t === base && base === doc.content ? null : { base, text: t }); };
+  const write = (t: string) => { setPublished(''); setEditing(true); setEdit(t === base && base === doc.content ? null : { base, text: t }); };
   return (
     <section className="pane">
       <div className="scroll doc">
@@ -25,14 +27,20 @@ export function Doc({ project }: { project: Project }) {
           <button disabled={busy || changed} onClick={() => act(async () => setPublished(await api.publishDoc(project.id)))}>Commit to {project.defaultBranch} as PROJECT.md</button>
         </div>
         <p className="hint">Every agent is given this at the start of each task. {published && `Committed as ${published}.`}</p>
-        <textarea className="mono" aria-label="Project doc" rows={22} value={text} onChange={(e) => write(e.target.value)} />
-        {stale && <p className="warn">{doc.revisions[0]?.author ?? 'Someone'} changed the doc while you were editing. Copy anything you need, then load the latest version.</p>}
-        <div className="row">
-          <input aria-label="Reason for the change" placeholder="Reason for the change (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <button disabled={!changed} onClick={() => setEdit(null)}>{stale ? 'Load latest' : 'Discard'}</button>
-          <button className="primary" disabled={busy || !changed || stale}
-            onClick={() => act(async () => { await api.saveDoc(project.id, base, text, reason); setEdit(null); setReason(''); })}>Save doc</button>
-        </div>
+        {!editing ? <>
+          <div className="row"><button onClick={() => setEditing(true)}>Edit</button></div>
+          {doc.content.trim() ? <div className="doc-view" aria-label="Project doc"><Markdown text={doc.content} /></div> : <p className="hint">The doc is empty. Click Edit to write it.</p>}
+        </> : <>
+          <textarea className="mono" aria-label="Project doc" rows={22} value={text} onChange={(e) => write(e.target.value)} />
+          {stale && <p className="warn">{doc.revisions[0]?.author ?? 'Someone'} changed the doc while you were editing. Copy anything you need, then load the latest version.</p>}
+          <div className="row doc-actions">
+            <input aria-label="Reason for the change" placeholder="Reason for the change (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+            {stale && <button onClick={() => setEdit(null)}>Load latest</button>}
+            <button onClick={() => { setEdit(null); setReason(''); setEditing(false); }}>Cancel</button>
+            <button className="primary" disabled={busy || !changed || stale}
+              onClick={() => act(async () => { await api.saveDoc(project.id, base, text, reason); setEdit(null); setReason(''); setEditing(false); })}>Save doc</button>
+          </div>
+        </>}
         <h3>History</h3>
         {doc.revisions.length === 0 && <p className="hint">No changes yet.</p>}
         {doc.revisions.map((r) => (

@@ -96,7 +96,7 @@ export function App() {
           ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yoloOn('project', project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
           : solo ? <StandaloneView key={solo.id} agent={solo} state={state} yolo={yoloOn('standalone', solo.id)} onDeleted={() => setPage('library')} />
           : page === 'home'
-          ? <Home state={state} standalone={standalone} yoloCount={yolo.length} openProject={(id) => { setFocus(undefined); setPage(id); }} openAgent={show} openStandalone={(id) => setPage(`solo:${id}`)} openUsage={() => setPage('usage')} />
+          ? <Home state={state} standalone={standalone} yoloCount={yolo.length} openProject={(id) => { setFocus(undefined); setPage(id); }} openAgent={show} openStandalone={(id) => setPage(`solo:${id}`)} openUsage={() => setPage('usage')} openSettings={() => setPage('settings')} />
           : page === 'usage' ? <Usage state={state} standalone={standalone} />
           : page === 'settings' ? <Settings />
           : <Library state={state} />}

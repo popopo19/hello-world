@@ -266,3 +266,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Order.** Open items sort by `position`; new and reopened ones go to the bottom; `todoReorder` must list exactly the open items. Completed items follow, newest completed first.
 - **Limits.** Title 1..200 characters after trimming, details up to 5000.
 - **Database.** New table `todos` (last migration), deleted with its project (`ON DELETE CASCADE`).
+
+## Dashboard local-model status and project doc view (2026-12-12)
+- **Local models on the Dashboard.** A read-only card on the home page shows the local model server as Not installed, Installed (not running), or Running (started by this app or outside it, plus the model count). It uses the existing window-only `localServerStatus` and `ollamaModelList` calls; there are no start, stop or install controls there, only an "Open in Settings" link. No agent path.
+- **Project doc is read first.** The Project doc tab shows the doc as rendered Markdown (the app's safe component: no images, no raw HTML). The text box appears only after Edit; Cancel leaves it without saving. Save, Load latest, the reason field, history, Commit as PROJECT.md and permissions are unchanged.
