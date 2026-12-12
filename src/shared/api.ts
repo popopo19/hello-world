@@ -27,8 +27,8 @@ export interface Api {
   pickRepo(): RepoInfo | null;
   createProject(name: string, repoPath: string, defaultBranch: string): Project;
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
-  /** id null = a new one. */
-  saveTeam(id: string | null, name: string, members: Team['members']): Team;
+  /** id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
+  saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;
   /** Returns the agents it added. */
   addTeam(projectId: string, teamId: string): AgentInstance[];
