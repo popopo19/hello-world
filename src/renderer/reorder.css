@@ -7,12 +7,6 @@
 }
 .agent-row.drop-before::before { top: -1px; }
 .agent-row.drop-after::after { bottom: -1px; }
-.drag-handle { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; padding: 0; border: 0; background: none;
-  color: var(--soft); cursor: grab; border-radius: var(--r-sm); touch-action: none; }
-.drag-handle:hover { color: var(--ink); background: var(--hover); }
-.drag-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; color: var(--ink); }
-.drag-handle:active { cursor: grabbing; }
-.drag-handle svg { width: 14px; height: 14px; fill: currentColor; }
 .reorder-error { color: var(--bad); background: var(--bad-bg); font-size: var(--fs-small); padding: 4px 8px; border-radius: var(--r-sm); margin: 4px 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .agent-row > .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
