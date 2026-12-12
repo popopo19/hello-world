@@ -65,6 +65,12 @@ export function createOllamaRemover(deps: OllamaRemoverDeps): OllamaRemover {
     return null;
   }
 
+  /** Leftover of a crashed install: removed only if it is a real directory, never a link. */
+  const partial = path.join(deps.dataDir, 'ollama.partial');
+  function partialIsPlain(): boolean {
+    try { const st = fs.lstatSync(partial); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; }
+  }
+
   function busyProblem(): string | null {
     if (BUSY.includes(deps.installer.status().phase) || deps.models.pullStatus().phase === 'pulling') return 'Cancel the download first.';
     return null;
@@ -83,8 +89,10 @@ export function createOllamaRemover(deps: OllamaRemoverDeps): OllamaRemover {
     if (n > 0) items.push(`Downloaded models (${n})`);
     let willStopServer = false;
     try { willStopServer = (await deps.localServer.status()).startedByApp; } catch { /* unknown: treat as no */ }
+    let bytes = measure(folder).bytes;
+    if (partialIsPlain()) { items.push(`Unfinished download ${partial}`); bytes += measure(partial).bytes; }
     const busy = busyProblem();
-    return { removable: busy === null, folder, bytes: measure(folder).bytes, items, ...(busy ? { reason: busy } : {}), willStopServer };
+    return { removable: busy === null, folder, bytes, items, ...(busy ? { reason: busy } : {}), willStopServer };
   }
 
   async function remove(opts: { confirm: true }): Promise<void> {
@@ -97,6 +105,7 @@ export function createOllamaRemover(deps: OllamaRemoverDeps): OllamaRemover {
     const problem = folderProblem() ?? busyProblem();
     if (problem) throw new Error(problem);
     fs.rmSync(folder, { recursive: true, force: true });
+    if (partialIsPlain()) fs.rmSync(partial, { recursive: true, force: true });
   }
 
   return { plan, remove };

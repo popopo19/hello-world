@@ -50,6 +50,25 @@ describe('ollama remove', () => {
     expect((await s.remover.plan()).removable).toBe(false);
   });
 
+  it('also removes a leftover ollama.partial folder, but never follows a link', async () => {
+    const s = setup();
+    const partial = path.join(s.dataDir, 'ollama.partial');
+    fs.mkdirSync(path.join(partial, 'unpacked'), { recursive: true });
+    fs.writeFileSync(path.join(partial, 'unpacked', 'big'), 'xxxx');
+    const plan = await s.remover.plan();
+    expect(plan.items).toContain(`Unfinished download ${partial}`);
+    await s.remover.remove({ confirm: true });
+    expect(fs.existsSync(partial)).toBe(false);
+
+    const s2 = setup();
+    const link = path.join(s2.dataDir, 'ollama.partial');
+    fs.symlinkSync(s2.userModels, link);
+    expect((await s2.remover.plan()).items.some((i) => i.startsWith('Unfinished'))).toBe(false);
+    await s2.remover.remove({ confirm: true });
+    expect(fs.existsSync(path.join(s2.userModels, 'models', 'blob'))).toBe(true);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
   it('refuses a symlinked folder and leaves the target alone', async () => {
     const s = setup();
     const target = path.join(s.root, 'elsewhere');
