@@ -6,6 +6,7 @@ import { Dialog, NumberInput, useAction, useOnce } from '../hooks';
 import { PermissionEditor } from './permissions';
 import { TeamForm } from './team';
 import { MODELS, providersFor, warnings } from './runtime';
+import { ModelField, isLocalOllama, useToolSupport } from './model-field';
 
 export interface Setup { runtimes: RuntimeInfo[]; view: SettingsView }
 export const loadSetup = async (): Promise<Setup> => ({ runtimes: await api.runtimes(), view: await api.getSettings() });
@@ -99,6 +100,10 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
     const allowed = providersFor(runtimes.find((r) => r.id === id), view.settings);
     if (!allowed.some((p) => p.id === form.provider) && allowed[0]) setProvider(allowed[0].id);
   };
+  const local = isLocalOllama(form.provider, view.settings.servers);
+  const supportsTools = useToolSupport(local, form.model);
+  const noTools = form.runtime === 'builtin' && supportsTools === false;
+  const checking = form.runtime === 'builtin' && supportsTools === 'pending';
   const problems = warnings(runtime, form.runtime, form.provider, form.permissions.modes, view);
 
   useEffect(() => { if (template) void api.templateVersions(template.id).then(setVersions, () => {}); }, [template?.id]);
@@ -138,10 +143,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
               </select>
             </label>
           </div>
-          <label className="field"><span>Model</span>
-            <input required list="models" value={form.model} onChange={(e) => set({ model: e.target.value })} />
-            <datalist id="models">{(MODELS[form.provider] ?? []).map((m) => <option key={m} value={m} />)}</datalist>
-          </label>
+          <ModelField provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} supportsTools={supportsTools} />
           {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <div className="pair" key={loaded}>
             <label className="field"><span>Expected minutes</span>
@@ -168,7 +170,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
         <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
         <span className="links">
         {template && <button type="button" className="danger" onClick={() => onDelete(template)}>Delete agent…</button>}
-        <button className="primary" disabled={busy || !dirty || !form.name.trim()}>{template ? `Save as v${versions[0] ? versions[0].version + 1 : template.version + 1}` : 'Create agent'}</button>
+        <button className="primary" disabled={busy || !dirty || !form.name.trim() || noTools || checking} title={noTools ? 'This model does not support tools' : checking ? 'Checking tool support…' : undefined}>{template ? `Save as v${versions[0] ? versions[0].version + 1 : template.version + 1}` : 'Create agent'}</button>
         </span>
       </footer>
     </form>
