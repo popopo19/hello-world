@@ -323,3 +323,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 ## Project doc scales to the window (2026-12-12)
 
 - **Choice.** The doc view and the editor use the full width of the pane (the old 780px cap is gone) and have a minimum height of about 40% (view) or 55% (editor) of the window, so they grow and shrink with it. Long lines wrap or scroll inside the box; the page never scrolls sideways. Only doc-specific CSS rules changed. Checked by the window test `docScaleTest` at 1600px and 760px.
+
+## Agent rows drag as a whole (2026-12-12)
+
+- **Choice.** The six-dot handle is gone from project agent rows. The whole row is draggable; a plain click still opens it (the browser only starts a drag after the pointer moves). A 3px accent line shows where it will drop. Alt+Up/Down on the focused row, the right-click / ContextMenu / Shift+F10 menu and the saved order are unchanged. Still no hint line under the list. To-do rows keep their handle (shared `ReorderRow`, `wholeRow` is opt-in). The window test uses a real mouse drag.

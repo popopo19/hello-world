@@ -22,7 +22,11 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
 
   // New data from the app replaces the optimistic order, unless a drag is in progress.
   // Only when the data changes: ending a drag must not drop the order just chosen before the app confirms it.
-  useEffect(() => { if (!dragging.current) setOverride(null); }, [key]);
+  // While a save is still in flight, keep the order too: the reply to an older save must not show its older order.
+  const latestSave = useRef(0);
+  const settledSave = useRef(0);
+  const [settled, setSettled] = useState(0);
+  useEffect(() => { if (!dragging.current && settledSave.current === latestSave.current) setOverride(null); }, [key, settled]);
 
   const source = frozen ?? incoming;
   const byId = new Map(source.map((a) => [a.id, a]));
@@ -32,7 +36,8 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
 
   useEffect(() => {
     if (!refocus.current) return;
-    document.querySelector<HTMLElement>(`[data-handle-for="${CSS.escape(refocus.current)}"]`)?.focus();
+    const el = document.querySelector<HTMLElement>(`[data-handle-for="${CSS.escape(refocus.current)}"]`);
+    (el?.querySelector<HTMLElement>('.item') ?? el)?.focus();
     refocus.current = null;
   });
 
@@ -43,7 +48,12 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
     setOverride(ids);
     setError('');
     setLive(`${name} moved to position ${ids.indexOf(movedId) + 1} of ${ids.length}`);
-    save(ids).catch(() => {
+    const mine = ++latestSave.current;
+    save(ids).then(() => {
+      if (mine === latestSave.current) { settledSave.current = mine; setSettled(mine); }
+    }, () => {
+      if (mine !== latestSave.current) return; // an older save failed; the newer move stands
+      settledSave.current = mine;
       setOverride(null);
       setError(`Could not save the new order for ${name}. It is back where it was.`);
       setLive(`Could not save the new order. ${name} is back at position ${prev.indexOf(movedId) + 1} of ${prev.length}`);
@@ -83,10 +93,39 @@ const Grip = () => (
 );
 
 /** One row: a drag handle next to the row's own content (which stays exactly as it was). */
-export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row' }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string }) {
+export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row', wholeRow = false }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string; wholeRow?: boolean }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const pos = r.items.findIndex((a) => a.id === agent.id);
   const cls = ['agent-row', r.dragId === agent.id && 'dragging', r.over?.id === agent.id && r.dragId !== agent.id && (r.over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
+  const keys = (e: React.KeyboardEvent) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    r.move(agent.id, pos + (e.key === 'ArrowUp' ? -1 : 1));
+  };
+  if (wholeRow) {
+    // No handle: the whole row drags, and a plain click still opens it. Alt+Up/Down works on the row's focused button.
+    return (
+      <div ref={rowRef} className={`${cls} whole-row`} data-testid={testId} data-handle-for={agent.id} draggable
+        onDragStart={(e) => {
+          if ((e.target as HTMLElement).closest?.('.agent-menu')) { e.preventDefault(); return; }
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', agent.id);
+          r.start(agent.id);
+        }}
+        onDragEnd={r.endDrag}
+        onKeyDown={keys}
+        onDragOver={(e) => {
+          if (!r.dragId) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const box = e.currentTarget.getBoundingClientRect();
+          r.setOver({ id: agent.id, after: e.clientY > box.top + box.height / 2 });
+        }}
+        onDrop={(e) => { e.preventDefault(); r.drop(); }}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div ref={rowRef} className={cls} data-testid={testId}
       onDragOver={(e) => {
@@ -107,11 +146,7 @@ export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agen
           r.start(agent.id);
         }}
         onDragEnd={r.endDrag}
-        onKeyDown={(e) => {
-          if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-          e.preventDefault();
-          r.move(agent.id, pos + (e.key === 'ArrowUp' ? -1 : 1));
-        }}><Grip /></button>
+        onKeyDown={keys}><Grip /></button>
       {children}
     </div>
   );
