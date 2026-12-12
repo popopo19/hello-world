@@ -416,7 +416,7 @@ try {
     await page.getByLabel('Template to add').selectOption({ label: 'Scratch' });
     await button('Add an agent').click();
     await button('Add an agent').click(); // the same template twice; the name stays unique
-    const member = (n: string) => page.getByRole('group', { name: `Member ${n}` });
+    const member = (n: string) => page.getByRole('group', { name: `Member ${n}`, exact: true });
     await member('Scratch').waitFor();
     await member('Scratch 2').waitFor();
     // The copy starts as the template says, and is edited on its own.

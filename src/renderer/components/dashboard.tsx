@@ -150,6 +150,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
       {tab === 'permissions' && template && <AgentSettings agent={agent} template={template} />}
+      {tab === 'permissions' && !template && <div className="tab-body"><p className="hint">This agent came from a team, so it has no library agent to compare with. Permissions can still be granted when it asks.</p></div>}
     </section>
   );
 }

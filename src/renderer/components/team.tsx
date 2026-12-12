@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentTemplate, Team, TemplateConfig } from '../../shared/types';
 import { api } from '../client';
@@ -31,7 +31,8 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const dirty = !team || name !== team.name || JSON.stringify(members) !== initial;
   const lower = members.map((m) => m.name.trim().toLowerCase());
   const duplicate = lower.some((n, i) => lower.indexOf(n) !== i);
-  const blocked = rows.some((r) => !r.member.name.trim());
+  const [noToolIds, setNoToolIds] = useState<Record<number, boolean>>({});
+  const blocked = rows.some((r) => !r.member.name.trim() || noToolIds[r.key]);
   const chosen = templates.find((t) => t.id === pick) ?? templates[0];
   const add = () => {
     if (!chosen) return;
@@ -79,7 +80,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
                 <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.key)}>{isOpen ? 'Done' : 'Edit'}</button>
                 <button type="button" className="danger" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>Remove</button>
               </div>
-              {isOpen && <MemberFields form={r.member} set={set} setup={setup} />}
+              {isOpen && <MemberFields form={r.member} set={set} setup={setup} onNoTools={(v) => setNoToolIds((m) => (!!m[r.key] === v ? m : { ...m, [r.key]: v }))} />}
             </div>
           );
         })}
@@ -112,8 +113,10 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   </>;
 }
 
-function MemberFields({ form, set, setup }: { form: Member; set: (patch: Partial<TemplateConfig>) => void; setup: Setup }) {
-  const { noTools } = useConfigFields(form, setup);
+function MemberFields({ form, set, setup, onNoTools }: { form: Member; set: (patch: Partial<TemplateConfig>) => void; setup: Setup; onNoTools: (v: boolean) => void }) {
+  const { noTools, checking } = useConfigFields(form, setup);
+  const block = !!noTools || !!checking;
+  useEffect(() => { onNoTools(block); }, [block]); // eslint-disable-line react-hooks/exhaustive-deps
   return <>
     <ConfigFields form={form} set={set} setup={setup} />
     {noTools && <p className="hint" role="alert">This model does not support tools, so it cannot run on the Built-in runtime.</p>}
