@@ -91,6 +91,8 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   const { noTools, checking } = useConfigFields(form, setup);
+  const [confirmDup, setConfirmDup] = useState(false);
+  const duplicate = (t: AgentTemplate) => void act(async () => onSaved((await api.duplicateTemplate(t.id)).id));
 
   useEffect(() => { if (template) void api.templateVersions(template.id).then(setVersions, () => {}); }, [template?.id]);
 
@@ -115,11 +117,20 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
       <footer className="row">
         <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
         <span className="links">
-        {template && <button type="button" aria-label={`Duplicate ${template.name}`} disabled={busy} onClick={() => void act(async () => onSaved((await api.duplicateTemplate(template.id)).id))}>Duplicate</button>}
+        {template && <button type="button" aria-label={`Duplicate ${template.name}`} disabled={busy} onClick={() => (dirty ? setConfirmDup(true) : duplicate(template))}>Duplicate</button>}
         {template && <button type="button" className="danger" onClick={() => onDelete(template)}>Delete agent…</button>}
         <button className="primary" disabled={busy || !dirty || !form.name.trim() || noTools || checking} title={noTools ? 'This model does not support tools' : checking ? 'Checking tool support…' : undefined}>{template ? `Save as v${versions[0] ? versions[0].version + 1 : template.version + 1}` : 'Create agent'}</button>
         </span>
       </footer>
+      {confirmDup && template && (
+        <Dialog title="Discard your unsaved changes?" onClose={() => setConfirmDup(false)}>
+          <p>Duplicating copies the saved {template.name}, not your edits. Your unsaved changes will be lost.</p>
+          <div className="actions">
+            <button type="button" onClick={() => setConfirmDup(false)}>Cancel</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => { setConfirmDup(false); duplicate(template); }}>Discard and duplicate</button>
+          </div>
+        </Dialog>
+      )}
     </form>
   );
 }
