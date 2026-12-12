@@ -107,7 +107,7 @@ try {
     await shot('new-project');
     await button('Create project').click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
-    await button('Add agent').click();
+    await button('Add agent/s').click();
     await page.locator('dialog select').selectOption({ label: 'Implementer' });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByText('agents/sample/implementer').waitFor();
@@ -206,7 +206,7 @@ try {
     assert.match(git('branch', '--list', 'agents/*'), /implementer/);
   });
   const addAgent = async (name: string) => {
-    await button(/^(\+ )?Add agent$/).first().click();
+    await button(/^(\+ )?Add agent\/s$/).first().click();
     await page.locator('dialog select').selectOption({ label: name });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
@@ -478,13 +478,15 @@ try {
   });
   await step('a team is added to a project that already has some of its agents', async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    await button('+ Add team').click();
+    await button('+ Add agent/s').click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('tab', { name: 'Team' }).click();
     await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
     await shot('add-team');
     await dialog.getByRole('button', { name: 'Add team' }).click();
     await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
-    await button('+ Add team').click();
+    await button('+ Add agent/s').click();
+    await dialog.getByRole('tab', { name: 'Team' }).click();
     await dialog.getByText('already has every agent').waitFor();
     assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
     await button('Cancel').click();
@@ -682,7 +684,7 @@ try {
     // Only the tabs that apply; the project-only parts are absent, not disabled.
     assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
-    for (const gone of ['Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
+    for (const gone of ['Project doc', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();

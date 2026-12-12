@@ -336,3 +336,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 ## Agent row tooltip removed, dead handle code removed (2026-12-12)
 
 - **Choice.** The hover tooltip on project agent rows ("Drag to reorder, or Alt+Up / Alt+Down. Right-click…") is gone, since the user declined visible hints. Drag, Alt+Up/Down, right-click, ContextMenu and Shift+F10 work as before. The old handle mode of `ReorderRow` (handle button, grip icon, `wholeRow` option, `.drag-handle` CSS) is deleted: `todos.tsx` has its own drag code and never used it, so nothing else did. A window test checks that a drag starting on a button inside the open agent menu does not move the row.
+
+## One "Add agent/s" button on the project page (2026-12-12)
+
+- **Choice.** The project page has one button, "+ Add agent/s" (and "Add agent/s" on the empty page), replacing "Add agent" and "Add team". Its dialog has two tabs, "Agents" (the old add-agent form) and "Team" (the old add-team form). Both forms, their checks and the API calls are unchanged; only the buttons and the shared dialog frame changed. The submit buttons inside are still "Add agent" and "Add team".
