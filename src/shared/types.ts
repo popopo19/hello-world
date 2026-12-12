@@ -56,6 +56,10 @@ export interface AgentInstance {
   status: InstanceStatus;
   worktreePath: string; gitDir: string; branch: string;
   overrides: PermissionSet;
+  /** The agent's own template config (a team member's hidden copy, or the library template), for the window. Not editable here. */
+  templateConfig: TemplateConfig;
+  /** Same as templateConfig.permissions. */
+  templatePermissions: PermissionSet;
   /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
   folderKind?: FolderKind;
 }
