@@ -50,7 +50,7 @@ export function Library({ state }: { state: AppState }) {
       {/* Keyed by version too, so saving reloads the form from what was stored. */}
       {teamId !== undefined
         ? <TeamForm key={team ? JSON.stringify(team) : 'new'} team={team} state={state} onSaved={setTeamId} onDeleted={() => setTeamId(undefined)} />
-        : setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={setSelected} onDelete={setDeleting} />}
+        : setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={pick} onDelete={setDeleting} />}
       {deleting && <DeleteTemplate template={deleting} state={state} onClose={() => setDeleting(null)} />}
     </main>
   );

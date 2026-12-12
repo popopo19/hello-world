@@ -13,7 +13,7 @@ export function useAction() {
     if (locked.current) return;
     locked.current = true;
     setBusy(true);
-    try { await fn(); } catch (e) { report((e as Error).message); } finally { locked.current = false; setBusy(false); }
+    try { await fn(); report(''); } catch (e) { report((e as Error).message); } finally { locked.current = false; setBusy(false); }
   }, [report]);
   return { busy, act };
 }
