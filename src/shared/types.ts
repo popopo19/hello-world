@@ -209,3 +209,23 @@ export interface RuntimeInfo {
   providers: string[] | 'any';
   notes: string[];
 }
+
+export interface OllamaInstallPlan {
+  alreadyInstalled: boolean;
+  binaryPath?: string;
+  version?: string;
+  url?: string;
+  hosts?: string[];
+  file?: string;
+  sizeBytes?: number;
+  diskNeededBytes?: number;
+  sha256?: string;
+  checksumSource?: string;
+}
+
+export interface OllamaInstallState {
+  phase: 'idle' | 'downloading' | 'verifying' | 'unpacking' | 'done' | 'error' | 'cancelled';
+  receivedBytes: number;
+  totalBytes: number;
+  error?: string;
+}
