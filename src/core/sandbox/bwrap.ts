@@ -23,6 +23,19 @@ function base(network: boolean): string[] {
   return args;
 }
 
+/** Where build tools keep downloads, inside the home folder. Kept between one agent's commands, so they are not fetched every time. */
+export const CACHE_FOLDERS = ['.cache', '.gradle', '.npm', '.m2', '.cargo', '.rustup', 'go'];
+
+/** `folder` is the agent's own, under the app's data. Never the user's real caches, and never another agent's. */
+function cacheArgs(folder?: string): string[] {
+  if (!folder) return [];
+  return CACHE_FOLDERS.flatMap((name) => {
+    const from = path.join(folder, name);
+    fs.mkdirSync(from, { recursive: true, mode: 0o700 });
+    return ['--bind', from, path.join(os.homedir(), name)];
+  });
+}
+
 /** Extra read-only folders the user chose, for toolchains outside /usr. Their bin folders join PATH. */
 export function toolPathArgs(paths: string[] = []): string[] {
   const found = paths.filter((p) => path.isAbsolute(p) && fs.existsSync(p));
@@ -86,17 +99,19 @@ export function scanGrant(root: string, o: { limit?: number; now?: number } = {}
 export const forgetScans = () => scans.clear();
 
 /**
- * Extra read access: each folder or file, read-only, at the SAME absolute path as on the host (so what the agent is told and what it
+ * Extra access: each folder or file, read-only unless the user approved writing, at the SAME absolute path as on the host (so what the agent is told and what it
  * sees agree). In a folder, .git and secret-looking files are covered by an empty file or folder. A path that is gone is skipped, and
  * so is a folder too big to check. `roots` must be real locations that were checked just now (ReadGrants.active).
  */
 export function readGrantArgs(roots: ReadRoot[] = [], scanLimit?: number): string[] {
-  return roots.flatMap((r) => {
+  // Outer folders first, so a folder inside another one keeps its own access.
+  return [...roots].sort((a, b) => a.path.length - b.path.length).flatMap((r) => {
+    const bind = r.write ? '--bind' : '--ro-bind';
     if (!path.isAbsolute(r.path) || !fs.existsSync(r.path)) return [];
-    if (r.kind === 'file') return ['--ro-bind', r.path, r.path];
+    if (r.kind === 'file') return [bind, r.path, r.path];
     const scan = scanGrant(r.path, { limit: scanLimit });
     if (!scan.complete) return [];
-    return ['--ro-bind', r.path, r.path, ...scan.hide.flatMap((h) => (h.dir ? ['--tmpfs', h.path] : ['--ro-bind', '/dev/null', h.path]))];
+    return [bind, r.path, r.path, ...scan.hide.flatMap((h) => (h.dir ? ['--tmpfs', h.path] : ['--ro-bind', '/dev/null', h.path]))];
   });
 }
 
@@ -116,13 +131,15 @@ export interface CommandSandbox {
   /** The user's project folder, if the agent may read it. */
   projectFolder?: string;
   toolPaths?: string[];
-  /** Extra read access, read-only. Real locations, checked just now. */
+  /** This agent's private folder for tool caches. */
+  cacheFolder?: string;
+  /** Extra access. Real locations, checked just now. */
   readRoots?: ReadRoot[];
 }
 
 export function commandSandboxArgs(s: CommandSandbox, command: string): string[] {
   return [
-    ...base(s.network), ...toolPathArgs(s.toolPaths), ...readGrantArgs(s.readRoots), ...projectArgs(s.projectFolder),
+    ...base(s.network), ...cacheArgs(s.cacheFolder), ...toolPathArgs(s.toolPaths), ...readGrantArgs(s.readRoots), ...projectArgs(s.projectFolder),
     ...(s.gitCommonDir ? ['--ro-bind', s.gitCommonDir, s.gitCommonDir, '--setenv', 'GIT_OPTIONAL_LOCKS', '0'] : []),
     ...worktreeArgs(s.worktree, s.writable),
     '/usr/bin/bash', '-c', command,

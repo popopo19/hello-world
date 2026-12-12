@@ -39,8 +39,6 @@ async function launch() {
 const shot = async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const send = async (text: string) => { await page.getByLabel(/^Task for/).fill(text); await button('Send').click(); };
-/** The Implementer's own groups: its graph also shows the Helper's, for the questions it asked, and those restore the Helper. */
-const ownGroups = () => page.locator('.gbox.group').filter({ hasNotText: 'Implementer asked:' });
 const step = async (name: string, fn: () => Promise<void>) => { await fn(); console.log(`  ok  ${name}`); };
 
 try {
@@ -119,16 +117,6 @@ try {
     await shot('changes');
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
-  await step('the graph tab shows what the agent did, in groups that open to the actions', async () => {
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    await page.locator('.gbox.group').first().waitFor();
-    assert.equal(await page.locator('.gbox.event').count(), 0); // folded up
-    await page.locator('.gbox.group').first().getByRole('button', { name: /Show actions/ }).click();
-    await page.locator('.gbox.event, .gbox.reads').first().waitFor();
-    assert.equal(await page.locator('.graph img, .graph script').count(), 0);
-    await shot('graph');
-    await page.getByRole('tab', { name: 'Activity' }).click();
-  });
   await step('a follow-up continues the conversation, and can be stopped', async () => {
     await page.locator('.dot[data-state=idle]').waitFor();
     await send('wait');
@@ -138,17 +126,6 @@ try {
     await button('Stop').click();
     await page.getByText(/^Stopped in/).waitFor();
     await page.locator('.dot[data-state=idle]').waitFor();
-  });
-  await step('after a stopped run the graph tab offers to resume from the last checkpoint', async () => {
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    const banner = page.locator('.banner.recovery');
-    await banner.getByText(/Last checkpoint:/).waitFor();
-    await banner.getByRole('button', { name: 'Resume from here' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('agents write in Markdown, safely', async () => {
     await send('markdown');
@@ -175,24 +152,6 @@ try {
   await step('a failure is shown', async () => {
     await send('fail');
     await page.getByText('The model is unavailable.').waitFor();
-  });
-  await step('resuming from the last checkpoint after a failure makes the banner go away', async () => {
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    const banner = page.locator('.banner.recovery');
-    await banner.getByText(/The last run failed\. Last checkpoint:/).waitFor();
-    await banner.getByRole('button', { name: 'Resume from here' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Resume from here' });
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await banner.waitFor({ state: 'detached' });
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    // Leaving the tab and coming back must not bring it back.
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    await page.locator('.gbox.group').first().waitFor();
-    await page.waitForTimeout(500);
-    assert.equal(await banner.count(), 0);
-    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('denying with a note reaches the agent', async () => {
     await send('commit');
@@ -459,18 +418,12 @@ try {
     await page.getByText('Helper says the answer is 42.').waitFor();
     await shot('report');
   });
-  await step('allowing a command offers to add it to the approved list', async () => {
+  await step('always allowing a command allows every use of that program', async () => {
     await send('command');
     await page.getByText('asking to run a command').waitFor();
-    assert.equal(await button('Always allow').count(), 0);
-    await page.getByLabel(/approved commands/).check();
-    assert.equal(await page.getByLabel('Command to approve').inputValue(), 'echo one');
-    await page.getByLabel('Command to approve').fill('ls');
-    await page.getByText(/does not cover the command above/).waitFor();
-    await page.getByLabel('Command to approve').fill('echo *');
-    await page.getByText(/with any plain arguments\.$/).waitFor();
+    await button('Allow once').waitFor();
     await shot('command');
-    await button('Allow and add').click();
+    await button('Always allow echo').click();
     await page.getByText(/^Done in/).last().waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
@@ -480,99 +433,6 @@ try {
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
     await page.locator('.run').last().getByText(/^Done in/).waitFor();
     assert.equal(await page.locator('.approval').count(), 0);
-  });
-  await step('the project graph shows you and each agent, and can be filtered', async () => {
-    await button('sample').click();
-    await button('Activity graph').click();
-    await page.locator('.gbox.user').waitFor();
-    await page.locator('.gbox.agent', { hasText: 'Implementer' }).waitFor();
-    await page.locator('.gbox.agent', { hasText: 'Helper' }).waitFor();
-    await page.getByLabel('Helper', { exact: true }).uncheck();
-    await page.locator('.gbox.agent', { hasText: 'Helper' }).waitFor({ state: 'detached' });
-    await page.getByLabel('Helper', { exact: true }).check();
-    await shot('project-graph');
-  });
-  await step('restoring to a checkpoint warns plainly, and goes ahead only when confirmed', async () => {
-    await page.locator('.item', { hasText: 'Implementer' }).click();
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    const restore = ownGroups().getByRole('button', { name: 'Restore to here' });
-    await restore.last().click();
-    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    await shot('restore');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await restore.last().click();
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
-    await dialog.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('[role=alert]').count(), 0);
-  });
-  await step('if things change while the restore dialog is open, it shows the new picture and waits for a second confirm', async () => {
-    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
-    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
-    const restore = ownGroups().getByRole('button', { name: 'Restore to here' });
-    await restore.last().click();
-    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    const before = await dialog.locator('ul.lost').innerText();
-    // Meanwhile the agent does more work, which a restore would now also throw away.
-    const started: any = await call('startRun', agentId, 'markdown'); // reads show in the graph, so this adds a later step
-    assert.equal(started.ok, true);
-    for (let i = 0; i < 300; i++) { // finished, and the agent is free again (its new checkpoint is saved by then)
-      const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
-      if (((await call('listRuns', agentId)) as any).value.at(-1).status === 'succeeded' && s === 'idle') break;
-      await page.waitForTimeout(100);
-    }
-    const confirm = dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ });
-    await confirm.click();
-    await page.waitForFunction((t) => { const l = document.querySelector('dialog ul.lost') as HTMLElement | null; return !!l && l.innerText !== t; }, before, { timeout: 20000 }); // the new numbers, shown first
-    assert.notEqual(await dialog.locator('ul.lost').innerText(), before);
-    assert.equal(await dialog.count(), 1); // nothing was restored yet
-    await confirm.click();
-    await dialog.waitFor({ state: 'detached' });
-    assert.equal(await page.locator('[role=alert]').count(), 0);
-  });
-  await step('the resume banner follows the last run: shown after a failure, gone after a node restore, and not shown after a success', async () => {
-    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
-    const agentId: string = ((await call('getState')) as any).value.agents.find((a: any) => a.name === 'Implementer').id;
-    const lastStatus = async (status: string) => {
-      for (let i = 0; i < 300; i++) {
-        const idle = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status === 'idle';
-        if (status === 'cancelled' || (idle && ((await call('listRuns', agentId)) as any).value.at(-1).status === status)) return;
-        await page.waitForTimeout(100);
-      }
-      throw new Error(`The last run never became ${status}: ${JSON.stringify(((await call('listRuns', agentId)) as any).value.at(-1))}`);
-    };
-    const banner = page.locator('.banner.recovery');
-    assert.equal(((await call('startRun', agentId, 'fail')) as any).ok, true);
-    await lastStatus('failed');
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    await banner.getByText(/The last run failed\./).waitFor();
-    // Restoring through a node, not the banner, also clears it.
-    await ownGroups().getByRole('button', { name: 'Restore to here' }).last().click();
-    const dialog = page.getByRole('dialog', { name: 'Restore to here' });
-    await dialog.getByText('What stays:', { exact: true }).waitFor();
-    await dialog.getByRole('button', { name: /^(Restore|Stop agent and restore)$/ }).click();
-    await dialog.waitFor({ state: 'detached' });
-    await banner.waitFor({ state: 'detached' });
-    await page.getByRole('tab', { name: 'Activity' }).click();
-    await page.getByRole('tab', { name: 'Graph' }).click();
-    await page.locator('.gbox.group').first().waitFor();
-    await page.waitForTimeout(500);
-    assert.equal(await banner.count(), 0);
-    // A run that succeeds leaves nothing to resume.
-    assert.equal(((await call('startRun', agentId, 'hi')) as any).ok, true);
-    await lastStatus('succeeded');
-    await page.waitForTimeout(500);
-    assert.equal(await banner.count(), 0);
-    // And a cancelled run shows it again.
-    assert.equal(((await call('startRun', agentId, 'wait')) as any).ok, true);
-    await page.locator('.dot[data-state=working]').waitFor();
-    await call('cancelRun', agentId);
-    await banner.getByText(/The last run was cancelled\./).waitFor();
-    await page.getByRole('tab', { name: 'Activity' }).click();
   });
   await step('YOLO mode: confirm dialog, red bar on every screen, per project, off again', async () => {
     const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
@@ -603,7 +463,7 @@ try {
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
     await side('sample').click();
-    for (const view of ['Calls', 'Activity graph', 'Message board', 'Project doc']) {
+    for (const view of ['Calls', 'Message board', 'Project doc']) {
       await button(view).click();
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
@@ -645,47 +505,6 @@ try {
     await side('sample').click();
     assert.equal(await sw.isChecked(), false);
   });
-  await step('the Graph tab marks what YOLO mode allowed as auto-allowed, and only that', async () => {
-    const call = (method: string, ...args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as const);
-    const state: any = ((await call('getState')) as any).value;
-    const agentId: string = state.agents.find((a: any) => a.name === 'Implementer').id;
-    const projectId: string = state.agents.find((a: any) => a.name === 'Implementer').projectId;
-    await assert.equal(((await call('setOverrides', agentId, { modes: { git_commit: 'ask' }, commands: [] })) as any).ok, true);
-    assert.equal(((await call('yoloSet', projectId, true, true)) as any).ok, true);
-    try {
-      const expandAll = async () => {
-        const buttons = ownGroups().getByRole('button', { name: /Show actions/ });
-        while (await buttons.count()) await buttons.first().click();
-      };
-      const events = page.locator('.gbox.event');
-      const badges = page.locator('.gbox.event .auto-badge');
-      // Before: earlier work was not allowed by YOLO, so it carries no badge.
-      await page.locator('.item', { hasText: 'Implementer' }).click();
-      await page.getByRole('tab', { name: 'Graph' }).click();
-      await ownGroups().first().waitFor();
-      await expandAll();
-      await events.first().waitFor();
-      assert.equal(await badges.count(), 0);
-      const eventsBefore = await events.count();
-      assert.equal(((await call('startRun', agentId, 'commit')) as any).ok, true);
-      let last = '';
-      for (let i = 0; i < 300; i++) {
-        const s = ((await call('getState')) as any).value.agents.find((a: any) => a.id === agentId).status;
-        last = ((await call('listRuns', agentId)) as any).value.at(-1).status;
-        if (s === 'idle' && last === 'succeeded') break;
-        await page.waitForTimeout(100);
-      }
-      assert.equal(last, 'succeeded');
-      assert.equal(await page.locator('.approval').count(), 0);
-      await expandAll();
-      await badges.first().waitFor({ timeout: 20000 });
-      assert.ok((await events.count()) > eventsBefore);
-      assert.ok((await badges.count()) < (await events.count()), 'only the YOLO action is marked');
-    } finally {
-      await call('yoloSet', projectId, false);
-      await call('setOverrides', agentId, { modes: {}, commands: [] });
-    }
-  });
   await step('standalone agents: add from the sidebar, tasks and approvals, YOLO bar, delete', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
     const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
@@ -702,7 +521,7 @@ try {
     await page.getByRole('heading', { name: 'Solo' }).waitFor();
     await shot('standalone');
     // Only the tabs that apply; the project-only parts are absent, not disabled.
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory', 'Permissions']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
     for (const gone of ['Message board', 'Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
@@ -787,7 +606,7 @@ try {
     await approvals.getByText('Dash is asking to run a command').waitFor();
     await approvals.getByText(/^sample, /).waitFor();
     await approvals.getByText(/^Standalone agent, /).waitFor();
-    await approvals.getByLabel(/approved commands/).waitFor(); // the same card, with the approved-commands option
+    await approvals.getByRole('button', { name: 'Always allow echo' }).waitFor(); // the same card
     assert.deepEqual(await side('Dashboard').locator('.badge').allInnerTexts(), ['2']);
     await up.getByRole('button', { name: /Implementer.*sample.*Needs you/ }).waitFor();
     await up.getByRole('button', { name: /Dash.*Standalone.*Needs you/ }).waitFor();
@@ -838,7 +657,7 @@ try {
     await side('Plain').waitFor();
     await page.getByRole('heading', { name: 'Plain' }).waitFor();
     await page.getByText('Blank agent', { exact: false }).first().waitFor();
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Graph', 'Memory', 'Permissions']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
     // It is not in the library.
     await button('Agent library').click();
     assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
@@ -873,7 +692,7 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await side('Reader').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
-    await panel.getByText('Folders and files it can read').waitFor();
+    await panel.getByText('Folders and files it can use').waitFor();
     await panel.getByText('None. Nothing outside its own folder can be read.').waitFor();
     // Add a folder with the picker: the window sends no path, and the list shows what the main process validated.
     await panel.getByRole('button', { name: 'Add folder…' }).click();
@@ -930,6 +749,7 @@ try {
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await side('Reader').waitFor({ state: 'detached' });
   });
+  await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -958,4 +778,49 @@ try {
 } finally {
   await app!.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- Reorder agents (milestone 13) ----
+async function reorderAgentsTest() {
+  const invoke = (method: string, args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]);
+  const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
+  const handle = (name: string) => page.getByRole('button', { name: `Drag to reorder ${name}`, exact: true });
+  const opened = async () => { await page.locator('.side .nav', { hasText: 'sample' }).click(); await page.getByTestId('agent-row').first().waitFor(); };
+  // The project may already have agents; three more are added through the window's own call.
+  const state = (await invoke('getState', [])).value;
+  const project = state.projects.find((p: any) => p.name === 'sample');
+  const base: string[] = state.agents.filter((a: any) => a.projectId === project.id).map((a: any) => a.name);
+  for (const n of ['Ann', 'Bob', 'Cy']) assert.equal((await invoke('addAgent', [project.id, state.templates[0].id, n])).ok, true);
+  await opened();
+  const total = base.length + 3;
+  assert.deepEqual(await names(), [...base, 'Ann', 'Bob', 'Cy']); // new agents go last
+  // Drag the bottom one to the top.
+  await handle('Cy').dragTo(page.getByTestId('agent-row').first(), { targetPosition: { x: 40, y: 2 } });
+  await page.waitForFunction(() => document.querySelector('[data-testid=agent-row] .item b')?.textContent === 'Cy');
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  assert.equal(await page.locator('.agent-row.dragging').count(), 0);
+  await shot('reorder-after-drag');
+  // The keyboard way: Alt+Up on the handle moves it up one, announces it, and keeps focus on the handle.
+  await handle('Bob').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.getByText(`Bob moved to position ${total - 1} of ${total}`, { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Bob', 'Ann']);
+  assert.equal(await page.locator('[role=status][aria-live=polite]', { hasText: `Bob moved to position ${total - 1} of ${total}` }).count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Drag to reorder Bob');
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.getByText(`Bob moved to position ${total} of ${total}`, { exact: true }).waitFor();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  // It was saved: a restart on the same data folder shows the same order.
+  await app.close();
+  await launch();
+  await opened();
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+  // Orders that are not exactly this project's agents are refused, and nothing changes.
+  const ids = (await invoke('getState', [])).value.agents.filter((a: any) => a.projectId === project.id).map((a: any) => a.id);
+  assert.equal(ids.length, total);
+  for (const bad of [ids.slice(1), [...ids, 'nope'], [ids[0], ids[0], ...ids.slice(2)], [], [...ids.slice(1), 'nope']]) {
+    assert.equal((await invoke('reorderAgents', [project.id, bad])).ok, false);
+  }
+  assert.equal((await invoke('reorderAgents', ['nope', ids])).ok, false);
+  assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
 }

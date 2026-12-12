@@ -10,20 +10,21 @@ import { Calls } from './calls';
 import { Doc } from './doc';
 import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
-import { AgentGraph, ProjectGraph } from './graph';
 import { loadSetup } from './library';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
 import { ReadAccess } from './read-access';
+import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { warnings } from './runtime';
 
-const VIEWS = { calls: 'Calls', graph: 'Activity graph', board: 'Message board', doc: 'Project doc' } as const;
-const VIEW_ICONS = { calls: 'calls', graph: 'graph', board: 'board', doc: 'doc' } as const;
+const VIEWS = { calls: 'Calls', board: 'Message board', doc: 'Project doc' } as const;
+const VIEW_ICONS = { calls: 'calls', board: 'board', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
 export function Dashboard({ project, state, focus, openLibrary, yolo }: { project: Project; state: AppState; focus?: string; openLibrary: () => void; yolo: boolean }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
+  const reorder = useReorder(project.id, agents);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState<'agent' | 'team' | null>(null);
   const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
@@ -34,18 +35,21 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
-        {agents.map((a) => (
-          <button key={a.id} className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
-            <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-            <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
-          </button>
+        {reorder.items.map((a) => (
+          <ReorderRow key={a.id} r={reorder} agent={a}>
+            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
+              <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
+              <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
+            </button>
+          </ReorderRow>
         ))}
+        <ReorderStatus r={reorder} />
         <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
         <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : selected === 'graph' ? <ProjectGraph projectId={project.id} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'calls' ? <Calls project={project} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library, or a whole team at once. Each gets its own copy of the code on its own branch.</p>
@@ -125,7 +129,7 @@ function AddTeam(props: AddProps) {
 }
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'graph' | 'memory' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions'>('activity');
   const template = state.templates.find((t) => t.id === agent.templateId);
   return (
     <section className="pane agent">
@@ -133,7 +137,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
         <small className="clip"><code>{agent.branch}</code>{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
-          {(['activity', 'changes', 'graph', 'memory', 'permissions'] as const).map((t) => (
+          {(['activity', 'changes', 'memory', 'permissions'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
@@ -144,7 +148,6 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
           overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
-      {tab === 'graph' && <div className="tab-body scroll"><AgentGraph agentId={agent.id} /></div>}
       {tab === 'memory' && <MemoryTab agent={agent} />}
       {tab === 'permissions' && template && <AgentSettings agent={agent} template={template} />}
     </section>

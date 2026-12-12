@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { BRIDGE } from '../mcp/bridge-path';
-import { AGENT_TOOLS } from '../mcp/tools';
+import { AGENT_TOOLS, FILE_TOOLS } from '../mcp/tools';
 import { runtimeSandboxArgs } from '../sandbox/bwrap';
 import { findBinary } from './install';
 import { sinceLast } from './running-total';
@@ -24,7 +24,7 @@ export function claudeArgs(context: RuntimeContext, sessionId?: string): string[
     '--permission-mode', 'manual',
     '--permission-prompt-tool', 'mcp__friendship__permission_prompt',
     '--settings', JSON.stringify({
-      permissions: { ask: CLAUDE_TOOLS, allow: AGENT_TOOLS.map((t) => `mcp__friendship__${t}`) },
+      permissions: { ask: CLAUDE_TOOLS, allow: [...AGENT_TOOLS, ...FILE_TOOLS].map((t) => `mcp__friendship__${t}`) },
     }),
     '--mcp-config', JSON.stringify({
       mcpServers: { friendship: { command: '/usr/bin/node', args: ['/opt/friendship/bridge.mjs', '/opt/friendship/mcp.sock'] } },
