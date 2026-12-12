@@ -1281,6 +1281,19 @@ async function todoTest() {
   if (overflow.d > 0) await shot('todo-narrow');
   assert.ok(overflow.d <= 0, `to-do list overflows by ${overflow.d}px at 760px:${overflow.bad.join(' | ')}`);
   await shot('todo-narrow');
+  // Wider windows use three columns: nothing may overflow and the action buttons stay inside their card.
+  for (const w of [1000, 1200]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    const wide = await page.evaluate(() => {
+      const s = document.querySelector('.todos')!; const r = s.getBoundingClientRect();
+      const bad = [...s.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.right + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className}`);
+      const outside = [...s.querySelectorAll('.todo-actions')].filter((a) => { const c = a.closest('.todo')!.getBoundingClientRect(); const b = a.getBoundingClientRect(); return b.right > c.right + 1 || b.left < c.left - 1; }).length;
+      return { d: s.scrollWidth - s.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth, bad, outside };
+    });
+    if (wide.d > 0 || wide.page > 0 || wide.outside) await shot(`todo-${w}`);
+    assert.ok(wide.d <= 0 && wide.page <= 0, `to-do list overflows at ${w}px: ${JSON.stringify(wide)}`);
+    assert.equal(wide.outside, 0, `.todo-actions leaves its card at ${w}px`);
+  }
   await page.setViewportSize({ width: 1280, height: 1100 });
   await shot('todo');
   // Delete asks first; Cancel keeps it.

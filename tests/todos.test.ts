@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { access, parsePermissions } from '../src/core/permissions/capabilities';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
+import { quoteForPrompt } from '../src/core/mcp/server';
 import { createHandlers } from '../src/main/handlers';
 import { CAPABILITIES } from '../src/shared/types';
 import { perms, setup, withTools } from './helpers';
@@ -19,7 +20,15 @@ async function world(permissions = perms(), loop?: Loop) {
   const add = (title: string, details?: string) => h.todoAdd({ projectId: s.project.id, title, details });
   return { ...s, h, add };
 }
-const titles = (l: { title: string }[]) => l.map((t) => t.title);
+describe('to-dos: approval prompt text', () => {
+  it('shows short text whole, and long text cut with its full length', () => {
+    expect(quoteForPrompt('hello')).toBe('"hello"');
+    const long = quoteForPrompt('x'.repeat(5000));
+    expect(long).toContain('(5000 characters in total)');
+    expect(long.length).toBeLessThan(400);
+  });
+});
+const titles =(l: { title: string }[]) => l.map((t) => t.title);
 
 describe('to-dos: limit', () => {
   it('allows 500 per project (open and completed together) and refuses the 501st with a clear error', async () => {
