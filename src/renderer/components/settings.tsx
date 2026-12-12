@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { PROVIDERS, type Settings as Values, type SettingsView } from '../../shared/types';
 import { api } from '../client';
 import { NumberInput, useAction, useOnce } from '../hooks';
+import { LocalServerControl } from './local-server';
 
 export function Settings() {
   const loaded = useOnce(() => api.getSettings());
@@ -12,6 +13,7 @@ export function Settings() {
     <main className="page">
       <h1>Settings</h1>
       {now && <Keys view={now} reload={reload} />}
+      <LocalServerControl reload={reload} />
       {now && <Form key={JSON.stringify(now.settings)} saved={now.settings} reload={reload} />}
     </main>
   );
