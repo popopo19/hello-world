@@ -9,7 +9,7 @@ import { ConfigFields, useConfigFields } from './config-fields';
 export interface Setup { runtimes: RuntimeInfo[]; view: SettingsView }
 export const loadSetup = async (): Promise<Setup> => ({ runtimes: await api.runtimes(), view: await api.getSettings() });
 
-const blank: TemplateConfig = {
+export const blank: TemplateConfig = {
   name: '', description: '', systemPrompt: '', runtime: 'claude-code', provider: 'anthropic', model: 'sonnet',
   permissions: { modes: {}, commands: [] }, budget: {}, expectedDurationMs: 10 * 60_000,
 };

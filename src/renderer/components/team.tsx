@@ -4,7 +4,7 @@ import type { AgentTemplate, Team, TemplateConfig } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { ConfigFields, useConfigFields } from './config-fields';
-import type { Setup } from './library';
+import { blank, type Setup } from './library';
 
 type Member = TemplateConfig & { id: string | null };
 interface Row { key: number; member: Member }
@@ -37,6 +37,13 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const add = () => {
     if (!chosen) return;
     const member = { ...copyOf(chosen), id: null, name: freeName(chosen.name, members.map((m) => m.name)) };
+    setRows([...rows, { key: nextKey, member }]);
+    setOpen(nextKey);
+    setNextKey(nextKey + 1);
+  };
+  // A fresh member that is not in the library; nothing is granted.
+  const create = () => {
+    const member = { ...structuredClone(blank), id: null, expectedDurationMs: setup.view.settings.expectedDurationMin * 60_000 };
     setRows([...rows, { key: nextKey, member }]);
     setOpen(nextKey);
     setNextKey(nextKey + 1);
@@ -94,6 +101,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
             {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
           <button type="button" disabled={!templates.length} onClick={add}>Add an agent</button>
+          <button type="button" onClick={create}>Create a new agent</button>
         </div>
         {duplicate && <p className="hint" role="alert">Two agents in a team cannot have the same name.</p>}
       </div>

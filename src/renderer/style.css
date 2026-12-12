@@ -232,6 +232,10 @@ button.link.danger { color: var(--bad); }
 .doc > * { max-width: 780px; }
 .doc .tool { margin-bottom: 8px; }
 .doc textarea { margin: 12px 0; }
+.doc-view { margin: 12px 0 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); min-width: 0; overflow-x: auto; }
+.doc .row { flex-wrap: wrap; }
+.doc-actions { justify-content: flex-end; }
+.doc-actions input { flex: 1 1 220px; width: auto; min-width: 0; }
 .doc .tool summary small { margin-left: auto; flex: none; }
 .row.section { margin: 28px 0 8px; }
 .send { display: flex; gap: 10px; flex: none; }

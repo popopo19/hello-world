@@ -39,6 +39,13 @@ describe('teams', () => {
     expect(save('X', [member('A', { model: '' })])).toThrow();
     expect(save('X', [{ ...member('A'), permissions: { modes: { nope: 'allow' } as never, commands: [] } }])).toThrow();
   });
+  it('can hold a brand-new member that never enters the library, with nothing granted', async () => {
+    const { app } = await setup();
+    const before = app.store.listTemplates().map((t) => t.name);
+    const team = app.teams.save({ id: null, name: 'Crew', members: [member('Fresh', { permissions: { modes: {}, commands: [] } })] });
+    expect(team.members[0]).toMatchObject({ name: 'Fresh', permissions: { modes: {}, commands: [] } });
+    expect(app.store.listTemplates().map((t) => t.name)).toEqual(before);
+  });
   it('keep each member\'s permissions exactly as given, and keep member ids', async () => {
     const { app } = await setup();
     const p = perms({ run_commands: 'ask', network: 'deny', write_files: 'allow' }, ['npm test']);
