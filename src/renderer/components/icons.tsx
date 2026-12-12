@@ -10,6 +10,7 @@ const PATHS = {
   calls: <path d="M3 5.5h9L9.5 3M13 10.5H4L6.5 13" />,
   doc: <path d="M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4" />,
   todo: <path d="M2.5 4l1.2 1.2L5.8 3M2.5 9l1.2 1.2L5.8 8M8 4.5h5.5M8 9.5h5.5M2.5 13.5h.01M8 13.5h5.5" />,
+  files: <path d="M2 4.5V13h12V6H8L6.5 4.5z" />,
   activity:<path d="M1.5 8h3l2-5 3 10 2-5h3" />,
   changes: <path d="M8 3.5v5M5.5 6h5M5.5 12h5" />,
   memory: <><ellipse cx="8" cy="4" rx="5" ry="2" /><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></>,

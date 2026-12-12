@@ -24,12 +24,24 @@ fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
+// Sources for the Files tab: the fake picker returns these. One is a link and one looks like a secret, so both are refused.
+const filesDir = path.join(dir, 'files-src');
+fs.mkdirSync(filesDir);
+const longName = 'L'.repeat(90) + '.txt';
+fs.writeFileSync(path.join(filesDir, 'good.txt'), 'plain <b>text</b>\n');
+fs.writeFileSync(path.join(filesDir, 'notes.md'), '# Heading\n\nSome **bold** <b>raw</b> ![x](http://example.invalid/x.png)\n');
+fs.writeFileSync(path.join(filesDir, longName), 'long\n');
+fs.writeFileSync(path.join(filesDir, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
+fs.writeFileSync(path.join(filesDir, '.env'), 'KEY=secret\n');
+fs.symlinkSync(path.join(filesDir, 'good.txt'), path.join(filesDir, 'link.txt'));
+const filesPicked = ['good.txt', 'notes.md', longName, 'bin.dat', '.env', 'link.txt'].map((n) => path.join(filesDir, n));
+
 let app: ElectronApplication, page: Page;
 const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -66,7 +78,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(18).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(20).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -946,6 +958,7 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });
+  await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
@@ -1253,6 +1266,78 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+}
+
+// ---- Project files ----
+async function projectFilesTest() {
+  const rows = () => page.getByTestId('file-row');
+  const names = () => page.locator('[data-testid=file-row] b').allInnerTexts();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('Files').click();
+  await page.getByRole('heading', { name: 'Files', level: 2 }).waitFor();
+  await page.getByTestId('files-empty').waitFor();
+  assert.equal(await page.getByTestId('files-limits').innerText(), '20 MB per file, 200 MB and 200 files per project. Used: 0 bytes in 0 files.');
+  await button('Add files').click();
+  const results = page.getByTestId('files-results');
+  await results.waitFor();
+  const text = await results.innerText();
+  for (const n of ['good.txt', 'notes.md', 'bin.dat']) assert.ok(text.includes(`Added ${n}`), text);
+  assert.ok(text.includes('Not added: .env'), text);
+  assert.ok(text.includes('Not added: link.txt'), text);
+  assert.deepEqual((await names()).sort(), ['bin.dat', 'good.txt', longName, 'notes.md'].sort());
+  assert.ok((await page.getByTestId('files-limits').innerText()).includes('in 4 files'));
+  assert.ok((await rows().first().innerText()).includes('added by You'));
+  // Text preview is plain: raw HTML is shown as text.
+  await button('Preview good.txt').click();
+  const region = page.getByRole('region', { name: 'Preview of good.txt' });
+  await region.waitFor();
+  assert.ok((await region.locator('pre').innerText()).includes('plain <b>text</b>'));
+  assert.ok((await region.innerText()).includes('File content'));
+  // Markdown preview: rendered, with no images and no raw HTML.
+  await button('Preview notes.md').click();
+  const md = page.getByRole('region', { name: 'Preview of notes.md' });
+  await md.waitFor();
+  assert.equal(await md.locator('h1, h2, h3, h4').filter({ hasText: 'Heading' }).count(), 1);
+  assert.equal(await md.locator('strong').innerText(), 'bold');
+  assert.equal(await md.locator('.md b, img').count(), 0);
+  // Binary files are not shown.
+  await button('Preview bin.dat').click();
+  await page.getByTestId('files-binary').waitFor();
+  // Narrow width: long names wrap.
+  await page.setViewportSize({ width: 760, height: 800 });
+  const overflow = await page.evaluate(() => { const s = document.querySelector('.pfiles')!; return s.scrollWidth - s.clientWidth; });
+  assert.ok(overflow <= 0, `files tab overflows by ${overflow}px at 760px`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot('project-files');
+  // Rename: a clash shows the backend error; a free name works.
+  await button('Rename good.txt').click();
+  const rename = page.getByRole('dialog', { name: 'Rename file' });
+  await rename.getByLabel('New name').fill('notes.md');
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await rename.getByTestId('rename-error').waitFor();
+  await rename.getByLabel('New name').fill('renamed.txt');
+  await rename.getByRole('button', { name: 'Rename', exact: true }).click();
+  await rename.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=file-row] b', { hasText: /^renamed\.txt$/ }).waitFor();
+  assert.equal(await page.locator('[data-testid=file-row] b', { hasText: /^good\.txt$/ }).count(), 0);
+  // Remove asks first; Cancel keeps it.
+  await button('Remove renamed.txt').click();
+  const confirm = page.getByRole('dialog', { name: 'Remove file' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await confirm.waitFor({ state: 'detached' });
+  assert.ok((await names()).includes('renamed.txt'));
+  await button('Remove renamed.txt').click();
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.locator('[data-testid=file-row] b', { hasText: /^renamed\.txt$/ }).waitFor({ state: 'detached' });
+  // The window's own remove call needs confirm: true.
+  const bad = await page.evaluate((id) => (globalThis as any).friendship.invoke('projectFilesRemove', [{ projectId: id, name: 'notes.md' }]),
+    (await page.evaluate(async () => (await (globalThis as any).friendship.invoke('getState', [])).value.projects[0].id)));
+  assert.equal(bad.ok, false);
+  // Standalone agents have no Files tab.
+  await page.locator('.side .nav', { hasText: 'Only' }).click();
+  await page.getByRole('tab', { name: 'Activity' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Files' }).count(), 0);
+  assert.equal(await button('Files').count(), 0);
 }
 
 // ---- Light/dark preference ----

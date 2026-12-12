@@ -5,4 +5,5 @@ export const AGENT_TOOLS = [
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory', 'delete_memory',
   'update_project_doc', 'read_todos',
+  'list_project_files', 'read_project_file', 'write_project_file',
 ];
