@@ -189,7 +189,7 @@ export interface Settings {
   memoryLimitChars: number; summaryModel: string;
   /** Dollars per million tokens, by model id. */
   prices: Record<string, Price>;
-  servers: { id: string; name: string; baseUrl: string }[];
+  servers: { id: string; name: string; baseUrl: string; free: boolean }[];
   /** Folders made readable inside agents' sandboxes. */
   toolPaths: string[];
 }

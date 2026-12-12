@@ -38,7 +38,7 @@ const calls = (...c: [string, unknown][]) => ({
 async function withModel(answer: Parameters<typeof server>[0], permissions = perms({ read_files: 'allow', write_files: 'allow' })) {
   const srv = await server(answer);
   const s = await setup({ permissions, runtime: () => new BuiltinRuntime(), complete: async () => ({ text: 'note', usage: [] }) });
-  s.app.settings.set({ ...s.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: srv.url }] });
+  s.app.settings.set({ ...s.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: srv.url, free: true }] });
   s.app.store.updateTemplate(s.t.id, { provider: 'mine', model: 'llama' });
   return { ...s, ...srv, go: (text = 'go', resume?: string) => s.app.startRun(s.agent.id, text, resume).finished };
 }
@@ -118,7 +118,7 @@ describe('built-in runtime', () => {
   });
   it('fails clearly when the server is off, or the key is missing', async () => {
     const t = await withModel(() => says(''));
-    t.app.settings.set({ ...t.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: 'http://127.0.0.1:1/v1' }] });
+    t.app.settings.set({ ...t.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: 'http://127.0.0.1:1/v1', free: true }] });
     expect((await t.go()).error).toMatch(/Could not reach 127.0.0.1:1.*running/);
     for (const [provider, message] of [['openai', /openai API key/], ['anthropic', /Anthropic API key/], ['gone', /Unknown model provider/]] as const) {
       t.app.store.updateTemplate(t.t.id, { provider });
@@ -160,6 +160,37 @@ describe('Anthropic models', () => {
     expect(chat.messages[1].content[0].type).toBe('thinking');
     chat.forgetReasoning();
     expect(chat.messages[1].content.map((b: any) => b.type)).toEqual(['tool_use']);
+  });
+});
+
+describe('custom server cost', () => {
+  const step = async (free: boolean | undefined) => {
+    const srv = await server(() => says('hi'));
+    const chat = createChat({ provider: 'mine', model: 'm', baseUrl: srv.url, free }, 's', []);
+    chat.addUser('x');
+    return (await chat.step(new AbortController().signal)).usage.costUsd;
+  };
+  it('is 0 only when the server is marked free', async () => {
+    expect(await step(true)).toBe(0);
+    expect(await step(false)).toBeNull();
+    expect(await step(undefined)).toBeNull();
+  });
+  it('refuses a free server that is not on this computer', () => {
+    expect(() => createChat({ provider: 'mine', model: 'm', baseUrl: 'https://api.example.com/v1', free: true }, 's', [])).toThrow(/not on this computer/);
+    expect(() => createChat({ provider: 'mine', model: 'm', baseUrl: 'https://api.example.com/v1', free: false }, 's', [])).not.toThrow();
+    expect(() => createChat({ provider: 'mine', model: 'm', baseUrl: 'http://[::1]:11434/v1', free: true }, 's', [])).not.toThrow();
+  });
+  it('is refused when saving settings', async () => {
+    const { SettingsStore, isLoopbackUrl } = await import('../src/core/settings');
+    expect(['http://localhost:1/v1', 'http://127.0.0.1:1/v1', 'http://127.9.9.9/v1', 'http://[::1]:1/v1'].every(isLoopbackUrl)).toBe(true);
+    expect(['https://example.com', 'http://10.0.0.1', 'http://127.0.0.1.evil.com', 'http://localhost.evil.com', 'http://127.0.0.1@evil.com/', 'http://0.0.0.0'].some(isLoopbackUrl)).toBe(false);
+    const t = await setup({ permissions: perms() });
+    const s = new SettingsStore(t.app.store);
+    const server = { id: 'mine', name: 'Mine', baseUrl: 'https://api.example.com/v1', free: true };
+    expect(() => s.set({ ...s.get(), servers: [server] })).toThrow(/localhost/);
+    s.set({ ...s.get(), servers: [{ ...server, free: false }] });
+    t.app.store.setSetting('app', { servers: [{ id: 'old', name: 'Old', baseUrl: 'http://localhost:1/v1' }] });
+    expect(s.get().servers).toEqual([{ id: 'old', name: 'Old', baseUrl: 'http://localhost:1/v1', free: false }]);
   });
 });
 

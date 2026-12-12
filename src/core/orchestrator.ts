@@ -550,6 +550,7 @@ export class Orchestrator extends EventEmitter<Events> {
         mcpSocket: server.socketPath, stateDir: this.stateDir(instance.id),
         provider: template.provider, apiKey: await this.opts.apiKey?.(template.provider),
         baseUrl: settings.servers.find((s) => s.id === template.provider)?.baseUrl,
+        free: settings.servers.find((s) => s.id === template.provider)?.free,
         permissions: this.gate.permissions(run.id), projectFolder: this.readableProject(instance, template), toolPaths: settings.toolPaths,
         readPaths: this.readableExtra(instance, template),
         ...(remaining !== null ? { maxCostUsd: remaining } : {}),
@@ -723,6 +724,7 @@ export class Orchestrator extends EventEmitter<Events> {
       const chat = createChat({
         provider: template.provider, model: template.model, apiKey: await this.opts.apiKey?.(template.provider),
         baseUrl: this.settings.get().servers.find((s) => s.id === template.provider)?.baseUrl,
+        free: this.settings.get().servers.find((s) => s.id === template.provider)?.free,
       }, 'You write short, factual notes.', []);
       chat.addUser(prompt);
       const { text, usage } = await chat.step(AbortSignal.any([this.closing, AbortSignal.timeout(180_000)]));

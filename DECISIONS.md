@@ -75,6 +75,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **API keys need a system password manager** (KWallet or GNOME Keyring). Without one the app refuses to save them, because Electron would only scramble them.
 - **A saved Anthropic or OpenAI key is also used by Claude Code or Codex,** in place of their own login.
 - **Codex works only through our tools.** Aider acts by itself, so it runs only if reading, writing and git history are allowed.
+- **Custom servers have a "Free / runs on this computer" setting (`free`, default off, 2026-12-12).** Only `free` servers report cost $0; otherwise the cost is unknown (`null`, same as Anthropic), never a made-up $0. A free server must use localhost, 127.0.0.0/8 or ::1: refused when saving settings and again when a chat starts. Old saved servers load with `free: false`.
 
 ## Activity graph (milestone 7) — SUPERSEDED: removed, see "Activity graph and restore removed" below
 _Everything in this section (graph, checkpoints, snapshots, "Restore to here", "Resume from here") no longer applies. Kept as history._
@@ -216,3 +217,10 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Landing page.** The Dashboard is the landing page; the window opens on it every launch.
 - **Dashboard activity.** Agent rows show status only, no activity text.
 - **Budget warning.** Shown from 80% of a budget (`NEAR = 0.8` in `src/renderer/overview.ts`, tested in `tests/overview.test.ts`).
+
+## Local Ollama server, step 1 (2026-12-12)
+- **Window only.** `src/core/localserver.ts` is reached through `localServerStatus`, `localServerStart` and `localServerStop` (no arguments; extra arguments are refused). There is no MCP tool, and no orchestrator, agent, runtime, sandbox or YOLO path uses it. It is never named in a prompt, tool result or error shown to an agent. A test greps the agent-facing code for it.
+- **Running it.** The program is the user's own `ollama` (found with `findBinary`, never modified), else `<data dir>/ollama/bin/ollama`. It is started unsandboxed from the main process as `ollama serve` with `OLLAMA_HOST=127.0.0.1:11434`, `OLLAMA_MODELS=<data dir>/ollama/models` and `OLLAMA_CONTEXT_LENGTH=16384` (a fixed value: Ollama's own default is too small for agents that read files; more context costs memory). If the inherited `OLLAMA_HOST` names a non-loopback host, it refuses to start.
+- **Already running.** If something answers `GET /api/version` on 127.0.0.1:11434, nothing is started and the state is "running" with `startedByApp: false`. The app stops only a server it started (SIGTERM, SIGKILL after 5 s), and also on quit.
+- **Loopback rule.** `isLoopbackHost(host)` and `isLoopbackUrl(address)` in `localserver.ts` accept only 127.0.0.0/8, `localhost` and `::1`. A server marked "local" must use them to refuse other addresses.
+- **Registration.** When Ollama is installed or running, status and start add the custom server `ollama` (http://localhost:11434/v1) to the settings once. If the user removes it, the next status check adds it back.

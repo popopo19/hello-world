@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { PROVIDERS, type Settings as Values, type SettingsView } from '../../shared/types';
 import { api } from '../client';
 import { NumberInput, useAction, useOnce } from '../hooks';
+import { LocalServerControl } from './local-server';
 
 export function Settings() {
   const loaded = useOnce(() => api.getSettings());
@@ -12,6 +13,7 @@ export function Settings() {
     <main className="page">
       <h1>Settings</h1>
       {now && <Keys view={now} reload={reload} />}
+      <LocalServerControl reload={reload} />
       {now && <Form key={JSON.stringify(now.settings)} saved={now.settings} reload={reload} />}
     </main>
   );
@@ -74,11 +76,12 @@ function Form({ saved, reload }: { saved: Values; reload: () => Promise<void> })
             <input aria-label="Server id" required placeholder="id, such as ollama" value={server.id} disabled={saved.servers.some((s) => s.id === server.id) && id < 1000} onChange={(e) => change({ id: e.target.value })} />
             <input aria-label="Server title" required placeholder="Title" value={server.name} onChange={(e) => change({ name: e.target.value })} />
             <input aria-label="Server address" required className="wide" placeholder="http://localhost:11434/v1" value={server.baseUrl} onChange={(e) => change({ baseUrl: e.target.value })} />
+            <label><input type="checkbox" checked={server.free} onChange={(e) => change({ free: e.target.checked })} /> Free / runs on this computer</label>
             <button type="button" className="danger" onClick={() => setServers((all) => all.filter((s) => s.id !== id))}>Remove</button>
           </div>
         );
       })}
-      <button type="button" onClick={() => { setServers([...servers, { id: nextId, server: { id: '', name: '', baseUrl: '' } }]); setNextId(nextId + 1); }}>Add server</button>
+      <button type="button" onClick={() => { setServers([...servers, { id: nextId, server: { id: '', name: '', baseUrl: '', free: false } }]); setNextId(nextId + 1); }}>Add server</button>
 
       <h3>Agents talking to each other</h3>
       <div className="grid">
