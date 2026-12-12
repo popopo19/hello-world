@@ -807,6 +807,7 @@ try {
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
+  await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -935,6 +936,31 @@ async function ollamaToolsTest() {
   await save.click();
   await button(/^Save as v/).waitFor();
   assert.equal(await model.inputValue(), 'locked-model:latest');
+}
+
+// Runs after the install and model tests: the fake install made a real <data dir>/ollama folder, and the real remover deletes it.
+async function ollamaRemoveTest() {
+  await button('Settings').click();
+  const remove = button('Remove local models and Ollama');
+  await remove.waitFor();
+  assert.equal(await button('Install Ollama').count(), 0);
+  await remove.click();
+  const dialog = page.getByRole('dialog', { name: 'Remove local models and Ollama' });
+  await dialog.getByText(path.join(dir, 'data', 'ollama'), { exact: false }).first().waitFor();
+  await dialog.getByText('Space freed', { exact: false }).waitFor();
+  await dialog.getByText('never touched', { exact: false }).waitFor();
+  assert.ok(await dialog.locator('li').count() >= 1);
+  // Backing out deletes nothing.
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'ollama')), true);
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByText(/Not installed/).first().waitFor();
+  await button('Install Ollama').waitFor();
+  assert.equal(await remove.count(), 0);
+  assert.equal(fs.existsSync(path.join(dir, 'data', 'ollama')), false);
 }
 
 // ---- Reorder agents (milestone 13) ----
