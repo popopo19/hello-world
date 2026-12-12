@@ -8,6 +8,9 @@ import type {
 
 type Row = Record<string, any>;
 
+/** Most to-dos (open and completed together) one project can hold. */
+export const MAX_TODOS = 500;
+
 /** All SQL lives here. Plain synchronous reads and writes, no policy. */
 export class Store {
   constructor(readonly db: Db) {}
@@ -407,6 +410,8 @@ export class Store {
     return this.todoFrom(r);
   }
   addTodo(projectId: string, title: string, details = ''): Todo {
+    const count = (this.one('SELECT COUNT(*) AS n FROM todos WHERE project_id = ?', projectId) as { n: number }).n;
+    if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} to-dos. Delete some to add more.`);
     const id = randomUUID();
     this.exec('INSERT INTO todos VALUES (?,?,?,?,?,0,?,NULL)', id, projectId, title, details, this.nextTodoPosition(projectId), Date.now());
     return this.getTodo(id);

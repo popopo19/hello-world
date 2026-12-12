@@ -12,6 +12,7 @@ import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
 import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
+import { applyTheme } from './theme';
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -30,6 +31,7 @@ export function App() {
   useEffect(() => {
     void Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message));
     void refreshYolo();
+    void api.getSettings().then((v) => applyTheme(v.settings.theme), () => undefined);
     return onEvent((e) => {
       if (e.type === 'yolo:changed') void refreshYolo();
       if (e.type === 'changed') void refresh();

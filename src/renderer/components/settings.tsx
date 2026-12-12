@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { PROVIDERS, type Settings as Values, type SettingsView } from '../../shared/types';
 import { api } from '../client';
 import { NumberInput, useAction, useOnce } from '../hooks';
+import { applyTheme } from '../theme';
 import { LocalServerControl } from './local-server';
 
 export function Settings() {
@@ -12,11 +13,31 @@ export function Settings() {
   return (
     <main className="page">
       <h1>Settings</h1>
+      {now && <Appearance settings={now.settings} reload={reload} />}
       {now && <Keys view={now} reload={reload} />}
       <LocalServerControl reload={reload} />
       {now && <Form key={JSON.stringify(now.settings)} saved={now.settings} reload={reload} />}
     </main>
   );
+}
+
+/** Applies and saves at once; there is no Save button for this. */
+function Appearance({ settings, reload }: { settings: Values; reload: () => Promise<void> }) {
+  const { busy, act } = useAction();
+  return <>
+    <h3>Appearance</h3>
+    <label className="field"><span>Theme</span>
+      <select aria-label="Theme" value={settings.theme} disabled={busy} onChange={(e) => {
+        const theme = e.target.value as Values['theme'];
+        void act(async () => { await api.saveSettings({ ...settings, theme }); applyTheme(theme); await reload(); });
+      }}>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+      <small>System follows your computer's light or dark setting.</small>
+    </label>
+  </>;
 }
 
 function Keys({ view, reload }: { view: SettingsView; reload: () => Promise<void> }) {

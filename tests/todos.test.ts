@@ -21,6 +21,21 @@ async function world(permissions = perms(), loop?: Loop) {
 }
 const titles = (l: { title: string }[]) => l.map((t) => t.title);
 
+describe('to-dos: limit', () => {
+  it('allows 500 per project (open and completed together) and refuses the 501st with a clear error', async () => {
+    const w = await world();
+    for (let i = 0; i < 500; i++) w.app.store.addTodo(w.project.id, `t${i}`);
+    await expect(w.add('one too many')).rejects.toThrow(/at most 500 to-dos/);
+    expect(await w.h.todoList(w.project.id)).toHaveLength(500);
+    // Completing one does not free a place; deleting does.
+    const first = (await w.h.todoList(w.project.id))[0];
+    await w.h.todoComplete(first.id);
+    await expect(w.add('still too many')).rejects.toThrow(/at most 500/);
+    await w.h.todoDelete({ id: first.id, confirm: true });
+    expect((await w.add('now fits')).title).toBe('now fits');
+  });
+});
+
 describe('to-dos: window API', () => {
   it('adds to the bottom of the open list, trims titles, and lists open first then done (newest first)', async () => {
     const w = await world();

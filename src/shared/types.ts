@@ -199,6 +199,8 @@ export interface Settings {
   servers: { id: string; name: string; baseUrl: string; free: boolean }[];
   /** Folders made readable inside agents' sandboxes. */
   toolPaths: string[];
+  /** Light or dark look. "system" follows the computer. */
+  theme: 'system' | 'light' | 'dark';
 }
 export interface SettingsView {
   settings: Settings;
