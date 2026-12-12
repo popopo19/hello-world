@@ -896,6 +896,14 @@ async function ollamaModelsTest() {
   await button('Download model').click();
   await page.getByRole('alert').filter({ hasText: /bogus|does not exist|fail|error/i }).first().waitFor({ timeout: 10_000 });
   assert.equal(await page.getByLabel('Details bogus-model:latest').count(), 0);
+  // A delete that fails shows the error and keeps the model.
+  await input.fill('locked-model');
+  await button('Download model').click();
+  await page.getByLabel('Details locked-model:latest').waitFor({ timeout: 15_000 });
+  await page.getByLabel('Delete locked-model:latest').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
+  await page.getByRole('alert').filter({ hasText: 'the file is in use' }).first().waitFor();
+  assert.equal(await page.getByLabel('Details locked-model:latest').count(), 1);
   // Delete asks first, says what it frees, and removes the row.
   await page.getByLabel('Delete smollm:latest').click();
   const dialog = page.getByRole('dialog');
@@ -905,7 +913,7 @@ async function ollamaModelsTest() {
   await page.getByLabel('Delete tinyllama:latest').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
   await page.getByLabel('Details tinyllama:latest').waitFor({ state: 'detached' });
-  await page.getByText('No models installed').waitFor();
+  assert.equal(await page.getByLabel('Details locked-model:latest').count(), 1); // the locked one is still there
 }
 
 // ---- Reorder agents (milestone 13) ----

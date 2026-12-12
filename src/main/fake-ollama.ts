@@ -110,6 +110,7 @@ export function createFakeOllama() {
       const k = key(name);
       const m = store.get(k);
       if (!m) throw new Error(`No model named ${name}.`);
+      if (k.includes('locked')) throw new Error(`Could not delete ${k}: the file is in use.`);
       store.delete(k);
       return { freedBytes: m.sizeBytes };
     },
