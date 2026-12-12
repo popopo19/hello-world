@@ -34,6 +34,23 @@ class ScriptedAgent implements RuntimeAdapter {
     if (task === 'fail') throw new Error('The model is unavailable.');
     if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }
     if (task === 'report') { yield { type: 'text', text: 'Helper says the answer is 42.' }; yield { type: 'done', ok: true, output: 'Helper says the answer is 42.' }; return; }
+    if (task === 'todo') {
+      // Adds a to-do with long details, then renames it: each call asks the user first.
+      const client = new Client({ name: 'e2e', version: '1' });
+      await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
+      const addArgs = { title: 'Agent to-do', details: 'w'.repeat(1200) + ' LAST-WORDS' };
+      yield { type: 'tool_use', id: 't1', tool: 'mcp__friendship__add_todo', input: addArgs };
+      const added: any = await client.callTool({ name: 'add_todo', arguments: addArgs });
+      yield { type: 'tool_result', id: 't1', output: added.content[0].text, isError: !!added.isError };
+      const id = /to-do (\S+) \(/.exec(added.content[0].text)?.[1];
+      if (id) {
+        const editArgs = { id, title: 'Agent to-do, renamed' };
+        yield { type: 'tool_use', id: 't2', tool: 'mcp__friendship__edit_todo', input: editArgs };
+        const edited: any = await client.callTool({ name: 'edit_todo', arguments: editArgs });
+        yield { type: 'tool_result', id: 't2', output: edited.content[0].text, isError: !!edited.isError };
+      }
+      await client.close();
+    }
     if (task === 'command' || task === 'netcommand' || task === 'commit' || task === 'ask' || task === 'assign' || task === 'access') {
       if (task === 'commit') fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
       const client = new Client({ name: 'e2e', version: '1' });

@@ -943,6 +943,7 @@ try {
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
+  await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
@@ -1189,6 +1190,28 @@ async function homeLocalModelsTest(expected: RegExp) {
   await page.setViewportSize({ width: 1100, height: 800 });
   await card.getByRole('button', { name: 'Open in Settings' }).click();
   await page.getByRole('heading', { name: 'Settings' }).first().waitFor();
+}
+
+// ---- To-dos changed by an agent (asks first; the card shows who) ----
+async function agentTodoTest() {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await page.locator('.item', { hasText: 'Implementer' }).click();
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await send('todo');
+  const prompt = page.locator('.approval pre').first();
+  await prompt.waitFor();
+  assert.ok((await prompt.innerText()).includes('LAST-WORDS'), `the prompt shows the end of the text: ${(await prompt.innerText()).slice(0, 150)}`);
+  assert.equal(await page.locator('.approval').getByText(/characters in total/).count(), 0);
+  await button('Allow once').click();
+  await page.locator('.approval pre', { hasText: 'renamed' }).waitFor();
+  await button('Allow once').click();
+  await page.getByText('All finished.').last().waitFor();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  const card = page.locator('[data-testid=todo-row]', { hasText: 'Agent to-do, renamed' });
+  await card.waitFor();
+  await card.getByText('Last changed by Implementer').waitFor();
 }
 
 // ---- To-do list ----

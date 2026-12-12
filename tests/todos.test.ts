@@ -27,6 +27,12 @@ describe('to-dos: approval prompt text', () => {
     expect(long).toContain('(5000 characters in total)');
     expect(long.length).toBeLessThan(400);
   });
+  it('with no cut (to-do prompts, text is capped at 5000) the whole text is quoted and no "truncated" mark is needed', () => {
+    const sum = quoteForPrompt('d'.repeat(4997) + 'END', Infinity);
+    expect(sum).toContain('END');
+    expect(sum).not.toContain('characters in total');
+    expect(sum).not.toContain('…');
+  });
 });
 const titles =(l: { title: string }[]) => l.map((t) => t.title);
 
