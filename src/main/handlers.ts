@@ -4,6 +4,7 @@ import { parsePermissions, parseTemplate } from '../core/permissions/capabilitie
 import type { LocalServer } from '../core/localserver';
 import type { createOllamaInstaller } from '../core/ollama-install';
 import type { OllamaModelManager } from '../core/ollama-models';
+import type { OllamaRemover } from '../core/ollama-remove';
 import { createOllamaCurated } from '../core/ollama-curated';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
@@ -24,6 +25,7 @@ export function createHandlers(app: Orchestrator, opts: {
   localServer?: LocalServer;
   ollamaInstaller?: OllamaInstaller;
   ollamaModels?: OllamaModelManager;
+  ollamaRemover?: OllamaRemover;
 }): Handlers {
   const modelName = z.string().min(1).max(200);
   const modelArg = z.strictObject({ name: modelName });
@@ -42,6 +44,10 @@ export function createHandlers(app: Orchestrator, opts: {
   const installer = () => {
     if (!opts.ollamaInstaller) throw new Error('Installing Ollama is not available here.');
     return opts.ollamaInstaller;
+  };
+  const remover = () => {
+    if (!opts.ollamaRemover) throw new Error('Removing Ollama is not available here.');
+    return opts.ollamaRemover;
   };
   const pickFile = async (title?: string) => {
     if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
@@ -169,7 +175,13 @@ export function createHandlers(app: Orchestrator, opts: {
       await installer().start({ version: arg.version, sha256: arg.sha256 });
       opts.changed();
     },
-    localServerInstallStatus: (...a: unknown[]) => { none.parse(a); return installer().status(); },
+    ollamaRemovePlan: (...a: unknown[]) => { none.parse(a); return remover().plan(); },
+    ollamaRemove: async (...a: unknown[]) => {
+      const [arg] = z.tuple([z.strictObject({ confirm: z.literal(true) })]).parse(a);
+      await remover().remove(arg);
+      opts.changed();
+    },
+    localServerInstallStatus:(...a: unknown[]) => { none.parse(a); return installer().status(); },
     localServerInstallCancel: (...a: unknown[]) => { none.parse(a); installer().cancel(); },
     ollamaModelList: (...a: unknown[]) => { none.parse(a); return models().list(); },
     ollamaModelShow: (...a: unknown[]) => {

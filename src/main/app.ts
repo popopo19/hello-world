@@ -8,6 +8,7 @@ import type { AppEvent } from '../shared/api';
 import type { AgentInstance } from '../shared/types';
 import { LocalServer } from '../core/localserver';
 import { createOllamaInstaller } from '../core/ollama-install';
+import { createOllamaRemover } from '../core/ollama-remove';
 import { createOllamaModelManager } from '../core/ollama-models';
 import { findBinary } from '../core/runtime/install';
 import { createHandlers, dispatch } from './handlers';
@@ -94,8 +95,9 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   });
   const ollamaInstaller = fake?.installer ?? createOllamaInstaller({ dataDir, findBinary });
   const ollamaModels = fake?.models ?? createOllamaModelManager();
+  const ollamaRemover = createOllamaRemover({ dataDir, installer: ollamaInstaller, models: ollamaModels, localServer });
   const handlers = createHandlers(core, {
-    keys, changed, localServer, ollamaInstaller, ollamaModels,
+    keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover,
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;

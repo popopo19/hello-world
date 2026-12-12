@@ -210,6 +210,16 @@ export interface RuntimeInfo {
   notes: string[];
 }
 
+export interface OllamaRemovePlan {
+  removable: boolean;
+  folder: string;
+  bytes: number;
+  items: string[];
+  /** Why it cannot be removed. */
+  reason?: string;
+  willStopServer: boolean;
+}
+
 export interface OllamaInstallPlan {
   alreadyInstalled: boolean;
   binaryPath?: string;
