@@ -65,6 +65,16 @@ describe('machine probes', () => {
     const v = await freeDiskBytesFor(os.tmpdir() + '/does/not/exist/yet');
     expect(v === null || v >= 0).toBe(true);
   });
+  it('detectGpu: gpu only when a smi probe succeeds; a drm card alone is unknown', async () => {
+    const none = async () => false;
+    const cards = async () => ['card0', 'renderD128'];
+    expect(await detectGpu({ probe: async (c) => c === 'nvidia-smi', readdir: cards })).toBe('gpu');
+    expect(await detectGpu({ probe: async (c) => c === 'rocm-smi', readdir: cards })).toBe('gpu');
+    expect(await detectGpu({ probe: none, readdir: cards })).toBe('unknown');
+    expect(await detectGpu({ probe: none, readdir: async () => ['version'] })).toBe('cpu');
+    expect(await detectGpu({ probe: none, readdir: async () => { throw new Error('x'); } })).toBe('unknown');
+  });
+
   it('detectGpu returns a known value', async () => {
     expect(['gpu', 'cpu', 'unknown']).toContain(await detectGpu());
   });

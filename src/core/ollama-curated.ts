@@ -70,15 +70,22 @@ function probe(cmd: string, args: string[]): Promise<boolean> {
   });
 }
 
-/** Best effort: an NVIDIA or ROCm GPU, or a DRM render node. Never throws. */
-export async function detectGpu(): Promise<'gpu' | 'cpu' | 'unknown'> {
+/**
+ * Best effort. 'gpu' only when nvidia-smi or rocm-smi succeeds. A DRM card alone
+ * may be an integrated or display-only device, so it gives 'unknown'. Never throws.
+ */
+export async function detectGpu(
+  deps: { probe?: typeof probe; readdir?: (p: string) => Promise<string[]> } = {},
+): Promise<'gpu' | 'cpu' | 'unknown'> {
+  const run = deps.probe ?? probe;
+  const readdir = deps.readdir ?? ((p: string) => fs.promises.readdir(p));
   try {
-    if (await probe('nvidia-smi', ['-L'])) return 'gpu';
-    if (await probe('rocm-smi', ['--showid'])) return 'gpu';
+    if (await run('nvidia-smi', ['-L'])) return 'gpu';
+    if (await run('rocm-smi', ['--showid'])) return 'gpu';
     let cards: string[] | null = null;
-    try { cards = await fs.promises.readdir('/sys/class/drm'); } catch { /* not readable */ }
+    try { cards = await readdir('/sys/class/drm'); } catch { /* not readable */ }
     if (cards === null) return 'unknown';
-    return cards.some((c) => /^card\d+$/.test(c)) ? 'gpu' : 'cpu';
+    return cards.some((c) => /^card\d+$/.test(c)) ? 'unknown' : 'cpu';
   } catch {
     return 'unknown';
   }
