@@ -83,7 +83,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
     <h3>Ollama (this computer)</h3>
     <p className="hint">Runs models on this computer, on this computer only (127.0.0.1). {status ? LABEL[status.state] : 'Checking…'}
       {status?.state === 'running' && !status.startedByApp ? ' (started outside friendship, so friendship will not stop it)' : ''}.</p>
-    <div className="key">
+    <div className="key single">
       <button type="button" disabled={busy || !status || status.state !== 'installed'} onClick={() => run(() => api.localServerStart())}>Start Ollama</button>
       <button type="button" disabled={busy || !status?.startedByApp} onClick={() => run(() => api.localServerStop())}>Stop Ollama</button>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Check again</button>
