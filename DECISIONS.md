@@ -333,6 +333,10 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **No tooltip on the whole card.** Only the Move menu has one.
 - **Drag state resets** on window blur, drag end, drop and the mouse leaving the document; the details-text press (which turns dragging off for text selection) is restored on mouseup, blur, leaving the document, or entering the card again.
 
+## To-do status in the add form and edit dialog (2026-12-12)
+
+- **Choice.** At the user's request, the add form has a status select (Open, In progress, Completed; default Open, reset to Open after adding) and the edit dialog has a Status select that starts at the current status. No new API: add is `todoAdd` then `todoMove`, edit is `todoEdit` then `todoMove`. These are two calls, so a failure of the second leaves the to-do saved but in its old column; the window says so (add) or reloads the list (edit). The card's Move menu already offered Completed before this change. Drag, keyboard, the Move menu and the agent rules (no delete) are unchanged.
+
 ## Agent row tooltip removed, dead handle code removed (2026-12-12)
 
 - **Choice.** The hover tooltip on project agent rows ("Drag to reorder, or Alt+Up / Alt+Down. Right-click…") is gone, since the user declined visible hints. Drag, Alt+Up/Down, right-click, ContextMenu and Shift+F10 work as before. The old handle mode of `ReorderRow` (handle button, grip icon, `wholeRow` option, `.drag-handle` CSS) is deleted: `todos.tsx` has its own drag code and never used it, so nothing else did. A window test checks that a drag starting on a button inside the open agent menu does not move the row.

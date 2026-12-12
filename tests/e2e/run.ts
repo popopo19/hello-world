@@ -1375,6 +1375,24 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+  // Status in the add form (Completed) and in the edit dialog.
+  await page.getByLabel('To-do title').fill('Born done');
+  await page.getByLabel('To-do status').selectOption('done');
+  await button('Add to-do').click();
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Born done' }).waitFor();
+  assert.equal(await page.getByLabel('To-do status').inputValue(), 'open'); // the form goes back to Open
+  await button('Edit Born done').click();
+  const ed = page.getByRole('dialog', { name: 'Edit to-do' });
+  assert.equal(await ed.getByLabel('Status').inputValue(), 'done'); // starts at the current status
+  await ed.getByLabel('Status').selectOption('in_progress');
+  await ed.getByLabel('Title').fill('Born done, now doing');
+  await ed.getByRole('button', { name: 'Save' }).click();
+  await ed.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done, now doing' }).waitFor();
+  await button('Delete in-progress to-do Born done, now doing').click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done' }).waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
