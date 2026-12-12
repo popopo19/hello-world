@@ -61,6 +61,19 @@ describe('teams', () => {
     expect(a!.templateId).not.toBe(b!.templateId);
     expect(app.store.getTemplate(t.id).permissions).toEqual(perms());
   });
+  it('give a team-created agent its member\'s config, though the template is hidden', async () => {
+    const { app, project } = await setup();
+    const p = perms({ write_files: 'allow', network: 'deny' }, ['npm test']);
+    const team = app.teams.save({ id: null, name: 'Crew', members: [member('Solo', { permissions: p, systemPrompt: 'Solo prompt.', description: 'd', model: 'm1', expectedDurationMs: 1234 })] });
+    const [a] = await app.addTeam(project.id, team.id);
+    const listed = app.store.listInstances().find((i) => i.id === a!.id)!;
+    expect(app.store.listTemplates().some((t) => t.id === a!.templateId)).toBe(false);
+    for (const x of [a!, listed]) {
+      expect(x.templatePermissions).toEqual(p);
+      expect(x.templateConfig).toMatchObject({ runtime: 'fake', systemPrompt: 'Solo prompt.', description: 'd', model: 'm1', expectedDurationMs: 1234, permissions: p });
+      expect(x.templateConfig.budget).toEqual(expect.anything());
+    }
+  });
   it('are independent of the library: editing either never changes the other', async () => {
     const { app, project, t } = await setup();
     const team = app.teams.save({ id: null, name: 'Crew', members: [{ ...cfgOf(app.store.getTemplate(t.id)), id: null, name: 'Mine' }] });
