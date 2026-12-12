@@ -133,7 +133,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       }
     });
   };
-  // A standalone agent has no project: it is not offered git, board, doc or agent-to-agent tools (the gate and calls refuse them too).
+  // A standalone agent has no project: it is not offered git, doc or agent-to-agent tools (the gate and calls refuse them too).
   const standalone = !!instance.folderKind;
   const projectTool: typeof tool = (name, o) => { if (!standalone) tool(name, o); };
   const sharedFolder = () => (standalone ? undefined : projectFolder(project.repoPath, instance.worktreePath) ?? undefined);
@@ -236,9 +236,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     input: { name: z.string(), message: z.string().min(1), reason: why }, off: 'ask_agent',
     needs: (a) => capability('ask_agent', `ask ${a.name}: ${a.message}`, a.reason),
     run: async (a, signal) => {
-      const reply = await app.calls.ask(s.runId, a.name, a.message, a.reason, signal);
-      const news = app.boardUpdate(instance).trim();
-      return news ? `${reply}\n\n${news}` : reply;
+      return await app.calls.ask(s.runId, a.name, a.message, a.reason, signal);
     },
   });
   projectTool('assign_task', {
@@ -275,23 +273,6 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     run: async (a) => { known(app.store.deleteMemory(instance.id, a.id)); return 'Deleted.'; },
   });
 
-  projectTool('post_update', {
-    description: "Post a short status update to the project's message board, for the user and other agents.",
-    input: { text: z.string().min(1).max(2000), tags: z.array(z.string()).max(5).optional() }, off: 'post_update',
-    needs: (a) => capability('post_update', `post to the message board: ${a.text}`),
-    run: async (a) => { app.store.addPost(project.id, instance.id, a.text, a.tags); app.changed(); return 'Posted.'; },
-  });
-  projectTool('read_board', {
-    description: "Read the project's message board. since is an ISO date and time; leave it out for the latest posts.",
-    input: { since: z.string().optional() }, off: 'read_board',
-    needs: () => capability('read_board', 'read the message board'),
-    run: async (a) => {
-      const since = a.since ? Date.parse(a.since) : 0;
-      if (Number.isNaN(since)) throw new Error('since must be a date and time, such as 2026-01-31T09:00:00Z.');
-      app.store.setBoardChecked(instance.id, Date.now());
-      return app.store.listPosts(project.id, since, 50).map((p) => `${new Date(p.createdAt).toISOString()} ${p.author}: ${p.text}`).join('\n') || 'No posts.';
-    },
-  });
   projectTool('update_project_doc', {
     description: 'Change the project doc that every agent reads. Design and Context are replaced by what you send. ' +
       'Decisions are only added to: send the one new decision, and why it was made as the reason.',

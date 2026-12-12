@@ -292,11 +292,11 @@ describe('standalone agents: runs and boundaries', () => {
   });
 
   it('is never offered project things: the gate blocks them even when granted or under YOLO', async () => {
-    const w = await world(perms({ merge: 'allow', git_commit: 'allow', ask_agent: 'allow', post_update: 'allow', read_board: 'allow', update_project_doc: 'allow', read_default_branch: 'allow' }));
+    const w = await world(perms({ merge: 'allow', git_commit: 'allow', ask_agent: 'allow', update_project_doc: 'allow', read_default_branch: 'allow' }));
     const a = (await w.add())!;
     w.app.setStandaloneYolo(a.id, true);
     const r = await w.running(a.id);
-    for (const c of ['merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'post_update', 'read_board', 'update_project_doc'] as const) {
+    for (const c of ['merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'update_project_doc'] as const) {
       const v = await r.ask(cap(c));
       expect(v.ok, c).toBe(false);
       expect(!v.ok && v.message, c).toMatch(/not available to a standalone agent/);
@@ -307,14 +307,14 @@ describe('standalone agents: runs and boundaries', () => {
     await r.stop();
   });
 
-  it('is not given git, board, doc or agent tools in the MCP server, and gets its own memory tools', async () => {
+  it('is not given git, doc or agent tools in the MCP server, and gets its own memory tools', async () => {
     let result: Record<string, { text: string; isError: boolean }> = {};
-    const all = perms({ merge: 'allow', git_commit: 'allow', ask_agent: 'allow', assign_task: 'allow', list_agents: 'allow', get_task_status: 'allow', post_update: 'allow', read_board: 'allow', update_project_doc: 'allow', read_default_branch: 'allow', remember: 'allow', run_commands: 'allow', write_files: 'allow' });
+    const all = perms({ merge: 'allow', git_commit: 'allow', ask_agent: 'allow', assign_task: 'allow', list_agents: 'allow', get_task_status: 'allow', update_project_doc: 'allow', read_default_branch: 'allow', remember: 'allow', run_commands: 'allow', write_files: 'allow' });
     const probe: Loop = async (c) => withTools(c.mcpSocket!, async (call) => {
       for (const [name, args] of [
         ['git_commit', { message: 'm', reason: 'r' }], ['merge_branch', { reason: 'r' }], ['read_agent_work', { agent: 'Worker' }], ['list_agents', {}],
         ['ask_agent', { name: 'Worker', message: 'hi', reason: 'r' }], ['assign_task', { name: 'Worker', task: 't', reason: 'r' }], ['get_task_status', { taskId: 'x' }],
-        ['post_update', { text: 'hi' }], ['read_board', {}], ['update_project_doc', { section: 'Design', content: 'x', reason: 'r' }],
+        ['update_project_doc', { section: 'Design', content: 'x', reason: 'r' }],
         ['remember', { text: 'a fact' }],
       ] as [string, object][]) result[name] = await call(name, args);
       return 'probed';
@@ -322,14 +322,12 @@ describe('standalone agents: runs and boundaries', () => {
     const w = await world(all, probe);
     const a = (await w.add())!;
     expect((await w.app.startRun(a.id, 'go').finished).status).toBe('succeeded');
-    for (const name of ['git_commit', 'merge_branch', 'read_agent_work', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'post_update', 'read_board', 'update_project_doc']) {
+    for (const name of ['git_commit', 'merge_branch', 'read_agent_work', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'update_project_doc']) {
       expect(result[name]!.isError, name).toBe(true);
       expect(result[name]!.text, name).toMatch(/not found|unknown|disabled/i);
     }
     expect(result.remember).toMatchObject({ isError: false });
     expect(w.app.store.listMemory(a.id).some((m) => m.text === 'a fact')).toBe(true);
-    // the project's board and doc were not touched
-    expect(w.app.store.listPosts(w.project.id)).toEqual([]);
     // control: a project agent is offered them
     result = {};
     expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
@@ -379,7 +377,7 @@ describe('standalone agents: calls are refused in both directions', () => {
     await refused('rebaseAgent', a.id);
     await refused('branchChanges', a.id);
     await refused('deleteAgent', a.id, true);
-    for (const method of ['callTimeline', 'listPosts', 'getDoc', 'publishDoc']) await refused(method, hidden);
+    for (const method of ['callTimeline', 'getDoc', 'publishDoc']) await refused(method, hidden);
     await refused('post', hidden, 'hi');
     await refused('saveDoc', hidden, '', 'x', 'y');
     await refused('setProjectBudget', hidden, 5);

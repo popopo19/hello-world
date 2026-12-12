@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
@@ -372,23 +372,7 @@ export class Store {
     })();
   }
 
-  // Message board and project doc
-  addPost(projectId: string, instanceId: string | null, text: string, tags: string[] = []): void {
-    this.exec('INSERT INTO board_posts VALUES (?,?,?,?,?,?)', randomUUID(), projectId, instanceId, text, JSON.stringify(tags), Date.now());
-  }
-  /** Newest posts after a time, oldest first. */
-  listPosts(projectId: string, since = 0, limit = 200): BoardPost[] {
-    return this.all(`SELECT p.*, i.name FROM board_posts p LEFT JOIN agent_instances i ON i.id = p.instance_id
-      WHERE p.project_id = ? AND p.created_at > ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`, projectId, since, limit).map((r) => ({
-      id: r.id, projectId, instanceId: r.instance_id, author: r.name ?? 'User', text: r.text, tags: JSON.parse(r.tags), createdAt: r.created_at,
-    })).reverse();
-  }
-  boardCheckedAt(instanceId: string): number {
-    return this.one('SELECT board_checked_at n FROM agent_instances WHERE id = ?', instanceId)!.n;
-  }
-  setBoardChecked(instanceId: string, at: number): void {
-    this.exec('UPDATE agent_instances SET board_checked_at = ? WHERE id = ?', at, instanceId);
-  }
+  // Project doc
   getDoc(projectId: string): string {
     return this.one('SELECT doc FROM projects WHERE id = ?', projectId)!.doc;
   }
