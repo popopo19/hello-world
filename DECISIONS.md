@@ -266,3 +266,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Order.** Open items sort by `position`; new and reopened ones go to the bottom; `todoReorder` must list exactly the open items. Completed items follow, newest completed first.
 - **Limits.** Title 1..200 characters after trimming, details up to 5000.
 - **Database.** New table `todos` (last migration), deleted with its project (`ON DELETE CASCADE`).
+
+## Team editor: create a new agent
+
+- **Team-only agent.** The team editor has "Create a new agent": a blank member (same editor fields and Built-in tools check as the library, nothing granted, no link to the library). It goes through the existing `saveTeam`; no new call, and the library is untouched.
