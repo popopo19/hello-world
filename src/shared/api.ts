@@ -2,6 +2,7 @@ import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
+  OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
 } from './types';
 
@@ -125,6 +126,11 @@ export interface Api {
   ollamaCurated(): { models: OllamaCuratedModel[]; fits: Record<string, OllamaFit> };
   /** Whether an installed model supports tool calling; null if unknown or the server is down. */
   ollamaCapabilities(arg: string): { supportsTools: boolean | null };
+  /** Opens the native .gguf picker in the main process; the path stays there under an opaque single-use token. null = cancelled. Refusals throw "REFUSED: ..." or "NOT_GGUF: ...". Window only. */
+  ollamaImportPick(): OllamaImportCandidate | null;
+  /** Imports the picked file into the local Ollama (loopback only). Resolves when done. Needs confirm === true. Errors start with a code: BAD_NAME, NAME_EXISTS (call again with overwrite: true), TOO_LARGE, SERVER_NOT_RUNNING, REFUSED, NOT_GGUF, IMPORT_FAILED, CANCELLED. After BAD_NAME, NAME_EXISTS, TOO_LARGE, SERVER_NOT_RUNNING the token stays valid; otherwise it is used up. Progress: AppEvent 'ollama:import-progress'. */
+  ollamaImportStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }): OllamaImportResult;
+  ollamaImportCancel(): void;
 }
 
 export interface LocalServerStatus {
@@ -143,7 +149,9 @@ export type AppEvent =
   | { type: 'open-agent'; projectId: string; agentId: string }
   | { type: 'run-event'; runId: string; stored: StoredEvent }
   /** The projects with YOLO mode on. */
-  | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] };
+  | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] }
+  /** Progress of a .gguf import (hashing, uploading, then Ollama's own steps). */
+  | { type: 'ollama:import-progress'; progress: OllamaImportProgress };
 
 export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;
