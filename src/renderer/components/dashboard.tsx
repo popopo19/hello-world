@@ -51,6 +51,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </ReorderRow>
         ))}
         <ReorderStatus r={reorder} />
+        {reorder.items.length > 0 && <small className="hint">Right-click an agent (or press Shift+F10) for more.</small>}
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
         <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
