@@ -59,7 +59,7 @@ try {
   await snap('project-empty');
 
   const addAgent = async (name: string) => {
-    await button(/^(\+ )?Add agent$/).first().click();
+    await button(/^(\+ )?Add agent\/s$/).first().click();
     await page.locator('dialog select').selectOption({ label: name });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
@@ -117,7 +117,7 @@ try {
   await snap('yolo-agent');
   await side('Settings').click(); await snap('yolo-settings');
   await side('sample').click();
-  await button(/^(\+ )?Add agent$/).first().click();
+  await button(/^(\+ )?Add agent\/s$/).first().click();
   await page.getByRole('dialog').waitFor();
   await snap('yolo-dialog-open');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
@@ -135,7 +135,7 @@ try {
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!; w.setMinimumSize(100, 100); w.setContentSize(420, 800); });
   await page.setViewportSize({ width: 420, height: 800 }).catch(() => {});
   await page.waitForTimeout(300);
-  await button(/^(\+ )?Add agent$/).first().click();
+  await button(/^(\+ )?Add agent\/s$/).first().click();
   await page.getByRole('dialog').waitFor();
   await snap('yolo-two-projects-narrow-dialog');
   console.log(`${n} screens x 2 themes -> ${out}`);
