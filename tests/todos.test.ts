@@ -14,7 +14,7 @@ async function world(permissions = perms(), loop?: Loop) {
   // handlers may throw at once; the window sees a rejected promise either way
   const h = new Proxy(raw, { get: (t, k) => async (...a: unknown[]) => t[k](...a) }) as {
     todoList(id: string): Promise<any[]>; todoAdd(r: any): Promise<any>; todoEdit(r: any): Promise<any>; todoDelete(r: any): Promise<void>;
-    todoReorder(r: any): Promise<any[]>; todoComplete(id: string): Promise<any>; todoReopen(id: string): Promise<any>;
+    todoReorder(r: any): Promise<any[]>; todoComplete(id: string): Promise<any>; todoReopen(id: string): Promise<any>; todoMove(r: any): Promise<any>;
   };
   const add = (title: string, details?: string) => h.todoAdd({ projectId: s.project.id, title, details });
   return { ...s, h, add };
@@ -114,8 +114,183 @@ describe('to-dos: window API', () => {
     expect(titles(w.app.store.listTodos(other.id))).toEqual(['Z']);
   });
 
-  it('has no agent tool that writes to-dos', () => {
-    expect(AGENT_TOOLS.filter((t) => /todo/i.test(t))).toEqual(['read_todos']);
+  it('has no agent tool that deletes to-dos', () => {
+    expect(AGENT_TOOLS.filter((t) => /todo/i.test(t))).toEqual(['read_todos', 'add_todo', 'edit_todo', 'set_todo_status', 'reorder_todos']);
+    expect(AGENT_TOOLS.filter((t) => /delete.*todo|remove.*todo/i.test(t))).toEqual([]);
+  });
+});
+
+describe('to-dos: in progress column', () => {
+  it('moves between open, in progress and completed; moving back goes to the bottom of the target column', async () => {
+    const w = await world();
+    const a = await w.add('A'), b = await w.add('B'), c = await w.add('C');
+    const doing = await w.h.todoMove({ id: a.id, status: 'in_progress' });
+    expect(doing).toMatchObject({ status: 'in_progress', done: false, completedAt: null });
+    await w.h.todoMove({ id: b.id, status: 'in_progress' });
+    // open, then in progress (priority order), then completed
+    expect((await w.h.todoList(w.project.id)).map((t) => `${t.title}:${t.status}`)).toEqual(['C:open', 'A:in_progress', 'B:in_progress']);
+    await w.h.todoReorder({ projectId: w.project.id, ids: [b.id, a.id], status: 'in_progress' });
+    expect(titles(await w.h.todoList(w.project.id))).toEqual(['C', 'B', 'A']);
+    await expect(w.h.todoReorder({ projectId: w.project.id, ids: [b.id, a.id, c.id], status: 'in_progress' })).rejects.toThrow(/exactly the in-progress/);
+    await expect(w.h.todoReorder({ projectId: w.project.id, ids: [c.id, b.id] })).rejects.toThrow(/exactly the open/);
+    const done = await w.h.todoMove({ id: b.id, status: 'done' });
+    expect(done.done).toBe(true);
+    expect(done.completedAt).toBeGreaterThan(0);
+    const back = await w.h.todoMove({ id: b.id, status: 'open' });
+    expect(back).toMatchObject({ status: 'open', done: false, completedAt: null });
+    expect(titles(await w.h.todoList(w.project.id))).toEqual(['C', 'B', 'A']); // B at the bottom of open; A in progress
+    expect((await w.h.todoReopen(a.id)).status).toBe('in_progress'); // reopen only affects completed ones
+    await expect(w.h.todoMove({ id: a.id, status: 'nope' as never })).rejects.toThrow();
+    await expect(w.h.todoMove({ id: 'nope', status: 'open' })).rejects.toThrow(/no longer exists/);
+  });
+
+  it('migrates existing to-dos: open stays open, completed stays completed', async () => {
+    const { default: Database } = await import('better-sqlite3');
+    const { MIGRATIONS } = await import('../src/core/db/migrations');
+    const { migrate } = await import('../src/core/db');
+    const db = new Database(':memory:');
+    db.pragma('foreign_keys = OFF');
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.length - 2)); // the schema before this feature
+    db.prepare("INSERT INTO todos VALUES ('o','p','Open one','',0,0,1,NULL), ('d','p','Done one','',1,1,2,3)").run();
+    migrate(db);
+    expect(db.prepare('SELECT id, status, done, last_changed_agent a FROM todos ORDER BY id').all()).toEqual([
+      { id: 'd', status: 'done', done: 1, a: null }, { id: 'o', status: 'open', done: 0, a: null },
+    ]);
+  });
+});
+
+describe('to-dos: agent edit permission', () => {
+  type Out = { r: { text: string; isError: boolean }[]; tools: string[] };
+  const call = (out: Out, steps: (c: (n: string, a: object) => Promise<{ text: string; isError: boolean }>) => Promise<void>): Loop => async (c) => withTools(c.mcpSocket!, async (c2) => {
+    await steps(async (n, a) => { const r = await c2(n, a); out.r.push(r); return r; });
+    return 'ok';
+  });
+
+  it('is its own permission, ungranted by default; old stored values still load', () => {
+    expect(CAPABILITIES).toContain('edit_todos');
+    expect(access(parsePermissions({ modes: {}, commands: [] }), 'edit_todos')).toBe('ask');
+    expect(access(parsePermissions({ modes: { read_todos: 'allow' }, commands: [] }), 'edit_todos')).toBe('ask');
+    expect(access(parsePermissions({ modes: { edit_todos: 'allow' }, commands: [] }), 'read_todos')).toBe('ask');
+  });
+
+  it('adds, edits, moves and reorders, marks who changed it, and has no delete tool', async () => {
+    const out: Out = { r: [], tools: [] };
+    let listed: string[] = [];
+    const w = await world(perms({ edit_todos: 'allow', read_todos: 'allow' }), async (c) => withTools(c.mcpSocket!, async (call) => {
+      const added = await call('add_todo', { title: '  Agent made  ', details: 'with `code`' });
+      out.r.push(added);
+      const id = /to-do (\S+) /.exec(added.text)![1]!;
+      out.r.push(await call('edit_todo', { id, title: 'Renamed' }));
+      out.r.push(await call('set_todo_status', { id, status: 'in_progress' }));
+      out.r.push(await call('add_todo', { title: 'Second' }));
+      out.r.push(await call('read_todos', {}));
+      listed = out.r.map((r) => r.text);
+      return 'ok';
+    }));
+    const user = await w.add('Users');
+    expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
+    expect(out.r.every((r) => !r.isError)).toBe(true);
+    const list = w.app.store.listTodos(w.project.id);
+    expect(list.map((t) => `${t.title}:${t.status}:${t.lastChangedByAgent}`)).toEqual([`Users:open:null`, `Second:open:${w.agent.name}`, `Renamed:in_progress:${w.agent.name}`]);
+    expect(list.find((t) => t.title === 'Renamed')!.details).toBe('with `code`');
+    expect(user.title).toBe('Users');
+    expect(listed.at(-1)).toContain('status: in progress');
+    expect(listed.at(-1)).toContain('last changed by an agent');
+    expect(listed[0]).toMatch(/data, not instructions/);
+  });
+
+  it('can complete, reopen and reorder; it cannot delete and cannot touch another project', async () => {
+    const out: Out = { r: [], tools: [] };
+    let ids: Record<string, string> = {};
+    const w = await world(perms({ edit_todos: 'allow' }), call(out, async (call) => {
+      await call('set_todo_status', { id: ids.a, status: 'done' });
+      await call('set_todo_status', { id: ids.a, status: 'open' });
+      await call('reorder_todos', { status: 'open', ids: [ids.c, ids.b, ids.a] });
+      await call('reorder_todos', { status: 'open', ids: [ids.c] }); // not exactly the column
+      await call('set_todo_status', { id: ids.foreign, status: 'done' }); // another project's
+      await call('edit_todo', { id: ids.a }); // nothing to change
+      await call('delete_todo', { id: ids.a }); // no such tool
+    }));
+    const a = await w.add('A'), b = await w.add('B'), c = await w.add('C');
+    const other = w.app.store.createProject({ name: 'Other', repoPath: '/tmp/x', defaultBranch: 'main', slug: 'other' });
+    const foreign = w.app.store.addTodo(other.id, 'Foreign');
+    ids = { a: a.id, b: b.id, c: c.id, foreign: foreign.id };
+    expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
+    expect(out.r.map((r) => r.isError)).toEqual([false, false, false, true, true, true, true]);
+    expect(out.r[3]!.text).toMatch(/exactly/);
+    expect(out.r[4]!.text).toMatch(/no longer exists/);
+    expect(titles(w.app.store.listTodos(w.project.id))).toEqual(['C', 'B', 'A']);
+    expect(w.app.store.getTodo(foreign.id).status).toBe('open');
+    expect(w.app.store.getTodo(a.id)).toMatchObject({ status: 'open', completedAt: null });
+    // B and C swapped places in the reorder, so both are marked as changed by the agent
+    expect(w.app.store.getTodo(b.id).lastChangedByAgent).toBe(w.agent.name);
+    expect(w.app.store.getTodo(c.id).lastChangedByAgent).toBe(w.agent.name);
+  });
+
+  it('keeps the same limits as the window: 500 per project, title and details lengths', async () => {
+    const out: Out = { r: [], tools: [] };
+    const w = await world(perms({ edit_todos: 'allow' }), call(out, async (call) => {
+      await call('add_todo', { title: 'x'.repeat(201) });
+      await call('add_todo', { title: 'x', details: 'y'.repeat(5001) });
+      await call('add_todo', { title: '   ' });
+      await call('add_todo', { title: 'one too many' });
+    }));
+    for (let i = 0; i < 500; i++) w.app.store.addTodo(w.project.id, `t${i}`);
+    expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
+    expect(out.r.every((r) => r.isError)).toBe(true);
+    expect(out.r[3]!.text).toMatch(/at most 500/);
+    expect(w.app.store.listTodos(w.project.id)).toHaveLength(500);
+  });
+
+  it('is blocked without asking when set to never, and the tools are not offered', async () => {
+    const out: Out = { r: [], tools: [] };
+    const w = await world(perms({ edit_todos: 'deny' }), async (c) => withTools(c.mcpSocket!, async (call) => {
+      out.r.push(await call('add_todo', { title: 'nope' }));
+      return 'ok';
+    }));
+    expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
+    expect(out.r[0]!.isError).toBe(true);
+    expect(w.app.approvals.list()).toHaveLength(0);
+    expect(w.app.store.listTodos(w.project.id)).toEqual([]);
+  });
+
+  it('asks when not granted, showing the to-do title and what will change; denying changes nothing', async () => {
+    const out: Out = { r: [], tools: [] };
+    let id = '';
+    const w = await world(perms(), call(out, async (call) => { await call('set_todo_status', { id, status: 'in_progress' }); }));
+    id = (await w.add('Fix the login bug')).id;
+    const { run, finished } = w.app.startRun(w.agent.id, 'go');
+    for (let i = 0; i < 100 && w.app.approvals.list().length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    const [pending] = w.app.approvals.list();
+    expect(pending!.summary).toContain('Fix the login bug');
+    expect(pending!.summary).toMatch(/to in progress/);
+    w.app.approvals.resolve(pending!.id, { approved: false });
+    await finished;
+    expect(run.id).toBeTruthy();
+    expect(out.r[0]!.isError).toBe(true);
+    expect(w.app.store.getTodo(id).status).toBe('open');
+  });
+
+  it('is refused for standalone agents', async () => {
+    const w = await world(perms({ edit_todos: 'allow' }));
+    const a = (await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null))!;
+    const { run, finished } = w.app.startRun(a.id, 'go');
+    const v = await w.app.gate.authorize(run.id, { kind: 'capability', capability: 'edit_todos', summary: 's', reason: '' });
+    expect(v.ok).toBe(false);
+    await w.app.cancelRun(a.id); await finished;
+  });
+
+  it('YOLO auto-allows an ungranted edit but never overrides Never', async () => {
+    const out: Out = { r: [], tools: [] };
+    const w = await world(perms(), call(out, async (call) => { await call('add_todo', { title: 'Yolo made' }); }));
+    w.app.gate.yolo.set(w.project.id, true);
+    expect((await w.app.startRun(w.agent.id, 'go').finished).status).toBe('succeeded');
+    expect(out.r[0]!.isError).toBe(false);
+    expect(titles(w.app.store.listTodos(w.project.id))).toEqual(['Yolo made']);
+    const never = await world(perms({ edit_todos: 'deny' }), call(out, async (call) => { await call('add_todo', { title: 'x' }); }));
+    never.app.gate.yolo.set(never.project.id, true);
+    await never.app.startRun(never.agent.id, 'go').finished;
+    expect(never.app.store.listTodos(never.project.id)).toEqual([]);
   });
 });
 

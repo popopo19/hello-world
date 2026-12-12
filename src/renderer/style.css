@@ -321,8 +321,9 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .todos { container-type: inline-size; }
 .todo-add { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 20px; max-width: 720px; }
 .todo-add .actions { margin-top: 0; }
-.todo-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; align-items: start; }
-@container (max-width: 640px) { .todo-cols { grid-template-columns: minmax(0, 1fr); } }
+.todo-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
+@container (max-width: 900px) { .todo-cols { grid-template-columns: minmax(0, 1fr); } }
+.todo-actions .todo-move { width: auto; flex: 0 1 auto; max-width: 100%; }
 .todo-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .todo-col h3 { margin: 0 0 4px; display: flex; gap: 8px; align-items: baseline; }
 .todo-col .agent-row { gap: 4px; }

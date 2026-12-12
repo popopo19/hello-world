@@ -78,7 +78,9 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(20).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(21).fill('ask'));
+    await page.locator('.perm', { hasText: 'Edit to-dos' }).waitFor(); // its own permission, apart from Read to-dos
+    await page.locator('.perm', { hasText: 'Read to-dos' }).waitFor();
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -1190,6 +1192,7 @@ async function todoTest() {
     await button('Add to-do').click();
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: title }).first().waitFor();
   };
+  await page.setViewportSize({ width: 1280, height: 1100 }); // tall: the drag below needs both rows on screen
   await page.locator('.side .nav', { hasText: 'sample' }).click();
   await button('To-do').click();
   await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
@@ -1240,6 +1243,37 @@ async function todoTest() {
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Second' }).waitFor();
   assert.deepEqual(await open(), ['Third, edited', 'Second']);
   assert.deepEqual(await done(), ['First']);
+  assert.equal(await page.getByRole('region', { name: 'In progress to-dos' }).count(), 1);
+  // In progress column: the Move menu, dragging between columns, and the keyboard.
+  const doing = () => page.locator('[data-testid=todo-doing-row] .todo-title').allInnerTexts();
+  await page.getByTestId('todo-empty-doing').waitFor();
+  await page.getByLabel('Move Second', { exact: true }).selectOption('in_progress');
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Second' }).waitFor();
+  assert.deepEqual(await open(), ['Third, edited']);
+  assert.deepEqual(await doing(), ['Second']);
+  await page.getByTestId('todo-empty-doing').waitFor({ state: 'detached' });
+  await handle('Third, edited').dragTo(page.getByRole('region', { name: 'In progress to-dos' }), { targetPosition: { x: 60, y: 10 } });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Third, edited' }).waitFor();
+  assert.deepEqual(await doing(), ['Second', 'Third, edited']); // dropped at the bottom
+  assert.deepEqual(await open(), []);
+  await page.getByTestId('todo-empty-open').waitFor();
+  await handle('Third, edited').focus(); // priority order applies in this column too
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.getByText('Third, edited moved to position 1 of 2', { exact: true }).waitFor();
+  assert.deepEqual(await doing(), ['Third, edited', 'Second']);
+  await page.getByLabel('Move First', { exact: true }).selectOption('in_progress'); // completed back to a column: no longer completed
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'First' }).waitFor();
+  assert.deepEqual(await doing(), ['Third, edited', 'Second', 'First']);
+  await page.getByTestId('todo-empty-done').waitFor();
+  await page.getByLabel('Move First', { exact: true }).selectOption('done');
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'First' }).waitFor();
+  assert.equal(await page.getByTestId('todo-done-row').first().getByText(/^Completed /).count(), 1);
+  await page.getByLabel('Move Third, edited', { exact: true }).selectOption('open');
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Third, edited' }).waitFor();
+  await page.getByLabel('Move Second', { exact: true }).selectOption('open');
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Second' }).waitFor();
+  assert.deepEqual(await open(), ['Third, edited', 'Second']);
+  assert.equal(await page.getByText(/Last changed by/).count(), 0); // only shown when an agent changed it
   // Long text wraps at a narrow width.
   await add('L'.repeat(190) + ' ' + 'M'.repeat(5), 'x'.repeat(400));
   await page.setViewportSize({ width: 760, height: 800 });
@@ -1247,9 +1281,12 @@ async function todoTest() {
   if (overflow.d > 0) await shot('todo-narrow');
   assert.ok(overflow.d <= 0, `to-do list overflows by ${overflow.d}px at 760px:${overflow.bad.join(' | ')}`);
   await shot('todo-narrow');
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: 1280, height: 1100 });
   await shot('todo');
   // Delete asks first; Cancel keeps it.
+  await page.getByLabel('Move Second', { exact: true }).selectOption('in_progress');
+  await button('Delete in-progress to-do Second').waitFor();
+  await page.getByLabel('Move Second', { exact: true }).selectOption('open');
   await button('Delete open to-do Second').click();
   const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
@@ -1266,6 +1303,7 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 // ---- Project files ----

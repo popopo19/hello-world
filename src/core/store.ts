@@ -3,7 +3,7 @@ import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
   FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
-  PermissionSet, Project, ProjectFileInfo, Todo, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
+  PermissionSet, Project, ProjectFileInfo, Todo, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
 type Row = Record<string, any>;
@@ -393,55 +393,67 @@ export class Store {
     this.exec('UPDATE projects SET budget = ? WHERE id = ?', JSON.stringify(usd === null ? {} : { usd }), projectId);
   }
 
-  // To-dos (window-only writes; agents only read)
+  // To-dos. The window writes freely; agents only through the gated edit_todos tools, passing their name as `by`. Delete is window-only.
   private todoFrom(r: Row): Todo {
-    return { id: r.id, projectId: r.project_id, title: r.title, details: r.details, position: r.position, done: !!r.done, createdAt: r.created_at, completedAt: r.completed_at };
+    return {
+      id: r.id, projectId: r.project_id, title: r.title, details: r.details, position: r.position, done: r.status === 'done', status: r.status,
+      createdAt: r.created_at, completedAt: r.completed_at, lastChangedByAgent: r.last_changed_agent ?? null,
+    };
   }
-  private nextTodoPosition(projectId: string): number {
-    return (this.one('SELECT COALESCE(MAX(position), -1) + 1 p FROM todos WHERE project_id = ? AND done = 0', projectId)!.p as number);
+  private nextTodoPosition(projectId: string, status: TodoStatus): number {
+    return (this.one('SELECT COALESCE(MAX(position), -1) + 1 p FROM todos WHERE project_id = ? AND status = ?', projectId, status)!.p as number);
   }
-  /** Open ones by position, then done ones, newest completed first. */
+  /** Open ones by position, then in progress by position, then done ones, newest completed first. */
   listTodos(projectId: string): Todo[] {
-    return this.all('SELECT * FROM todos WHERE project_id = ? ORDER BY done, CASE WHEN done = 0 THEN position END ASC, completed_at DESC, rowid DESC', projectId).map((r) => this.todoFrom(r));
+    return this.all(
+      `SELECT * FROM todos WHERE project_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
+       CASE WHEN status != 'done' THEN position END ASC, completed_at DESC, rowid DESC`, projectId).map((r) => this.todoFrom(r));
   }
   getTodo(id: string): Todo {
     const r = this.one('SELECT * FROM todos WHERE id = ?', id);
     if (!r) throw new Error('That to-do no longer exists.');
     return this.todoFrom(r);
   }
-  addTodo(projectId: string, title: string, details = ''): Todo {
+  addTodo(projectId: string, title: string, details = '', by: string | null = null): Todo {
     const count = (this.one('SELECT COUNT(*) AS n FROM todos WHERE project_id = ?', projectId) as { n: number }).n;
     if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} to-dos. Delete some to add more.`);
     const id = randomUUID();
-    this.exec('INSERT INTO todos VALUES (?,?,?,?,?,0,?,NULL)', id, projectId, title, details, this.nextTodoPosition(projectId), Date.now());
+    this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent) VALUES (?,?,?,?,?,0,?,NULL,?,?)',
+      id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by);
     return this.getTodo(id);
   }
-  editTodo(id: string, title: string, details: string): Todo {
+  editTodo(id: string, title: string, details: string, by: string | null = null): Todo {
     this.getTodo(id);
-    this.exec('UPDATE todos SET title = ?, details = ? WHERE id = ?', title, details, id);
+    this.exec('UPDATE todos SET title = ?, details = ?, last_changed_agent = ? WHERE id = ?', title, details, by, id);
     return this.getTodo(id);
   }
   deleteTodo(id: string): void {
     this.getTodo(id);
     this.exec('DELETE FROM todos WHERE id = ?', id);
   }
-  /** ids must be exactly the project's open to-dos. */
-  reorderTodos(projectId: string, ids: string[]): Todo[] {
-    const open = this.listTodos(projectId).filter((t) => !t.done).map((t) => t.id);
+  /** ids must be exactly the project's to-dos in that column (open by default). Only items that actually move are marked as changed by `by`. */
+  reorderTodos(projectId: string, ids: string[], status: 'open' | 'in_progress' = 'open', by: string | null = null): Todo[] {
+    const before = this.listTodos(projectId).filter((t) => t.status === status).map((t) => t.id);
     if (new Set(ids).size !== ids.length) throw new Error('A to-do is listed twice.');
-    if (ids.length !== open.length || ids.some((i) => !open.includes(i))) throw new Error('The list must contain exactly the open to-dos of this project.');
-    this.db.transaction(() => ids.forEach((i, n) => this.exec('UPDATE todos SET position = ? WHERE id = ?', n, i)))();
+    if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the ${status === 'open' ? 'open' : 'in-progress'} to-dos of this project.`);
+    this.db.transaction(() => ids.forEach((i, n) => {
+      this.exec('UPDATE todos SET position = ? WHERE id = ?', n, i);
+      if (before[n] !== i) this.exec('UPDATE todos SET last_changed_agent = ? WHERE id = ?', by, i);
+    }))();
     return this.listTodos(projectId);
   }
-  completeTodo(id: string): Todo {
+  /** Moves to the bottom of the target column; moving to done records the time. */
+  setTodoStatus(id: string, status: TodoStatus, by: string | null = null): Todo {
     const t = this.getTodo(id);
-    if (!t.done) this.exec('UPDATE todos SET done = 1, completed_at = ? WHERE id = ?', Date.now(), id);
+    if (t.status === status) return t;
+    if (status === 'done') this.exec('UPDATE todos SET status = ?, done = 1, completed_at = ?, last_changed_agent = ? WHERE id = ?', status, Date.now(), by, id);
+    else this.exec('UPDATE todos SET status = ?, done = 0, completed_at = NULL, position = ?, last_changed_agent = ? WHERE id = ?', status, this.nextTodoPosition(t.projectId, status), by, id);
     return this.getTodo(id);
   }
+  completeTodo(id: string): Todo { return this.setTodoStatus(id, 'done'); }
   reopenTodo(id: string): Todo {
     const t = this.getTodo(id);
-    if (t.done) this.exec('UPDATE todos SET done = 0, completed_at = NULL, position = ? WHERE id = ?', this.nextTodoPosition(t.projectId), id);
-    return this.getTodo(id);
+    return t.status === 'done' ? this.setTodoStatus(id, 'open') : t;
   }
 
   // Settings

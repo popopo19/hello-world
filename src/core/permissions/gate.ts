@@ -21,7 +21,7 @@ const blocked = (message: string): Verdict => ({ ok: false, message });
 /** What only an agent in a project can do. */
 export const NEEDS_A_PROJECT: Capability[] = [
   'merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'update_project_doc', 'read_todos',
-  'read_project_files', 'write_project_files',
+  'read_project_files', 'write_project_files', 'edit_todos',
 ];
 
 /**
