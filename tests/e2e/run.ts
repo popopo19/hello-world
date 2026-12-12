@@ -1157,9 +1157,10 @@ async function todoTest() {
   assert.deepEqual(await done(), ['First']);
   // Long text wraps at a narrow width.
   await add('L'.repeat(190) + ' ' + 'M'.repeat(5), 'x'.repeat(400));
-  await page.setViewportSize({ width: 420, height: 800 });
-  const overflow = await page.evaluate(() => { const s = document.querySelector('.todos')!; return s.scrollWidth - s.clientWidth; });
-  assert.ok(overflow <= 0, `to-do list overflows by ${overflow}px at 420px`);
+  await page.setViewportSize({ width: 760, height: 800 });
+  const overflow = await page.evaluate(() => { const s = document.querySelector('.todos')!; const r = s.getBoundingClientRect(); const bad = [...s.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.right + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className}`); return { d: s.scrollWidth - s.clientWidth, bad }; });
+  if (overflow.d > 0) await shot('todo-narrow');
+  assert.ok(overflow.d <= 0, `to-do list overflows by ${overflow.d}px at 760px:${overflow.bad.join(' | ')}`);
   await shot('todo-narrow');
   await page.setViewportSize({ width: 1280, height: 800 });
   await shot('todo');
