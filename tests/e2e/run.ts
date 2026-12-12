@@ -930,6 +930,7 @@ async function ollamaToolsTest() {
   assert.equal(await save.isDisabled(), true);
   await model.fill('locked-model:latest'); // a normal fake model: has tools
   await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor({ state: 'detached' });
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && !b.disabled)); // the check is debounced and Save waits for it
   assert.equal(await save.isEnabled(), true);
   await save.click();
   await button(/^Save as v/).waitFor();
