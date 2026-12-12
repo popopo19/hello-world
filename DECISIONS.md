@@ -210,3 +210,9 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Removed.** The Graph tab (agents and standalone agents), the project-wide "Activity graph" page, `src/core/activity.ts`, the graph/checkpoint/restore calls in `api.ts`/`handlers.ts`, the `graph` event, snapshot and rewind code in `workspace/git.ts`, the notices and fresh-session handling that only restore used, and their tests.
 - **Kept.** The audit log of agent actions (`audit_log`), including the `autoAllowed` mark and the "auto-allowed (YOLO)" detail: the gate still writes it. YOLO behaviour is unchanged. Memories, the Changes tab, the Activity (run) tab and doc "Restore this version" (a different feature) stay. `AutoBadge` in `yolo.tsx` is no longer used.
 - **Database.** No migration was changed or added. The old tables and columns (`graph_groups`, `graph_events`, `checkpoints`, `agent_notices`, `agent_instances.fresh_session`) stay in existing databases, unused and no longer written. An existing `<data dir>/snapshots.git` is left in place and no longer used; the user can delete it.
+
+## User answers (2026-12-12)
+- **YOLO and merges.** Under YOLO an agent's merge into main is auto-allowed with no prompt; with YOLO off it asks. Kept as is. The YOLO confirm dialog lists "merging an agent's branch into main".
+- **Landing page.** The Dashboard is the landing page; the window opens on it every launch.
+- **Dashboard activity.** Agent rows show status only, no activity text.
+- **Budget warning.** Shown from 80% of a budget (`NEAR = 0.8` in `src/renderer/overview.ts`, tested in `tests/overview.test.ts`).
