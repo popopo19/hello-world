@@ -345,6 +345,10 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Choice.** The shared permissions list (`permissions.tsx`, used by the library, team, project-agent and standalone editors) has a "Search permissions" box. It matches name and description, case-insensitive, and only hides rows (and empty group headings); values are untouched and saving still saves every permission. Escape or a Clear button resets it; no match shows "No matching permissions". The commands box is always shown. A window test covers narrowing, no-match, Escape, Clear and save with a filter on.
 
+## Chat and Calls use full window width (2026-12-12)
+
+- **Choice.** `.run` (agent chat) and `.call` (project Calls) no longer have a 780px max-width, so they follow the window. Fonts are unchanged. Long lines wrap, and code blocks and diffs scroll in their own box. Other `.page` views keep their narrow columns. Window test `chatCallsWidthTest` checks 1600px and 760px for no page overflow and full-width content.
+
 ## One "Add agent/s" button on the project page (2026-12-12)
 
 - **Choice.** The project page has one button, "+ Add agent/s" (and "Add agent/s" on the empty page), replacing "Add agent" and "Add team". Its dialog has two tabs, "Agents" (the old add-agent form) and "Team" (the old add-team form). Both forms, their checks and the API calls are unchanged; only the buttons and the shared dialog frame changed. The submit buttons inside are still "Add agent" and "Add team".
