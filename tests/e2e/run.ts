@@ -422,6 +422,22 @@ try {
     await button('Cancel').click();
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
+  await step('a team can hold a brand-new agent that is not in the library', async () => {
+    await button('Agent library').click();
+    await button('+ New team').click();
+    await button('Create a new agent').click();
+    const save = () => page.getByRole('button', { name: 'Create team', exact: true });
+    await page.getByLabel('Team title').fill('Fresh crew');
+    assert.ok(await save().isDisabled(), 'an unnamed member blocks saving');
+    await page.getByRole('group', { name: 'Member', exact: true }).getByLabel('Name', { exact: true }).fill('Newbie');
+    await page.getByRole('group', { name: 'Member Newbie', exact: true }).getByLabel('Instructions').fill('hello');
+    await save().click();
+    await button('Delete team…').waitFor();
+    await page.getByRole('group', { name: 'Member Newbie', exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Template to add').locator('option', { hasText: 'Newbie' }).count(), 0, 'not added to the library');
+    await button('Delete team…').click();
+    await button('Delete team').click();
+  });
   await step('team members are independent copies: editing one never changes the library, and deleting the template keeps the team', async () => {
     await button('Agent library').click();
     await button('+ New agent').click();

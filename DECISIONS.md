@@ -275,3 +275,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 ## Dashboard local-model status and project doc view (2026-12-12)
 - **Local models on the Dashboard.** A read-only card on the home page shows the local model server as Not installed, Installed (not running), or Running (started by this app or outside it, plus the model count). It uses the existing window-only `localServerStatus` and `ollamaModelList` calls; there are no start, stop or install controls there, only an "Open in Settings" link. No agent path.
 - **Project doc is read first.** The Project doc tab shows the doc as rendered Markdown (the app's safe component: no images, no raw HTML). The text box appears only after Edit; Cancel leaves it without saving. Save, Load latest, the reason field, history, Commit as PROJECT.md and permissions are unchanged.
+
+## Team editor: create a new agent
+
+- **Team-only agent.** The team editor has "Create a new agent": a blank member (same editor fields and Built-in tools check as the library, nothing granted, no link to the library). It goes through the existing `saveTeam`; no new call, and the library is untouched.
