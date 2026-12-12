@@ -109,8 +109,6 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
     },
     deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
-    listPosts: (id) => store.listPosts(real(id)),
-    post: (id, text) => thenChanged(store.addPost(real(id), null, str.parse(text.trim()))),
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');

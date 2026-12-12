@@ -1,5 +1,5 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
@@ -50,8 +50,6 @@ export interface Api {
   listMemory(agentId: string): MemoryEntry[];
   updateMemory(agentId: string, id: string, text: string): void;
   deleteMemory(agentId: string, id: string): void;
-  listPosts(projectId: string): BoardPost[];
-  post(projectId: string, text: string): void;
   getDoc(projectId: string): { content: string; revisions: DocRevision[] };
   /** Refused if the doc is no longer what the user started from. */
   saveDoc(projectId: string, startedFrom: string, content: string, reason: string): void;
@@ -79,14 +77,14 @@ export interface Api {
   /** Turning on needs confirm === true. Returns the projects with YOLO on. */
   yoloSet(projectId: string, on: boolean, confirm?: boolean): string[];
 
-  // Standalone agents: general agents that belong to no project. They have no repo, branches, Changes tab, board, project doc,
+  // Standalone agents: general agents that belong to no project. They have no repo, branches, Changes tab, project doc,
   // project budget, team or agent-to-agent calls; the core refuses those for them (in both directions).
   // These calls accept a standalone agent's id, as well as a project agent's: startRun, keepWaiting (run id), cancelRun, listRuns,
   // runEvents, setOverrides, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
   // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`).
   // They REFUSE a standalone id: deleteAgent (use standaloneDelete), commitAgent, mergeAgent,
   // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (
-  // callTimeline, listPosts, post, getDoc, saveDoc, publishDoc, setProjectBudget, addAgent, addTeam, yoloSet) refuse them too.
+  // callTimeline, getDoc, saveDoc, publishDoc, setProjectBudget, addAgent, addTeam, yoloSet) refuse them too.
   standaloneList(): StandaloneAgent[];
   /** templateId null = a blank agent: no instructions, no memory, nothing granted, the app's default runtime and model. */
   /** folderMode 'existing': the main process opens the folder picker itself. null = cancelled. Refusals throw, saying what was refused. */

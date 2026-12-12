@@ -20,7 +20,7 @@ export type Verdict = { ok: true } | { ok: false; message: string };
 const blocked = (message: string): Verdict => ({ ok: false, message });
 /** What only an agent in a project can do. */
 export const NEEDS_A_PROJECT: Capability[] = [
-  'merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'post_update', 'read_board', 'update_project_doc',
+  'merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'update_project_doc',
 ];
 
 /**
@@ -65,7 +65,7 @@ export class PermissionGate {
 
     // A standalone agent has no project: nothing here can be granted, not by the user and not by YOLO.
     if (instance.folderKind && action.kind === 'capability' && NEEDS_A_PROJECT.includes(action.capability)) {
-      return refuse({ ok: false, message: `Blocked: ${action.capability.replaceAll('_', ' ')} is not available to a standalone agent (it has no project, branches, board or other agents).` });
+      return refuse({ ok: false, message: `Blocked: ${action.capability.replaceAll('_', ' ')} is not available to a standalone agent (it has no project, branches or other agents).` });
     }
     const early = stop();
     if (early && !early.ok) return refuse(early);

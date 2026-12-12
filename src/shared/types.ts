@@ -5,7 +5,7 @@ export const CAPABILITIES = [
   'git_commit', 'read_default_branch', 'merge',
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
-  'post_update', 'read_board', 'update_project_doc',
+  'update_project_doc',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -174,9 +174,6 @@ export interface CallTimeline {
 }
 export interface MemoryEntry {
   id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
-}
-export interface BoardPost {
-  id: string; projectId: string; instanceId: string | null; author: string; text: string; tags: string[]; createdAt: number;
 }
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {

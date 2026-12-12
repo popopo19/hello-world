@@ -226,7 +226,7 @@ describe('YOLO mode', () => {
     expect(args.some((a) => /yolo/i.test(a))).toBe(false);
   });
 
-  it('covers the agent tools that ask: merge, project doc, memory, board and handing out tasks', async () => {
+  it('covers the agent tools that ask: merge, project doc, memory and handing out tasks', async () => {
     let results: Record<string, string> = {};
     let memoryId = '';
     const s = await setup({
@@ -235,7 +235,6 @@ describe('YOLO mode', () => {
         out.merge = (await call('merge_branch', { reason: 'ready' })).text;
         out.doc = (await call('update_project_doc', { section: 'Decisions', content: 'Use A', reason: 'fast' })).text;
         out.edit = (await call('edit_memory', { id: memoryId, text: 'new text' })).text;
-        out.post = (await call('post_update', { text: 'Half done' })).text;
         out.assign = (await call('assign_task', { name: 'Helper', task: 'do it', reason: 'r' })).text;
         results = out;
         return 'ok';
@@ -254,11 +253,10 @@ describe('YOLO mode', () => {
     expect(fs.readFileSync(path.join(s.repo, 'n.txt'), 'utf8')).toBe('n');
     expect(s.app.store.getDoc(s.project.id)).toContain('**Use A**');
     expect(s.app.store.listMemory(s.agent.id).map((m) => m.text)).toContain('new text');
-    expect(s.app.store.listPosts(s.project.id).map((p) => p.text)).toContain('Half done');
-    for (const k of ['doc', 'edit', 'post', 'assign']) expect(results[k], k).not.toMatch(/denied|blocked|error|cannot/i);
+    for (const k of ['doc', 'edit', 'assign']) expect(results[k], k).not.toMatch(/denied|blocked|error|cannot/i);
     expect(results.assign).toMatch(/^Task id: /);
     const auto = s.app.store.listAudit(runId).filter((e) => e.autoAllowed).map((e) => e.action);
-    for (const part of ['merge ', 'project doc', 'change a memory', 'message board', 'a task']) {
+    for (const part of ['merge ', 'project doc', 'change a memory', 'a task']) {
       expect(auto.some((a) => a.includes(part)), part).toBe(true);
     }
   });

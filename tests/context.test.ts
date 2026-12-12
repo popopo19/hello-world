@@ -74,30 +74,6 @@ describe('memory', () => {
   });
 });
 
-describe('message board', () => {
-  it('shows new posts once, and only to agents allowed to read it', async () => {
-    const inputs: string[] = [];
-    const s = await setup({ permissions: perms({ read_board: 'allow' }), loop: async (_c, self) => { inputs.push(self.input); return 'ok'; } });
-    s.app.store.addPost(s.project.id, null, 'Freeze at noon');
-    await s.app.startRun(s.agent.id, 'x').finished;
-    await s.app.startRun(s.agent.id, 'x').finished;
-    expect(inputs[0]).toContain('User: Freeze at noon');
-    expect(inputs[1]).not.toContain('Freeze');
-    s.app.setOverrides(s.agent.id, perms({ read_board: 'ask' }));
-    s.app.store.addPost(s.project.id, null, 'Another');
-    await s.app.startRun(s.agent.id, 'x').finished;
-    expect(inputs[2]).not.toContain('Another');
-  });
-  it('takes posts from agents', async () => {
-    const s = await setup({
-      permissions: perms({ post_update: 'allow', read_board: 'allow' }),
-      loop: (c) => withTools(c.mcpSocket, async (call) => { await call('post_update', { text: 'Half done', tags: ['wip'] }); return (await call('read_board', {})).text; }),
-    });
-    expect((await s.app.startRun(s.agent.id, 'x').finished).output).toContain('Worker: Half done');
-    expect(s.app.store.listPosts(s.project.id)).toMatchObject([{ author: 'Worker', tags: ['wip'] }]);
-  });
-});
-
 describe('project doc', () => {
   const doc = emptyDoc('Demo');
   it('replaces one section and leaves the others', () => {

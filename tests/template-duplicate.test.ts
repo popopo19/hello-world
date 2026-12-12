@@ -6,7 +6,7 @@ import type { TemplateConfig } from '../src/shared/types';
 
 const config: TemplateConfig = {
   name: 'Writer', description: 'Writes things', systemPrompt: 'Be brief.', runtime: 'claude-code', provider: 'anthropic', model: 'sonnet',
-  permissions: { modes: { read_board: 'allow', write_files: 'ask', network: 'deny' }, commands: ['npm test'] },
+  permissions: { modes: { recall: 'allow', write_files: 'ask', network: 'deny' }, commands: ['npm test'] },
   budget: { perTaskUsd: 2, perProjectUsd: 10 }, expectedDurationMs: 123_000,
 };
 

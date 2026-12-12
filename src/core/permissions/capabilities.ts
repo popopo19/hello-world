@@ -3,8 +3,15 @@ import { CAPABILITIES, type AccessMode, type Capability, type PermissionSet, typ
 import { commandAllowed } from './commands';
 
 // strict + a closed capability list: a typo in a grant is an error, never a silent no-op.
+// Capabilities that once existed (the message board, removed 2026-12-12). Old stored sets may still name them: they are dropped
+// on parsing, so they grant nothing and never turn into another permission.
+const REMOVED_CAPABILITIES = ['post_update', 'read_board'];
+const dropRemoved = (v: unknown): unknown => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !REMOVED_CAPABILITIES.includes(k)));
+};
 const permissionSchema = z.strictObject({
-  modes: z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'ask', 'deny'])),
+  modes: z.preprocess(dropRemoved, z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'ask', 'deny']))) as z.ZodType<PermissionSet['modes']>,
   commands: z.array(z.string().trim().min(1)),
 });
 const templateSchema = z.strictObject({
