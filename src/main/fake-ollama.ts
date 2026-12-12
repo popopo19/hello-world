@@ -1,26 +1,9 @@
 // Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
-// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1.
+// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1 and FRIENDSHIP_E2E=1 are both set.
 import type { OllamaInstaller } from '../core/ollama-install';
-import type { OllamaInstallPlan, OllamaInstallState } from '../shared/types';
-
-// Same shapes as src/shared/types.ts (OllamaModel*, OllamaPullState), kept structural so this file stands alone.
-interface ModelInfo { name: string; sizeBytes: number; modifiedAt: string; digest: string }
-interface ModelDetails {
-  name: string; sizeBytes: number; family?: string; parameterSize?: string; quantization?: string; format?: string;
-  contextLength?: number; capabilities: string[]; license?: string;
-}
-interface PullState {
-  phase: 'idle' | 'pulling' | 'done' | 'error' | 'cancelled'; model: string | null; status: string;
-  completedBytes: number; totalBytes: number; error?: string;
-}
-interface ModelManager {
-  list(): Promise<ModelInfo[]>;
-  show(name: string): Promise<ModelDetails>;
-  pull(name: string): void;
-  pullStatus(): PullState;
-  pullCancel(): void;
-  remove(name: string): Promise<{ freedBytes: number }>;
-}
+import { validateModelName, type OllamaModelManager } from '../core/ollama-models';
+import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
+type ModelManager = OllamaModelManager;
 
 const GB = 1024 ** 3;
 const INSTALL_STEPS = 10, INSTALL_STEP_MS = 100; // about 1 s
@@ -28,7 +11,7 @@ const PULL_STEPS = 10, PULL_STEP_MS = 200;       // about 2 s
 const PULL_BYTES = 2 * GB;
 const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 100 * 1024 * 1024 };
 
-export function createFakeOllama(): { installer: OllamaInstaller; models: ModelManager } {
+export function createFakeOllama() {
   // ----- installer -----
   let installed = false;
   let state: OllamaInstallState = { phase: 'idle', receivedBytes: 0, totalBytes: 0 };
@@ -84,12 +67,12 @@ export function createFakeOllama(): { installer: OllamaInstaller; models: ModelM
   const stopPull = () => { if (pullTimer) clearInterval(pullTimer); pullTimer = null; };
 
   const normalize = (name: string) => (name.includes(':') ? name : `${name}:latest`);
-  const valid = (name: string) => /^[a-z0-9][a-z0-9._\-/]*(:[A-Za-z0-9._-]+)?$/i.test(name) && name.length <= 200;
+  const key = (name: string) => normalize(validateModelName(name));
 
   const models: ModelManager = {
     async list() { return [...store.values()].map((m) => ({ ...m })); },
     async show(name) {
-      const m = store.get(name);
+      const m = store.get(key(name));
       if (!m) throw new Error(`No model named ${name}.`);
       return {
         name: m.name, sizeBytes: m.sizeBytes, family: 'llama', parameterSize: '1.1B', quantization: 'Q4_0', format: 'gguf',
@@ -98,8 +81,7 @@ export function createFakeOllama(): { installer: OllamaInstaller; models: ModelM
     },
     pull(name) {
       if (pull.phase === 'pulling') throw new Error('A download is already running.');
-      if (!valid(name)) throw new Error('That is not a valid model name.');
-      const full = normalize(name);
+      const full = key(name);
       pull = { phase: 'pulling', model: full, status: 'pulling manifest', completedBytes: 0, totalBytes: PULL_BYTES };
       let n = 0;
       const failAt = full.includes('bogus') ? 3 : -1;
@@ -125,12 +107,28 @@ export function createFakeOllama(): { installer: OllamaInstaller; models: ModelM
       pull = { ...pull, phase: 'cancelled', status: 'cancelled' };
     },
     async remove(name) {
-      const m = store.get(name);
+      const k = key(name);
+      const m = store.get(k);
       if (!m) throw new Error(`No model named ${name}.`);
-      store.delete(name);
+      store.delete(k);
       return { freedBytes: m.sizeBytes };
     },
   };
 
-  return { installer, models };
+  // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
+  let up = false;
+  const server = {
+    findBinary: (): string | null => (installed ? '/fake/ollama' : null),
+    fetch: async () => ({ ok: up }),
+    spawn: () => {
+      up = true;
+      const exitHandlers: Array<() => void> = [];
+      return {
+        kill: () => { up = false; exitHandlers.forEach((h) => h()); return true; },
+        once: (event: string, h: () => void) => { if (event === 'exit') exitHandlers.push(h); },
+      };
+    },
+  };
+
+  return { installer, models, server };
 }

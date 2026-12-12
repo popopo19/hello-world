@@ -3,6 +3,7 @@ import type { Orchestrator } from '../core/orchestrator';
 import { parsePermissions, parseTemplate } from '../core/permissions/capabilities';
 import type { LocalServer } from '../core/localserver';
 import type { createOllamaInstaller } from '../core/ollama-install';
+import type { OllamaModelManager } from '../core/ollama-models';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
@@ -21,7 +22,15 @@ export function createHandlers(app: Orchestrator, opts: {
   keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string) => Promise<string | null>; changed: () => void;
   localServer?: LocalServer;
   ollamaInstaller?: OllamaInstaller;
+  ollamaModels?: OllamaModelManager;
 }): Handlers {
+  const modelName = z.string().min(1).max(200);
+  const modelArg = z.strictObject({ name: modelName });
+  const confirmedModelArg = z.strictObject({ confirm: z.literal(true), name: modelName });
+  const models = () => {
+    if (!opts.ollamaModels) throw new Error('Managing Ollama models is not available here.');
+    return opts.ollamaModels;
+  };
   const { store } = app;
   const none = z.tuple([]);
   const local = () => {
@@ -160,6 +169,24 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     localServerInstallStatus: (...a: unknown[]) => { none.parse(a); return installer().status(); },
     localServerInstallCancel: (...a: unknown[]) => { none.parse(a); installer().cancel(); },
+    ollamaModelList: (...a: unknown[]) => { none.parse(a); return models().list(); },
+    ollamaModelShow: (...a: unknown[]) => {
+      const [arg] = z.tuple([modelArg]).parse(a);
+      return models().show(arg.name);
+    },
+    ollamaModelPull: async (...a: unknown[]) => {
+      const [arg] = z.tuple([confirmedModelArg]).parse(a);
+      await models().pull(arg.name);
+      opts.changed();
+    },
+    ollamaModelPullStatus: (...a: unknown[]) => { none.parse(a); return models().pullStatus(); },
+    ollamaModelPullCancel: (...a: unknown[]) => { none.parse(a); models().pullCancel(); },
+    ollamaModelDelete: async (...a: unknown[]) => {
+      const [arg] = z.tuple([confirmedModelArg]).parse(a);
+      const r = await models().remove(arg.name);
+      opts.changed();
+      return r;
+    },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);
