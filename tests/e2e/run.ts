@@ -375,8 +375,8 @@ try {
   await step('a team is made from a project, then added to a new one all at once', async () => {
     await button('+ New team').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
+    await page.getByLabel('Template to add').selectOption({ label: 'Lead' });
     await button('Add an agent').click();
-    await page.getByLabel('Agent', { exact: true }).last().selectOption({ label: 'Lead' });
     await page.getByLabel('Team title').fill('Crew');
     await shot('team');
     await button('Create team').click();
@@ -403,6 +403,64 @@ try {
     await dialog.getByText('already has every agent').waitFor();
     assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
     await button('Cancel').click();
+    await page.locator('.side .nav', { hasText: 'second' }).click();
+  });
+  await step('team members are independent copies: editing one never changes the library, and deleting the template keeps the team', async () => {
+    await button('Agent library').click();
+    await button('+ New agent').click();
+    await page.getByLabel('Name', { exact: true }).fill('Scratch');
+    await page.getByLabel('Instructions').fill('scratch prompt');
+    await button('Create agent').click();
+    await page.getByRole('heading', { name: 'Scratch', level: 2 }).waitFor();
+    await button('+ New team').click();
+    await page.getByLabel('Template to add').selectOption({ label: 'Scratch' });
+    await button('Add an agent').click();
+    await button('Add an agent').click(); // the same template twice; the name stays unique
+    const member = (n: string) => page.getByRole('group', { name: `Member ${n}` });
+    await member('Scratch').waitFor();
+    await member('Scratch 2').waitFor();
+    // The copy starts as the template says, and is edited on its own.
+    await member('Scratch 2').getByLabel('Instructions').waitFor();
+    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'scratch prompt');
+    await member('Scratch 2').getByLabel('Instructions').fill('second prompt');
+    await member('Scratch 2').getByLabel('Description').fill('the second one');
+    await member('Scratch 2').getByRole('button', { name: 'Done' }).click();
+    await member('Scratch').getByRole('button', { name: 'Edit' }).click();
+    await member('Scratch').getByLabel('Instructions').fill('first prompt');
+    await page.getByLabel('Team title').fill('Duo');
+    await button('Create team').click();
+    await button('Delete team…').waitFor();
+    // Reopened from what was stored, each member keeps its own setup.
+    await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
+    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
+    assert.equal(await member('Scratch 2').getByLabel('Description').inputValue(), 'the second one');
+    await member('Scratch 2').getByRole('button', { name: 'Done' }).click();
+    await member('Scratch').getByRole('button', { name: 'Edit' }).click();
+    assert.equal(await member('Scratch').getByLabel('Instructions').inputValue(), 'first prompt');
+    // The library template did not change.
+    await button(/^Scratch/).first().click();
+    await page.getByRole('heading', { name: 'Scratch', level: 2 }).waitFor();
+    assert.equal(await page.getByLabel('Instructions').inputValue(), 'scratch prompt');
+    assert.equal(await page.getByLabel('Description').inputValue(), '');
+    // Delete the library template: the team keeps both members.
+    await button('Delete agent…').click();
+    await button('Delete agent').click();
+    await page.getByRole('button', { name: /^Scratch\s*v1/ }).waitFor({ state: 'detached' });
+    await page.locator('.item', { hasText: 'Duo' }).click();
+    await member('Scratch').waitFor();
+    await member('Scratch 2').waitFor();
+    await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
+    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
+    // And the team can still be added to a project.
+    await button('+ New project').click();
+    await button('Choose folder…').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Name').fill('third');
+    await dialog.getByLabel('Team').selectOption({ label: 'Duo' });
+    await button('Create project').click();
+    await page.getByRole('heading', { name: 'third' }).waitFor();
+    await page.locator('.item').nth(1).waitFor();
+    assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Scratch', 'Scratch 2']);
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('an agent that gave out a task hears back, and reports', async () => {
