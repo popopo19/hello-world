@@ -167,6 +167,40 @@ describe('window calls', () => {
     const bare = createHandlers(f, { keys: {} as never, pickFolder: async () => null, changed: () => {} });
     expect(await dispatch(bare, 'localServerStart', [])).toMatchObject({ ok: false });
   });
+
+  it('install calls validate their arguments before touching the installer', async () => {
+    const calls: string[] = [];
+    const startArgs: unknown[] = [];
+    const ollamaInstaller = {
+      plan: async () => { calls.push('plan'); return { alreadyInstalled: false }; },
+      start: async (a: unknown) => { calls.push('start'); startArgs.push(a); },
+      status: () => { calls.push('status'); return { phase: 'idle' as const, receivedBytes: 0, totalBytes: 0 }; },
+      cancel: () => { calls.push('cancel'); },
+    };
+    const h = createHandlers({ store: {} } as never, { keys: {} as never, pickFolder: async () => null, changed: () => {}, ollamaInstaller: ollamaInstaller as never });
+    const sha = 'a'.repeat(64);
+    const ok = { confirm: true, version: '0.1.2', sha256: sha };
+    const bads = [[], [{}], [{ confirm: true }], [{ ...ok, confirm: false }], [{ ...ok, confirm: 'true' }], [{ ...ok, confirm: 1 }], [true],
+      [{ ...ok, extra: 1 }], [ok, 'x'], [{ ...ok, sha256: undefined }], [{ ...ok, version: undefined }], [{ ...ok, version: '' }],
+      [{ ...ok, sha256: 'a'.repeat(63) }], [{ ...ok, sha256: 'A'.repeat(64) }], [{ ...ok, sha256: 'a'.repeat(65) }], [{ ...ok, version: 'v'.repeat(65) }]];
+    for (const bad of bads) {
+      expect(await dispatch(h, 'localServerInstall', bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    }
+    expect(calls).toEqual([]);
+    for (const m of ['localServerInstallPlan', 'localServerInstallStatus', 'localServerInstallCancel']) {
+      expect(await dispatch(h, m, ['x']), m).toMatchObject({ ok: false });
+      expect(await dispatch(h, m, [{ confirm: true }]), m).toMatchObject({ ok: false });
+    }
+    expect(calls).toEqual([]);
+    expect(await dispatch(h, 'localServerInstall', [ok])).toMatchObject({ ok: true });
+    expect(startArgs).toEqual([{ version: '0.1.2', sha256: sha }]);
+    expect(await dispatch(h, 'localServerInstallPlan', [])).toMatchObject({ ok: true });
+    expect(await dispatch(h, 'localServerInstallStatus', [])).toMatchObject({ ok: true });
+    expect(await dispatch(h, 'localServerInstallCancel', [])).toMatchObject({ ok: true });
+    expect(calls).toEqual(['start', 'plan', 'status', 'cancel']);
+    const bare = createHandlers({ store: {} } as never, { keys: {} as never, pickFolder: async () => null, changed: () => {} });
+    expect(await dispatch(bare, 'localServerInstall', [ok])).toMatchObject({ ok: false });
+  });
 });
 
 describe('not reachable from agents', () => {
@@ -179,6 +213,6 @@ describe('not reachable from agents', () => {
     };
     for (const r of roots) walk(path.resolve(__dirname, '..', r));
     expect(files.length).toBeGreaterThan(10);
-    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/localserver|LocalServer|11434|OLLAMA_/i);
+    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/localserver|LocalServer|11434|OLLAMA_|ollama-install|OllamaInstall/i);
   });
 });
