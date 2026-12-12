@@ -197,6 +197,29 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
   };
+  await step('an agent can be deleted from its row menu: right-click or the ⋯ button, Escape closes, the dialog names the agent', async () => {
+    await addAgent('Helper');
+    const tree = path.join(dir, 'data/worktrees/sample/helper');
+    await button('Actions for Helper').focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitem', { name: 'Delete' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menuitem', { name: 'Delete' }).waitFor({ state: 'detached' });
+    assert.ok(await button('Actions for Helper').evaluate((el) => el === document.activeElement));
+    await page.locator('.agent-row .item', { hasText: 'Helper' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('heading', { name: 'Remove Helper?' }).waitFor();
+    await dialog.getByText(/working copy/).waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.ok(fs.existsSync(tree));
+    await button('Actions for Helper').click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await dialog.getByRole('button', { name: 'Remove agent' }).click();
+    await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
+    assert.ok(!fs.existsSync(tree));
+    assert.match(git('branch', '--list', 'agents/*'), /helper/);
+  });
   await step('calling a busy agent asks in the inbox, and can wait until it is free', async () => {
     await addAgent('Helper');
     await send('wait');
