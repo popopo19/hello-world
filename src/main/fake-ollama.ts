@@ -113,6 +113,7 @@ export function createFakeOllama() {
       store.delete(k);
       return { freedBytes: m.sizeBytes };
     },
+    close() { stopPull(); },
   };
 
   // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
