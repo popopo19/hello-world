@@ -172,6 +172,10 @@ export function createHandlers(app: Orchestrator, opts: {
     localServerInstallStatus: (...a: unknown[]) => { none.parse(a); return installer().status(); },
     localServerInstallCancel: (...a: unknown[]) => { none.parse(a); installer().cancel(); },
     ollamaModelList: (...a: unknown[]) => { none.parse(a); return models().list(); },
+    ollamaCapabilities: async (...a: unknown[]) => {
+      const [arg] = z.tuple([modelArg.shape.name]).parse(a);
+      return { supportsTools: (await models().show(arg)).capabilities.includes('tools') };
+    },
     ollamaModelShow: (...a: unknown[]) => {
       const [arg] = z.tuple([modelArg]).parse(a);
       return models().show(arg.name);

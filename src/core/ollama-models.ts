@@ -73,6 +73,12 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
     return json;
   }
 
+  // Ollama lists models with an explicit tag; a name with no tag in its last path part means ":latest".
+  function withTag(name: string): string {
+    const last = name.slice(name.lastIndexOf('/') + 1);
+    return last.includes(':') ? name : `${name}:latest`;
+  }
+
   async function list(): Promise<OllamaModelInfo[]> {
     const j = await call('GET', '/api/tags');
     const models = Array.isArray(j.models) ? j.models : [];
@@ -96,7 +102,8 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
       if (k.endsWith('.context_length') && typeof v === 'number' && v > 0) { contextLength = v; break; }
     }
     let sizeBytes = 0;
-    try { sizeBytes = (await list()).find((m) => m.name === name)?.sizeBytes ?? 0; } catch { /* size is optional */ }
+    const tagged = withTag(name);
+    try { sizeBytes = (await list()).find((m) => m.name === name || m.name === tagged)?.sizeBytes ?? 0; } catch { /* size is optional */ }
     const license = str(j.license);
     return {
       name, sizeBytes,
@@ -200,6 +207,7 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
 
   async function remove(name: string): Promise<{ freedBytes: number }> {
     validateModelName(name);
+    name = withTag(name);
     const found = (await list()).find((m) => m.name === name);
     if (!found) throw new Error('Model not found');
     try {

@@ -29,7 +29,7 @@ beforeEach(async () => {
     }
     if (req.url === '/api/show') {
       const b = JSON.parse(await readBody(req));
-      if (b.model !== 'llama3:8b') { res.statusCode = 404; return res.end(JSON.stringify({ error: 'model not found' })); }
+      if (!['llama3:8b', 'tinyllama', 'tinyllama:latest'].includes(b.model)) { res.statusCode = 404; return res.end(JSON.stringify({ error: 'model not found' })); }
       return res.end(JSON.stringify({
         details: { family: 'llama', parameter_size: '8B', quantization_level: 'Q4_0', format: 'gguf' },
         model_info: { 'llama.context_length': 8192 }, capabilities: ['completion', 'tools'], license: 'MIT',
@@ -111,6 +111,19 @@ describe('ollama model manager', () => {
   it('removes a model and reports freed bytes', async () => {
     expect(await mgr.remove('llama3:8b')).toEqual({ freedBytes: 4000 });
     expect(deleted).toEqual(['llama3:8b']);
+  });
+
+  it('treats a name with no tag as :latest', async () => {
+    models = [{ name: 'tinyllama:latest', size: 700 }, { name: 'tinyllama:1b', size: 5 }];
+    expect((await mgr.show('tinyllama')).sizeBytes).toBe(700);
+    expect(await mgr.remove('tinyllama')).toEqual({ freedBytes: 700 });
+    expect(deleted).toEqual(['tinyllama:latest']);
+  });
+
+  it('adds :latest to a registry name with a port but no tag', async () => {
+    models = [{ name: 'localhost:5000/team/m:latest', size: 9 }];
+    expect(await mgr.remove('localhost:5000/team/m')).toEqual({ freedBytes: 9 });
+    expect(deleted).toEqual(['localhost:5000/team/m:latest']);
   });
 
   it('refuses to remove a missing model', async () => {

@@ -806,6 +806,7 @@ try {
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
+  await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -896,6 +897,14 @@ async function ollamaModelsTest() {
   await button('Download model').click();
   await page.getByRole('alert').filter({ hasText: /bogus|does not exist|fail|error/i }).first().waitFor({ timeout: 10_000 });
   assert.equal(await page.getByLabel('Details bogus-model:latest').count(), 0);
+  // A delete that fails shows the error and keeps the model.
+  await input.fill('locked-model');
+  await button('Download model').click();
+  await page.getByLabel('Details locked-model:latest').waitFor({ timeout: 15_000 });
+  await page.getByLabel('Delete locked-model:latest').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
+  await page.getByRole('alert').filter({ hasText: 'the file is in use' }).first().waitFor();
+  assert.equal(await page.getByLabel('Details locked-model:latest').count(), 1);
   // Delete asks first, says what it frees, and removes the row.
   await page.getByLabel('Delete smollm:latest').click();
   const dialog = page.getByRole('dialog');
@@ -905,7 +914,26 @@ async function ollamaModelsTest() {
   await page.getByLabel('Delete tinyllama:latest').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
   await page.getByLabel('Details tinyllama:latest').waitFor({ state: 'detached' });
-  await page.getByText('No models installed').waitFor();
+  assert.equal(await page.getByLabel('Details locked-model:latest').count(), 1); // the locked one is still there
+}
+
+// Needs the fake Ollama to be running (ollamaModelsTest starts it), which adds the "Ollama (local)" provider.
+async function ollamaToolsTest() {
+  await button('Agent library').click();
+  await button(/^Helper/).click();
+  await page.getByLabel('Runtime').selectOption({ label: 'Built-in' });
+  await page.getByLabel('Provider').selectOption({ label: 'Ollama (local)' });
+  const model = page.locator('input[list=models]');
+  const save = button(/^Save as v/);
+  await model.fill('notools-model:latest');
+  await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor();
+  assert.equal(await save.isDisabled(), true);
+  await model.fill('locked-model:latest'); // a normal fake model: has tools
+  await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor({ state: 'detached' });
+  assert.equal(await save.isEnabled(), true);
+  await save.click();
+  await button(/^Save as v/).waitFor();
+  assert.equal(await model.inputValue(), 'locked-model:latest');
 }
 
 // ---- Reorder agents (milestone 13) ----

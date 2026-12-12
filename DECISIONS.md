@@ -228,3 +228,8 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Already running.** If something answers `GET /api/version` on 127.0.0.1:11434, nothing is started and the state is "running" with `startedByApp: false`. The app stops only a server it started (SIGTERM, SIGKILL after 5 s), and also on quit.
 - **Loopback rule.** `isLoopbackHost(host)` and `isLoopbackUrl(address)` in `localserver.ts` accept only 127.0.0.0/8, `localhost` and `::1`. A server marked "local" must use them to refuse other addresses.
 - **Registration.** When Ollama is installed or running, status and start add the custom server `ollama` (http://localhost:11434/v1) to the settings once. If the user removes it, the next status check adds it back.
+
+## Ollama models (settled with you, 2026-12-12)
+- **Ollama custom model names.** The curated list is the main choice. A free-text "other model name" option stays, with a warning. Custom names have no size or fit check.
+- **Step 4 approved:** the agent editor lists installed models, and warns about (or blocks) models without tool support for the Built-in runtime.
+- **Step 5 approved:** the curated list, with a fit check.

@@ -59,8 +59,13 @@ class LimitedAgent extends ScriptedAgent {
   override capabilities() { return { ...super.capabilities(), label: 'Limited', mcp: false, requires: ['write_files'] as never[] }; }
 }
 
+/** Stands in for the Built-in runtime: any provider, needs a model with tools. */
+class BuiltinLikeAgent extends ScriptedAgent {
+  override capabilities() { return { ...super.capabilities(), label: 'Built-in', providers: 'any' as never, needsFileTools: true }; }
+}
+
 void startApp({
-  runtimes: { 'claude-code': () => new ScriptedAgent(), limited: () => new LimitedAgent() },
+  runtimes: { 'claude-code': () => new ScriptedAgent(), limited: () => new LimitedAgent(), builtin: () => new BuiltinLikeAgent() },
   // Not a real model, which would cost money.
   complete: async () => ({ text: 'Did the task.', usage: [] }),
   // Not the real keyring, and no real notifications.
