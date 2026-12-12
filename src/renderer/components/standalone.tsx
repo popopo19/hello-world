@@ -5,7 +5,6 @@ import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
-import { AgentGraph } from './graph';
 import { Icon } from './icons';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
@@ -67,7 +66,7 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
 }
 
 export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: StandaloneAgent; state: AppState; yolo: boolean; onDeleted: () => void }) {
-  const [tab, setTab] = useState<'activity' | 'graph' | 'memory' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'memory' | 'permissions'>('activity');
   const [deleting, setDeleting] = useState(false);
   const instance = asInstance(agent);
   const template = state.templates.find((t) => t.id === agent.templateId);
@@ -82,7 +81,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>
           </div>
           <div className="tabs" role="tablist">
-            {(['activity', 'graph', 'memory', 'permissions'] as const).map((t) => (
+            {(['activity', 'memory', 'permissions'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
             ))}
           </div>
@@ -92,7 +91,6 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
           <Activity agent={instance} approvals={state.approvals.filter((a) => a.instanceId === agent.id)}
             overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
         </div>
-        {tab === 'graph' && <div className="tab-body scroll"><AgentGraph agentId={agent.id} /></div>}
       {tab === 'memory' && <MemoryTab agent={instance} />}
       {tab === 'permissions' && <StandalonePermissions agent={agent} />}
       </section>

@@ -1,5 +1,5 @@
 import type {
-  ActivityGraph, CheckpointInfo, RestorePreview, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent,
 } from './types';
@@ -64,14 +64,6 @@ export interface Api {
   mergeAgent(agentId: string): string;
   rebaseAgent(agentId: string): void;
   branchChanges(agentId: string): { diff: string; uncommitted: string };
-  getAgentGraph(agentId: string): ActivityGraph;
-  getProjectGraph(projectId: string): ActivityGraph;
-  /** The agent's newest checkpoint that can still be restored, or null. */
-  getLastCheckpoint(agentId: string): CheckpointInfo | null;
-  /** What "Restore to here" would lose. Changes nothing. */
-  previewRestore(agentId: string, checkpointId: string): RestorePreview;
-  /** Refused while the agent runs unless stopFirst. confirm must be literally true. Only the user can do this. */
-  restoreCheckpoint(req: { agentId: string; checkpointId: string; confirm: true; stopFirst?: boolean }): void;
   /** Extra read access: the read-only folders and files the user chose for one agent (project or standalone). Templates never carry paths. */
   readGrantList(agentId: string): ReadGrant[];
   /** Opens the native folder or file picker in the main process (the window never sends a path). null = cancelled. Refusals throw, saying why. */
@@ -87,9 +79,9 @@ export interface Api {
   // project budget, team or agent-to-agent calls; the core refuses those for them (in both directions).
   // These calls accept a standalone agent's id, as well as a project agent's: startRun, keepWaiting (run id), cancelRun, listRuns,
   // runEvents, setOverrides, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
-  // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`), getAgentGraph, getLastCheckpoint,
-  // previewRestore, restoreCheckpoint. They REFUSE a standalone id: deleteAgent (use standaloneDelete), commitAgent, mergeAgent,
-  // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (getProjectGraph,
+  // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`).
+  // They REFUSE a standalone id: deleteAgent (use standaloneDelete), commitAgent, mergeAgent,
+  // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (
   // callTimeline, listPosts, post, getDoc, saveDoc, publishDoc, setProjectBudget, addAgent, addTeam, yoloSet) refuse them too.
   standaloneList(): StandaloneAgent[];
   /** templateId null = a blank agent: no instructions, no memory, nothing granted, the app's default runtime and model. */
@@ -111,8 +103,6 @@ export type AppEvent =
   /** The user clicked a notification about this agent. */
   | { type: 'open-agent'; projectId: string; agentId: string }
   | { type: 'run-event'; runId: string; stored: StoredEvent }
-  /** An agent's activity graph changed. */
-  | { type: 'graph:changed'; projectId: string; agentId: string }
   /** The projects with YOLO mode on. */
   | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] };
 

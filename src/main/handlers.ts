@@ -133,15 +133,6 @@ export function createHandlers(app: Orchestrator, opts: {
       if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
       return app.setStandaloneYolo(agent, turnOn);
     },
-    getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
-    getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
-    getLastCheckpoint: (id) => app.activity.lastCheckpointInfo(str.parse(id)),
-    previewRestore: (agentId, checkpointId) => app.previewRestore(str.parse(agentId), str.parse(checkpointId)),
-    restoreCheckpoint: async (req) => {
-      const r = z.strictObject({ agentId: str, checkpointId: str, confirm: z.literal(true), stopFirst: z.boolean().optional() }).parse(req);
-      await app.restoreCheckpoint(r.agentId, r.checkpointId, { confirm: r.confirm, stopFirst: r.stopFirst });
-      opts.changed();
-    },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);

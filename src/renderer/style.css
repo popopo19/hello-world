@@ -284,37 +284,6 @@ details.tools { display: block; }
 .add-command { margin: 6px 0 14px; display: flex; flex-direction: column; gap: 8px; }
 .add-command .check { color: var(--ink); }
 
-/* Activity graph */
-.graph-tools { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; margin: 12px 0 18px; }
-.graph-filter { display: flex; gap: 18px; border: 0; padding: 0; margin: 0; align-items: center; }
-.graph-filter legend { float: left; padding: 0; margin-right: 12px; color: var(--soft); font-size: var(--fs-small); }
-.graph-key { display: flex; gap: 8px; align-items: center; margin-left: auto; }
-.graph-key i { display: inline-block; width: 22px; border-top: 2px solid; margin-left: 10px; }
-.k-call, .edge[data-kind=call] { color: var(--accent); }
-.k-task, .edge[data-kind=task] { color: var(--wait); }
-.k-old { color: var(--soft); border-top-style: dashed !important; }
-.graph-scroll { overflow: auto; }
-.graph-canvas { position: relative; }
-.graph-canvas svg { position: absolute; inset: 0; pointer-events: none; }
-.edge { fill: none; stroke: currentColor; stroke-width: 1.4; color: color-mix(in srgb, var(--soft) 55%, var(--line)); }
-.edge[data-kind=next], .edge[data-kind=request] { stroke-width: 1.2; }
-.edge[data-kind=call] { stroke-width: 2; }
-.edge[data-kind=task] { stroke-width: 2; stroke-dasharray: 2 4; stroke-linecap: round; }
-.arrowhead { fill: var(--soft); }
-.edge[data-discarded] { color: var(--soft); stroke-dasharray: 6 4; opacity: .55; }
-.gbox { position: absolute; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-lg); padding: 5px 11px; overflow: hidden; }
-.gbox.user, .gbox.agent { display: flex; align-items: center; font-weight: 500; background: var(--pick); }
-.gbox.event, .gbox.reads { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--r); font-size: var(--fs-small); }
-.gbox.group[data-running] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.gbox[data-discarded] { opacity: .55; border-style: dashed; }
-.ghead { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-.ghead .danger.small { margin-left: auto; padding: 1px 8px; font-size: 12px; }
-.ekind { color: var(--soft); font-size: 11.5px; min-width: 52px; }
-.glabel { min-width: 0; flex: 1; }
-.glabel .md, .glabel .md p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.graph-page { display: flex; flex-direction: column; }
-.lost { margin: 6px 0 0; padding-left: 20px; }
-
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--line-strong); }
 .dot[data-state=working] { background: var(--accent); animation: breathe 1.8s ease-in-out infinite; }
 .dot[data-state=waiting] { background: var(--wait); }

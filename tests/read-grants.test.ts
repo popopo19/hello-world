@@ -277,15 +277,6 @@ describe('extra read access: the permission gate', () => {
     expect(r.pending()).toHaveLength(0);
   });
 
-  it('a read through the grant shows on the graph, naming the path, not marked auto-allowed', async () => {
-    const r = await running({ read_extra: 'allow' });
-    await r.ask(read(r.inGranted));
-    const graph = r.app.activity.agentGraph(r.agent.id);
-    const node = graph.nodes.find((n) => n.eventKind === 'read' && n.label.includes(r.inGranted));
-    expect(node).toBeTruthy();
-    expect(node!.autoAllowed).toBeFalsy();
-  });
-
   it('with Ask me (the default): asks the user, and "once" leaves no grant behind', async () => {
     const r = await running();
     const v = r.ask(read(r.inGranted));
@@ -887,8 +878,7 @@ describe('extra read access: migration', () => {
   it('adds the table to a database with existing agents, which keep no paths and keep working', () => {
     const raw = new Database(path.join(tempDir(), 'before.db'));
     raw.pragma('foreign_keys = ON');
-    // the read-paths migration is second from last (the agent-order one was appended after it)
-    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.length - 2));
+    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE agent_read_paths'))));
     const config = { name: 'W', description: '', systemPrompt: 'x', runtime: 'fake', provider: 'p', model: 'm', permissions: { modes: { read_project: 'allow' }, commands: ['npm test'] }, budget: {}, expectedDurationMs: 1000 };
     raw.exec(`
       INSERT INTO agent_templates (id, current_version) VALUES ('t', 1);
@@ -912,4 +902,105 @@ describe('extra read access: migration', () => {
     expect(store.removeReadPath('a', '/x')).toBe(false);
     raw.close();
   });
+});
+
+describe('asking for access', () => {
+  async function running(modes: Parameters<typeof perms>[0] = {}) {
+    const s = await setup({ permissions: perms({ read_files: 'allow', ...modes }) });
+    const place = path.join(s.dir, 'place');
+    const inside = file(path.join(place, 'a.txt'), 'hello');
+    file(path.join(place, '.env'), 'SECRET');
+    const { run } = s.app.startRun(s.agent.id, 'go');
+    const ask = (a: Action) => s.app.gate.authorize(run.id, a);
+    const want = (p = place, w = false) => ask({ kind: 'access', path: p, write: w, reason: 'r' });
+    const pending = () => s.app.approvals.list();
+    const answer = async (approved: boolean) => {
+      await vi.waitFor(() => expect(pending()).toHaveLength(1));
+      s.app.approvals.resolve(pending()[0]!.id, approved ? { approved, scope: 'once' } : { approved: false });
+    };
+    return { ...s, place, inside, ask, want, pending, answer };
+  }
+  it('asks once, then never again for that place', async () => {
+    const r = await running();
+    const v = r.want();
+    await r.answer(true);
+    expect(await v).toEqual({ ok: true });
+    expect(await r.want()).toEqual({ ok: true });
+    expect(await r.ask(read(r.inside))).toEqual({ ok: true });
+    expect(r.pending()).toHaveLength(0);
+    expect(r.app.listReadGrants(r.agent.id)).toMatchObject([{ path: r.place, approved: true }]);
+  });
+  it('asks even where Extra read access is Allow, and YOLO does not answer', async () => {
+    const r = await running({ read_extra: 'allow' });
+    r.app.setYolo(r.project.id, true);
+    const v = r.want();
+    await r.answer(false);
+    expect((await v).ok).toBe(false);
+    expect(r.app.listReadGrants(r.agent.id)).toEqual([]);
+  });
+  it('reading does not allow writing; write access does, and secrets stay closed', async () => {
+    const r = await running();
+    const a = r.want();
+    await r.answer(true); await a;
+    expect((await r.ask(write(r.inside))).ok).toBe(false);
+    const b = r.want(r.place, true);
+    await r.answer(true); await b;
+    expect(await r.ask(write(r.inside))).toEqual({ ok: true });
+    expect((await r.ask(write(path.join(r.place, '.env')))).ok).toBe(false);
+  });
+  it('Never, logins and startup files are refused without asking', async () => {
+    const home = fakeHome();
+    const never = await running({ read_extra: 'deny' });
+    expect((await never.want()).ok).toBe(false);
+    const r = await running();
+    const rc = file(path.join(home, '.bashrc'));
+    for (const [p, w] of [[path.join(home, '.ssh'), false], [home, false], [rc, true], [path.join(r.dir, 'gone'), false]] as const) expect((await r.want(p, w)).ok, p).toBe(false);
+    expect(r.pending()).toHaveLength(0);
+  });
+  it('removing it closes it at once', async () => {
+    const r = await running();
+    const v = r.want();
+    await r.answer(true); await v;
+    r.app.removeReadGrant(r.agent.id, r.place);
+    expect((await r.ask(read(r.inside))).ok).toBe(false);
+  });
+  it('a link swapped in while the user decides is refused', async () => {
+    const r = await running();
+    const v = r.want();
+    await vi.waitFor(() => expect(r.pending()).toHaveLength(1));
+    fs.renameSync(r.place, `${r.place}.away`);
+    fs.symlinkSync(path.dirname(file(path.join(r.dir, 'other/x'))), r.place);
+    await r.answer(true);
+    expect((await v).ok).toBe(false);
+    expect(r.app.listReadGrants(r.agent.id)).toEqual([]);
+  });
+});
+
+describe.skipIf(!bwrapWorks)('a command in approved places, and with caches', () => {
+  it('reads and writes where approved, in the middle of a run', async () => {
+    let place = '';
+    const s = await setup({
+      permissions: perms({ run_commands: 'allow', read_files: 'allow', write_files: 'allow' }),
+      loop: async (c) => withTools(c.mcpSocket, async (call) => {
+        await call('request_access', { path: place, access: 'write', reason: 'r' });
+        const read = (await call('read_file', { path: `${place}/a.txt` })).text;
+        return read + (await call('run_command', { command: `echo new > ${place}/b.txt; cat ${place}/.env`, reason: 'r' })).text;
+      }),
+    });
+    place = path.join(s.dir, 'place');
+    file(path.join(place, 'a.txt'), 'hello'); file(path.join(place, '.env'), 'SECRET');
+    s.app.approvals.on('requested', (q) => queueMicrotask(() => s.app.approvals.resolve(q.id, { approved: true, scope: 'once' })));
+    const out = (await s.app.startRun(s.agent.id, 'x').finished).output!;
+    expect(out).toContain('hello');
+    expect(out).not.toContain('SECRET');
+    expect(fs.readFileSync(path.join(place, 'b.txt'), 'utf8')).toBe('new\n');
+  }, 60_000);
+  it('keeps tool caches between commands, but nothing else in the home folder', async () => {
+    const dir = tempDir();
+    const wt = path.join(dir, 'wt');
+    fs.mkdirSync(wt);
+    const box = { worktree: wt, writable: true, network: false, cacheFolder: path.join(dir, 'caches') };
+    await runCommand(box, 'echo kept > ~/.gradle/x; echo lost > ~/y', { timeoutMs: 20_000 });
+    expect((await runCommand(box, 'cat ~/.gradle/x ~/y', { timeoutMs: 20_000 })).output).toMatch(/kept[\s\S]*No such file/);
+  }, 60_000);
 });
