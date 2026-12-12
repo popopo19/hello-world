@@ -1,0 +1,136 @@
+// Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
+// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1.
+import type { OllamaInstaller } from '../core/ollama-install';
+import type { OllamaInstallPlan, OllamaInstallState } from '../shared/types';
+
+// Same shapes as src/shared/types.ts (OllamaModel*, OllamaPullState), kept structural so this file stands alone.
+interface ModelInfo { name: string; sizeBytes: number; modifiedAt: string; digest: string }
+interface ModelDetails {
+  name: string; sizeBytes: number; family?: string; parameterSize?: string; quantization?: string; format?: string;
+  contextLength?: number; capabilities: string[]; license?: string;
+}
+interface PullState {
+  phase: 'idle' | 'pulling' | 'done' | 'error' | 'cancelled'; model: string | null; status: string;
+  completedBytes: number; totalBytes: number; error?: string;
+}
+interface ModelManager {
+  list(): Promise<ModelInfo[]>;
+  show(name: string): Promise<ModelDetails>;
+  pull(name: string): void;
+  pullStatus(): PullState;
+  pullCancel(): void;
+  remove(name: string): Promise<{ freedBytes: number }>;
+}
+
+const GB = 1024 ** 3;
+const INSTALL_STEPS = 10, INSTALL_STEP_MS = 100; // about 1 s
+const PULL_STEPS = 10, PULL_STEP_MS = 200;       // about 2 s
+const PULL_BYTES = 2 * GB;
+const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 100 * 1024 * 1024 };
+
+export function createFakeOllama(): { installer: OllamaInstaller; models: ModelManager } {
+  // ----- installer -----
+  let installed = false;
+  let state: OllamaInstallState = { phase: 'idle', receivedBytes: 0, totalBytes: 0 };
+  let timer: NodeJS.Timeout | null = null;
+  let finish: (() => void) | null = null;
+  let running: Promise<void> = Promise.resolve();
+
+  const plan = (): OllamaInstallPlan => installed
+    ? { alreadyInstalled: true, binaryPath: '/fake/ollama' }
+    : {
+      alreadyInstalled: false, version: FAKE_PLAN.version, sha256: FAKE_PLAN.sha256, sizeBytes: FAKE_PLAN.sizeBytes,
+      diskNeededBytes: FAKE_PLAN.sizeBytes * 8, url: 'https://github.com/ollama/ollama/fake', hosts: ['github.com'],
+      file: 'ollama-linux-amd64.tar.zst', checksumSource: 'fake',
+    };
+
+  const installer: OllamaInstaller = {
+    async plan() { return plan(); },
+    async start(expected) {
+      if (installed) throw new Error('Ollama is already installed.');
+      if (expected.version !== FAKE_PLAN.version || expected.sha256 !== FAKE_PLAN.sha256) throw new Error('The newest release changed; review it first.');
+      if (state.phase === 'downloading') throw new Error('An install is already running.');
+      state = { phase: 'downloading', receivedBytes: 0, totalBytes: FAKE_PLAN.sizeBytes };
+      running = new Promise<void>((resolve) => { finish = resolve; });
+      let n = 0;
+      timer = setInterval(() => {
+        n++;
+        state = { phase: 'downloading', receivedBytes: Math.round(FAKE_PLAN.sizeBytes * n / INSTALL_STEPS), totalBytes: FAKE_PLAN.sizeBytes };
+        if (n >= INSTALL_STEPS) {
+          clearInterval(timer!); timer = null;
+          installed = true;
+          state = { phase: 'done', receivedBytes: FAKE_PLAN.sizeBytes, totalBytes: FAKE_PLAN.sizeBytes };
+          finish?.();
+        }
+      }, INSTALL_STEP_MS);
+    },
+    status() { return { ...state }; },
+    cancel() {
+      if (!timer) return;
+      clearInterval(timer); timer = null;
+      state = { phase: 'cancelled', receivedBytes: state.receivedBytes, totalBytes: state.totalBytes };
+      finish?.();
+    },
+    done() { return running; },
+  };
+
+  // ----- models -----
+  const mtime = '2026-01-01T00:00:00.000Z';
+  const store = new Map<string, ModelInfo>([
+    ['tinyllama:latest', { name: 'tinyllama:latest', sizeBytes: 1 * GB, modifiedAt: mtime, digest: 'sha256:tinyllama0000' }],
+  ]);
+  let pull: PullState = { phase: 'idle', model: null, status: '', completedBytes: 0, totalBytes: 0 };
+  let pullTimer: NodeJS.Timeout | null = null;
+  const stopPull = () => { if (pullTimer) clearInterval(pullTimer); pullTimer = null; };
+
+  const normalize = (name: string) => (name.includes(':') ? name : `${name}:latest`);
+  const valid = (name: string) => /^[a-z0-9][a-z0-9._\-/]*(:[A-Za-z0-9._-]+)?$/i.test(name) && name.length <= 200;
+
+  const models: ModelManager = {
+    async list() { return [...store.values()].map((m) => ({ ...m })); },
+    async show(name) {
+      const m = store.get(name);
+      if (!m) throw new Error(`No model named ${name}.`);
+      return {
+        name: m.name, sizeBytes: m.sizeBytes, family: 'llama', parameterSize: '1.1B', quantization: 'Q4_0', format: 'gguf',
+        contextLength: 2048, capabilities: ['completion'], license: 'Fake license for tests.',
+      };
+    },
+    pull(name) {
+      if (pull.phase === 'pulling') throw new Error('A download is already running.');
+      if (!valid(name)) throw new Error('That is not a valid model name.');
+      const full = normalize(name);
+      pull = { phase: 'pulling', model: full, status: 'pulling manifest', completedBytes: 0, totalBytes: PULL_BYTES };
+      let n = 0;
+      const failAt = full.includes('bogus') ? 3 : -1;
+      pullTimer = setInterval(() => {
+        n++;
+        if (n === failAt) {
+          stopPull();
+          pull = { ...pull, phase: 'error', status: 'error', error: `pull model manifest: file does not exist (${full})` };
+          return;
+        }
+        pull = { ...pull, status: 'downloading', completedBytes: Math.round(PULL_BYTES * n / PULL_STEPS) };
+        if (n >= PULL_STEPS) {
+          stopPull();
+          store.set(full, { name: full, sizeBytes: PULL_BYTES, modifiedAt: new Date().toISOString(), digest: `sha256:${full}` });
+          pull = { ...pull, phase: 'done', status: 'success', completedBytes: PULL_BYTES };
+        }
+      }, PULL_STEP_MS);
+    },
+    pullStatus() { return { ...pull }; },
+    pullCancel() {
+      if (pull.phase !== 'pulling') return;
+      stopPull();
+      pull = { ...pull, phase: 'cancelled', status: 'cancelled' };
+    },
+    async remove(name) {
+      const m = store.get(name);
+      if (!m) throw new Error(`No model named ${name}.`);
+      store.delete(name);
+      return { freedBytes: m.sizeBytes };
+    },
+  };
+
+  return { installer, models };
+}
