@@ -107,9 +107,9 @@ export interface Api {
   localServerInstallStatus(): OllamaInstallState;
   localServerInstallCancel(): void;
   /** What removing the app's own Ollama would delete. Window only. */
-  ollamaRemovePlan(): Promise<OllamaRemovePlan>;
+  ollamaRemovePlan(): OllamaRemovePlan;
   /** Deletes only the Ollama folder the app made (stops the server if the app started it). Needs confirm === true. Window only. */
-  ollamaRemove(opts: { confirm: true }): Promise<void>;
+  ollamaRemove(opts: { confirm: true }): void;
   /** Models installed in the local Ollama server. */
   ollamaModelList(): OllamaModelInfo[];
   ollamaModelShow(arg: { name: string }): OllamaModelDetails;
