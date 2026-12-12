@@ -79,10 +79,7 @@ export function App() {
             );
           })}
           <button className="nav quiet" onClick={() => setCreating(true)}>+ New project</button>
-          <div className="side-head with-add">
-            <span>Standalone agents</span>
-            <button aria-label="Add standalone agent" title="Add standalone agent" onClick={() => setAddingStandalone(true)}>+</button>
-          </div>
+          <div className="side-head">Standalone agents</div>
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
             return (
@@ -93,6 +90,7 @@ export function App() {
               </button>
             );
           })}
+          <button className="nav quiet" onClick={() => setAddingStandalone(true)}>+ New standalone agent</button>
         </nav>
         {project
           ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yoloOn('project', project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
