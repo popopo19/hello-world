@@ -84,6 +84,7 @@ export function Todos({ project }: { project: Project }) {
         <p className="hint">Things to do in this project, highest priority first. Move them between Open, In progress and Completed by dragging or with the Move menu. Agents with the “Read to-dos” permission can read this list, and with “Edit to-dos” they can change it (never delete).</p>
         <form className="todo-add" onSubmit={(e) => {
           e.preventDefault();
+          setError('');
           void run(async () => {
             const t = await api.todoAdd({ projectId: project.id, title: title.trim(), details });
             setTitle(''); setDetails('');
@@ -245,21 +246,24 @@ function EditTodo({ todo, onClose, onSaved }: { todo: Todo; onClose: () => void;
   const [title, setTitle] = useState(todo.title);
   const [details, setDetails] = useState(todo.details);
   const [status, setStatus] = useState<TodoStatus>(todo.status);
+  const [error, setError] = useState('');
   const { busy, act } = useAction();
   return (
     <Dialog title="Edit to-do" onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault();
+        setError('');
         void act(async () => {
-          try {
-            await api.todoEdit({ id: todo.id, title: title.trim(), details });
-            if (status !== todo.status) await api.todoMove({ id: todo.id, status });
-          } finally { onSaved(); } // the list reloads, so it shows what was really saved
+          try { await api.todoEdit({ id: todo.id, title: title.trim(), details }); }
+          catch (err) { setError((err as Error).message); return; } // keep the dialog open so nothing typed is lost
+          try { if (status !== todo.status) await api.todoMove({ id: todo.id, status }); }
+          finally { onSaved(); } // text is saved; the list reloads, so it shows what was really saved
         });
       }}>
         <label className="field"><span>Title</span><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={5} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
         <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as TodoStatus)}><StatusOptions /></select></label>
+        {error && <div className="reorder-error" role="alert">{error}</div>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Save</button></div>
       </form>
     </Dialog>
