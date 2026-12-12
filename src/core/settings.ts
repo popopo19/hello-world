@@ -1,12 +1,9 @@
 import { z } from 'zod';
 import type { Settings } from '../shared/types';
 import type { Store } from './store';
+import { isLoopbackHost } from './localserver';
 
-/** localhost, 127.0.0.0/8 or ::1. */
-export function isLoopbackHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  return h === 'localhost' || h === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
-}
+/** A full URL whose host is on this computer (uses the shared check in localserver.ts). */
 export function isLoopbackUrl(url: string): boolean {
   try { return isLoopbackHost(new URL(url).hostname); } catch { return false; }
 }

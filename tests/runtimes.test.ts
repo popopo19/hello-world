@@ -181,9 +181,9 @@ describe('custom server cost', () => {
     expect(() => createChat({ provider: 'mine', model: 'm', baseUrl: 'http://[::1]:11434/v1', free: true }, 's', [])).not.toThrow();
   });
   it('is refused when saving settings', async () => {
-    const { SettingsStore, isLoopbackHost } = await import('../src/core/settings');
-    expect(['localhost', '127.0.0.1', '127.9.9.9', '::1', '[::1]'].every(isLoopbackHost)).toBe(true);
-    expect(['example.com', '10.0.0.1', '127.0.0.1.evil.com', '0.0.0.0'].some(isLoopbackHost)).toBe(false);
+    const { SettingsStore, isLoopbackUrl } = await import('../src/core/settings');
+    expect(['http://localhost:1/v1', 'http://127.0.0.1:1/v1', 'http://127.9.9.9/v1', 'http://[::1]:1/v1'].every(isLoopbackUrl)).toBe(true);
+    expect(['https://example.com', 'http://10.0.0.1', 'http://127.0.0.1.evil.com', 'http://localhost.evil.com', 'http://127.0.0.1@evil.com/', 'http://0.0.0.0'].some(isLoopbackUrl)).toBe(false);
     const t = await setup({ permissions: perms() });
     const s = new SettingsStore(t.app.store);
     const server = { id: 'mine', name: 'Mine', baseUrl: 'https://api.example.com/v1', free: true };
