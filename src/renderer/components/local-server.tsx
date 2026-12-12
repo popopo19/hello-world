@@ -106,7 +106,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
         <button type="button" onClick={() => setRemovePlan(null)}>Cancel</button>
         <button type="button" className="primary" disabled={busy || !removePlan.removable} onClick={confirmRemove}>Remove</button>
       </div>
-    </Dialog>
+    </Dialog>}
     {status?.state === 'running' && <OllamaModels />}
     {installing && install && <div className="install-progress">
       <progress aria-label="Ollama install progress" max={install.totalBytes || undefined} value={install.totalBytes ? install.receivedBytes : undefined} />
