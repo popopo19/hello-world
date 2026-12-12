@@ -372,6 +372,17 @@ try {
     await button(/^Reviewer/).waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
   });
+  await step('an agent can be duplicated in the library', async () => {
+    await button('Duplicate Helper').click();
+    await page.getByRole('heading', { name: 'Helper copy', level: 2 }).waitFor();
+    await button(/^Helper copy/).waitFor();
+    await button(/^Helper v/).waitFor();
+    // Tidy up: the copy is not used by any project.
+    await button('Delete agent…').click();
+    await button('Delete agent').click();
+    await button(/^Helper copy/).waitFor({ state: 'detached' });
+    await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
+  });
   await step('a team is made from a project, then added to a new one all at once', async () => {
     await button('+ New team').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
