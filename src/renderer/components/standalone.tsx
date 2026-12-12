@@ -13,7 +13,10 @@ import { StandaloneYoloSwitch } from './yolo';
 
 /** The shared agent components take an AgentInstance; a standalone agent has no project, branch or worktree, so those stay empty. */
 export function asInstance(s: StandaloneAgent): AgentInstance {
-  return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: s.overrides };
+  return { id: s.id, projectId: '', templateId: s.templateId, name: s.name, status: s.status, worktreePath: '', gitDir: '', branch: '', overrides: s.overrides,
+    templatePermissions: s.templatePermissions,
+    // The standalone page does not use this; neutral values.
+    templateConfig: { name: s.name, description: '', systemPrompt: '', runtime: '', provider: '', model: '', permissions: s.templatePermissions, budget: {}, expectedDurationMs: 0 } };
 }
 
 const folderText = (s: StandaloneAgent) => (s.folderKind === 'private' ? s.folderLabel : `Your folder: ${s.folderLabel}`);

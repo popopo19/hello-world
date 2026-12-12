@@ -44,8 +44,13 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const copy = (projectId: string) => {
     const copies: Member[] = [];
     for (const a of state.agents.filter((x) => x.projectId === projectId)) {
-      const t = templates.find((x) => x.id === a.templateId);
-      if (t) copies.push({ ...copyOf(t), id: null, name: freeName(a.name, copies.map((c) => c.name)) });
+      const c = structuredClone(a.templateConfig);
+      // The agent's effective settings: its overrides on top of the template's.
+      c.permissions = {
+        modes: { ...c.permissions.modes, ...a.overrides.modes },
+        commands: [...new Set([...c.permissions.commands, ...a.overrides.commands])],
+      };
+      copies.push({ ...c, id: null, name: freeName(a.name, copies.map((m) => m.name)) });
     }
     setRows(copies.map((member, i) => ({ key: nextKey + i, member })));
     setNextKey(nextKey + copies.length);

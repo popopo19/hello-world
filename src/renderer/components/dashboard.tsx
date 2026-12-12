@@ -39,7 +39,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           <ReorderRow key={a.id} r={reorder} agent={a}>
             <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
               <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-              <small className="clip">{state.templates.find((t) => t.id === a.templateId)?.name}</small>
+              <small className="clip">{a.templateConfig.name}</small>
             </button>
           </ReorderRow>
         ))}
@@ -130,12 +130,12 @@ function AddTeam(props: AddProps) {
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
   const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions'>('activity');
-  const template = state.templates.find((t) => t.id === agent.templateId);
+  const template = agent.templateConfig;
   return (
     <section className="pane agent">
       <header>
         <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
-        <small className="clip"><code>{agent.branch}</code>{template && `, ${template.name} v${template.version}, ${template.model}`}</small>
+        <small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
           {(['activity', 'changes', 'memory', 'permissions'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
@@ -149,8 +149,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
-      {tab === 'permissions' && template && <AgentSettings agent={agent} template={template} />}
-      {tab === 'permissions' && !template && <div className="tab-body"><p className="hint">This agent came from a team, so it has no library agent to compare with. Permissions can still be granted when it asks.</p></div>}
+      {tab === 'permissions' && <AgentSettings agent={agent} />}
     </section>
   );
 }
@@ -195,8 +194,9 @@ function Changes({ agent, project }: { agent: AgentInstance; project: Project })
 const lineKind = (l: string) =>
   /^(diff |index |\+\+\+ |--- |new file|deleted file)/.test(l) ? 'meta' : l.startsWith('@@') ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined;
 
-function AgentSettings({ agent, template }: { agent: AgentInstance; template: AgentTemplate }) {
-  const base = template.permissions;
+function AgentSettings({ agent }: { agent: AgentInstance }) {
+  const template = agent.templateConfig;
+  const base = agent.templatePermissions;
   const setup = useOnce(loadSetup);
   const [draft, setDraft] = useState(agent.overrides);
   // "Always allow" can change these from outside; reload unless there are edits to lose.
