@@ -1,18 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { OllamaPullState } from '../../shared/types';
-import { api } from '../client';
+import type { OllamaImportCandidate as Candidate, OllamaImportProgress, OllamaImportResult as ImportResult } from '../../shared/types';
+import { api, onEvent } from '../client';
 import { Dialog } from '../hooks';
 import { formatBytes } from './local-server';
 
-// Local shapes for the import calls (the shared API carries the same fields).
-interface Candidate { token: string; fileName: string; sizeBytes: number; freeBytes: number; suggestedName: string; ownServer: boolean }
-interface ImportResult { name: string; capabilities: string[]; toolsSupported: boolean }
-interface ImportApi {
-  ollamaImportPick(): Promise<Candidate | null>;
-  ollamaImportStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }): Promise<ImportResult>;
-  ollamaImportCancel(): Promise<void>;
-}
-const importApi = api as unknown as ImportApi & { ollamaModelPullStatus(): Promise<OllamaPullState> };
+const importApi = api;
 
 const NAME_OK = /^[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9._-]{1,32})?$/;
 
@@ -26,7 +18,16 @@ const MESSAGES: Record<string, string> = {
 };
 function codeOf(e: unknown): string | null {
   const m = (e as Error).message ?? '';
-  return Object.keys(MESSAGES).concat('NAME_EXISTS').find((c) => m.includes(c)) ?? null;
+  return Object.keys(MESSAGES).concat('NAME_EXISTS', 'REFUSED').find((c) => m.includes(`${c}:`)) ?? null;
+}
+/** The text after "CODE: " when the error carries one. */
+function textOf(e: unknown): string {
+  return ((e as Error).message ?? '').replace(/^(?:Error invoking[^:]*: )?(?:Error: )?[A-Z_]+: /, '');
+}
+function describe(e: unknown): string {
+  const c = codeOf(e);
+  if (c === 'REFUSED') return textOf(e);
+  return c ? MESSAGES[c]! : (e as Error).message;
 }
 
 /** "Add your own model (.gguf)": pick a file, confirm the copy, import with progress. */
@@ -34,7 +35,7 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
   const [cand, setCand] = useState<Candidate | null>(null);
   const [name, setName] = useState('');
   const [working, setWorking] = useState<string | null>(null); // model name while importing
-  const [progress, setProgress] = useState<OllamaPullState | null>(null);
+  const [progress, setProgress] = useState<OllamaImportProgress | null>(null);
   const [error, setError] = useState('');
   const [clash, setClash] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -42,11 +43,7 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
 
   useEffect(() => {
     if (!working) return;
-    let live = true;
-    const timer = setInterval(() => {
-      void importApi.ollamaModelPullStatus().then((s) => { if (live) setProgress(s); }, () => {});
-    }, 300);
-    return () => { live = false; clearInterval(timer); };
+    return onEvent((e) => { if (e.type === 'ollama:import-progress') setProgress(e.progress); });
   }, [working]);
 
   const pick = async () => {
@@ -54,7 +51,7 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
     try {
       const c = await importApi.ollamaImportPick();
       if (c) { setCand(c); setName(c.suggestedName); setClash(false); }
-    } catch (e) { setError(codeOf(e) ? MESSAGES[codeOf(e)!] ?? (e as Error).message : (e as Error).message); }
+    } catch (e) { setError(describe(e)); }
     finally { setPicking(false); }
   };
 
@@ -70,7 +67,11 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
     } catch (e) {
       const code = codeOf(e);
       if (code === 'NAME_EXISTS') setClash(true);
-      else { setError(code ? MESSAGES[code]! : (e as Error).message); setCand(code === 'BAD_NAME' || code === 'TOO_LARGE' ? cand : null); }
+      else {
+        setError(describe(e));
+        // The token stays valid after these, so the dialog stays open for a retry.
+        setCand(code === 'BAD_NAME' || code === 'TOO_LARGE' || code === 'SERVER_NOT_RUNNING' ? cand : null);
+      }
     } finally { setWorking(null); }
   };
 
@@ -86,13 +87,14 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
     </div>
     {error && <p className="warn" role="alert">{error}</p>}
     {working && <div className="install-progress">
-      <progress aria-label="Model import progress" max={progress?.totalBytes || undefined} value={progress?.totalBytes ? progress.completedBytes : undefined} />
-      <span className="hint">Importing {working}{progress?.totalBytes ? ` (${formatBytes(progress.completedBytes)} of ${formatBytes(progress.totalBytes)})` : ''}</span>
+      <progress aria-label="Model import progress" max={progress?.total || undefined} value={progress?.total ? progress.completed : undefined} />
+      <span className="hint">Importing {working}{progress?.total ? ` (${progress.status}: ${formatBytes(progress.completed)} of ${formatBytes(progress.total)})` : progress ? ` (${progress.status})` : ''}</span>
       <button type="button" onClick={() => { void importApi.ollamaImportCancel(); }}>Cancel import</button>
     </div>}
     {result && <div role="status">
       <p className="hint">Imported {result.name}.</p>
       {!result.toolsSupported && <p className="warn">This model can't use tools. Imported files often have no chat template. The Built-in runtime can't use it.</p>}
+      {result.note && <p className="hint">{result.note}</p>}
     </div>}
     {dialogOpen && cand && <Dialog title="Add your own model" onClose={() => setCand(null)}>
       <dl className="facts">

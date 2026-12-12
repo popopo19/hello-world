@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OllamaInstaller } from '../core/ollama-install';
 import { validateModelName, type OllamaModelManager } from '../core/ollama-models';
-import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
+import type { OllamaImporter } from '../core/ollama-import';
+import type { OllamaImportProgress, OllamaInstallPlan,OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
 type ModelManager = OllamaModelManager;
 
 const GB = 1024 ** 3;
@@ -13,7 +14,7 @@ const PULL_STEPS = 10, PULL_STEP_MS = 200;       // about 2 s
 const PULL_BYTES = 2 * GB;
 const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 100 * 1024 * 1024 };
 
-export function createFakeOllama() {
+export function createFakeOllama(onProgress?: (p: OllamaImportProgress) => void) {
   // ----- installer -----
   // "Installed" means the fake binary file exists in <data dir>/ollama, so the real remover can delete it.
   const dataDir = process.env.FRIENDSHIP_DATA_DIR ?? '';
@@ -127,28 +128,33 @@ export function createFakeOllama() {
   // Import of the user's own .gguf (window tests only). The picker always "chooses" the same fake file.
   // A name containing "notools" gets a model without tools; importing over an existing name needs overwrite.
   // Backend wiring (main/app.ts) should hand these to the import handlers when the fake is on.
-  const importer = {
-    async importPick() {
+  // Same shape as OllamaImporter; progress goes out as 'ollama:import-progress' events through onProgress.
+  let importing = false, importCancelled = false;
+  const importer: OllamaImporter = {
+    async pick() {
       return { token: 'fake-token', fileName: 'my-model.gguf', sizeBytes: 1 * GB, freeBytes: 100 * GB, suggestedName: 'my-model', ownServer: false };
     },
-    async importStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }) {
-      const full = key(arg.name);
-      if (store.has(full) && !arg.overwrite) throw new Error(`NAME_EXISTS: ${full} already exists.`);
-      if (pull.phase === 'pulling') throw new Error('IMPORT_FAILED: another download is running.');
-      pull = { phase: 'pulling', model: full, status: 'importing', completedBytes: 0, totalBytes: 1 * GB };
-      for (let n = 1; n <= PULL_STEPS; n++) {
-        await new Promise((r) => setTimeout(r, PULL_STEP_MS));
-        if (pull.phase !== 'pulling') throw new Error('CANCELLED: import cancelled.');
-        pull = { ...pull, completedBytes: Math.round(1 * GB * n / PULL_STEPS) };
-      }
-      store.set(full, { name: full, sizeBytes: 1 * GB, modifiedAt: new Date().toISOString(), digest: `sha256:${full}` });
-      pull = { ...pull, phase: 'done', status: 'success' };
-      const toolsSupported = !full.includes('notools');
-      return { name: full, capabilities: toolsSupported ? ['completion', 'tools'] : ['completion'], toolsSupported };
+    async start(arg) {
+      if (importing) throw new Error('IMPORT_FAILED: An import is already running.');
+      let full: string;
+      try { full = key(arg.name); } catch { throw new Error('BAD_NAME: That model name is not allowed.'); }
+      if (store.has(full) && !arg.overwrite) throw new Error(`NAME_EXISTS: A model called "${full}" already exists.`);
+      importing = true; importCancelled = false;
+      try {
+        for (let n = 1; n <= PULL_STEPS; n++) {
+          await new Promise((r) => setTimeout(r, PULL_STEP_MS));
+          if (importCancelled) throw new Error('CANCELLED: The import was cancelled.');
+          onProgress?.({ kind: 'import', name: full, completed: Math.round(GB * n / PULL_STEPS), total: GB, status: 'uploading' });
+        }
+        store.set(full, { name: full, sizeBytes: GB, modifiedAt: new Date().toISOString(), digest: `sha256:${full}` });
+        const toolsSupported = !full.includes('notools');
+        return {
+          name: full, capabilities: toolsSupported ? ['completion', 'tools'] : ['completion'], toolsSupported,
+          ...(toolsSupported ? {} : { note: 'This model has no tool support.' }),
+        };
+      } finally { importing = false; }
     },
-    async importCancel() {
-      if (pull.phase === 'pulling') pull = { ...pull, phase: 'cancelled', status: 'cancelled' };
-    },
+    cancel() { if (importing) importCancelled = true; },
   };
 
   // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
