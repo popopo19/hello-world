@@ -48,6 +48,12 @@ export function createHandlers(app: Orchestrator, opts: {
     addTeam: async (projectId, teamId) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId))),
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
+    reorderAgents: async (projectId, ids) => {
+      const list = z.array(str).max(500).parse(ids);
+      if (new Set(list).size !== list.length) throw new Error('An agent is listed twice.');
+      store.reorderInstances(real(projectId), list);
+      opts.changed();
+    },
     setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),
     startRun: (id, input, resume, minutes) => {
       const expected = z.number().positive().optional().parse(minutes);
@@ -126,15 +132,6 @@ export function createHandlers(app: Orchestrator, opts: {
       const turnOn = z.boolean().parse(on);
       if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
       return app.setStandaloneYolo(agent, turnOn);
-    },
-    getAgentGraph: (id) => app.activity.agentGraph(str.parse(id)),
-    getProjectGraph: (id) => app.activity.projectGraph(str.parse(id)),
-    getLastCheckpoint: (id) => app.activity.lastCheckpointInfo(str.parse(id)),
-    previewRestore: (agentId, checkpointId) => app.previewRestore(str.parse(agentId), str.parse(checkpointId)),
-    restoreCheckpoint: async (req) => {
-      const r = z.strictObject({ agentId: str, checkpointId: str, confirm: z.literal(true), stopFirst: z.boolean().optional() }).parse(req);
-      await app.restoreCheckpoint(r.agentId, r.checkpointId, { confirm: r.confirm, stopFirst: r.stopFirst });
-      opts.changed();
     },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));

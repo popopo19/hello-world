@@ -1,9 +1,11 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { Store } from '../store';
-import { MAX_READ_PATHS, type ReadGrant } from '../../shared/types';
+import { MAX_READ_PATHS, type PermissionSet, type ReadGrant } from '../../shared/types';
+import { access } from './capabilities';
 import { scanGrant } from '../sandbox/bwrap';
-import { checkReadGrant, realLocation, type ReadRoot } from './paths';
+import { checkReadGrant, realLocation, type ReadRoot, writeRefusal } from './paths';
 
 const inside = (root: string, p: string) => {
   const rel = path.relative(root, p);
@@ -11,8 +13,8 @@ const inside = (root: string, p: string) => {
 };
 
 /**
- * Extra read access: the read-only folders and files the user chose for ONE agent. Only the user adds or removes them (from the
- * window, through the picker in the main process). Agents have no tool to see, add or widen them. Every use checks again.
+ * Extra access: the folders and files ONE agent may use outside its sandbox. The user picks them (read-only), or the agent asks for
+ * one with request_access and the user approves it, once. Nothing is added without the user. Every use checks again.
  */
 export class ReadGrants {
   /** `scanLimit`: how many entries a granted folder may hold before it is "too large to check" (for tests; the default is for real use). */
@@ -40,7 +42,7 @@ export class ReadGrants {
       const c = missing ? null : this.check(instanceId, g.path);
       const refused = c && !c.ok ? c.reason : null;
       return {
-        path: g.path, kind: g.kind, addedAt: g.addedAt, missing, refused, tooLarge: !missing && !refused && this.tooLarge(g),
+        path: g.path, kind: g.kind, addedAt: g.addedAt, ...(g.approved ? { approved: true } : {}), ...(g.write ? { write: true } : {}), missing, refused, tooLarge: !missing && !refused && this.tooLarge(g),
         gitRepo: g.kind === 'folder' && !missing && fs.lstatSync(path.join(g.path, '.git'), { throwIfNoEntry: false }) !== undefined,
       };
     });
@@ -51,9 +53,55 @@ export class ReadGrants {
     const roots: ReadRoot[] = [];
     for (const g of this.store.listReadPaths(instanceId)) {
       const c = this.check(instanceId, g.path);
-      if (c.ok && !this.tooLarge(c)) roots.push({ path: c.path, kind: c.kind });
+      if (c.ok && !this.tooLarge(c)) {
+        roots.push({ path: c.path, kind: c.kind, ...(g.approved ? { approved: true } : {}), ...(g.write && !writeRefusal(c.path) ? { write: true } : {}) });
+      }
     }
     return roots;
+  }
+
+  /** What a sandbox may mount. `asked` = leave out what still asks on each read (a command cannot be asked about file by file). */
+  mounts(instanceId: string, p: PermissionSet, asked = false): ReadRoot[] {
+    const mode = access(p, 'read_extra');
+    if (mode === 'deny') return [];
+    const write = access(p, 'write_files') !== 'deny';
+    return this.active(instanceId).filter((r) => !asked || mode === 'allow' || r.approved)
+      .map((r) => ({ path: r.path, kind: r.kind, ...(r.write && write ? { write: true } : {}) }));
+  }
+
+  /** May the agent even ask for this? The real location, or why not. */
+  vet(instanceId: string, requested: string, write: boolean): { ok: true; path: string; kind: 'folder' | 'file' } | { ok: false; reason: string } {
+    const at = requested === '~' || requested.startsWith('~/') ? path.join(os.homedir(), requested.slice(1)) : requested;
+    if (path.isAbsolute(at) && !at.includes('\0') && !fs.existsSync(at)) return { ok: false, reason: `${at} does not exist. To create it, ask for write access to its folder.` };
+    const c = this.check(instanceId, at);
+    if (!c.ok) return c;
+    const no = this.projectRefusal(instanceId, c) ?? (write ? writeRefusal(c.path) : null);
+    if (no) return { ok: false, reason: no };
+    if (this.tooLarge(c)) return { ok: false, reason: `Refused: ${c.path} has too many files to check for secrets. Ask for a smaller folder.` };
+    const existing = this.store.listReadPaths(instanceId);
+    if (existing.length >= MAX_READ_PATHS && !existing.some((g) => g.path === c.path)) {
+      return { ok: false, reason: `You already have ${MAX_READ_PATHS} extra paths, which is the most allowed. The user can remove one.` };
+    }
+    return c;
+  }
+
+  /** Has the user already approved this, so there is nothing to ask? `real` is from vet. */
+  approved(instanceId: string, real: string, write: boolean): boolean {
+    return this.active(instanceId).some((g) => g.approved && (!write || g.write) && (g.kind === 'folder' ? inside(g.path, real) : g.path === real));
+  }
+
+  /** The user said yes. */
+  approve(instanceId: string, v: { path: string; kind: 'folder' | 'file' }, write: boolean): void {
+    if (!this.approved(instanceId, v.path, write)) this.store.approveReadPath(instanceId, v.path, v.kind, write);
+  }
+
+  /** Not the agent's project: that is read through read_project, which can be Never. A grant must not get round it. */
+  private projectRefusal(instanceId: string, c: { path: string; kind: 'folder' | 'file' }): string | null {
+    const instance = this.store.getInstance(instanceId);
+    if (instance.folderKind) return null;
+    const repo = realLocation(this.store.getProject(instance.projectId).repoPath);
+    return repo && (inside(repo, c.path) || (c.kind === 'folder' && inside(c.path, repo)))
+      ? `${c.path} is, is inside or contains this agent's project folder (${repo}). The project folder has its own permission, "Read your project folder", so it cannot be added here.` : null;
   }
 
   /** `picked` is what the native picker returned. Throws, saying why, if it is refused. */
@@ -63,14 +111,8 @@ export class ReadGrants {
     if (existing.length >= MAX_READ_PATHS) throw new Error(`An agent can have at most ${MAX_READ_PATHS} extra paths. Remove one first.`);
     const c = this.check(instanceId, picked);
     if (!c.ok) throw new Error(c.reason);
-    // Not the agent's project: that is read through read_project, which can be Never. A grant must not get round it.
-    const instance = this.store.getInstance(instanceId);
-    if (!instance.folderKind) {
-      const repo = realLocation(this.store.getProject(instance.projectId).repoPath);
-      if (repo && (repo === c.path || inside(repo, c.path) || (c.kind === 'folder' && inside(c.path, repo)))) {
-        throw new Error(`${c.path} is, is inside or contains this agent's project folder (${repo}). The project folder has its own permission, "Read your project folder", so it cannot be added here.`);
-      }
-    }
+    const no = this.projectRefusal(instanceId, c);
+    if (no) throw new Error(no);
     for (const g of existing) {
       const there = realLocation(g.path) ?? g.path;
       if (there === c.path) throw new Error(`${c.path} is already granted.`);

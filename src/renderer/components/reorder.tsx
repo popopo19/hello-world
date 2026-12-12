@@ -16,10 +16,13 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[]) {
   const [live, setLive] = useState('');
   const [error, setError] = useState('');
   const refocus = useRef<string | null>(null);
+  const dragging = useRef(false);
+  dragging.current = dragId !== null;
   const key = incoming.map((a) => a.id).join(',');
 
   // New data from the app replaces the optimistic order, unless a drag is in progress.
-  useEffect(() => { if (!dragId) setOverride(null); }, [key, dragId]);
+  // Only when the data changes: ending a drag must not drop the order just chosen before the app confirms it.
+  useEffect(() => { if (!dragging.current) setOverride(null); }, [key]);
 
   const source = frozen ?? incoming;
   const byId = new Map(source.map((a) => [a.id, a]));

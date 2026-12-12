@@ -80,7 +80,7 @@ export function checkStandaloneFolder(folder: string, o: { dataDir: string; othe
 // ---- Extra read access (read-only folders and files outside the sandbox) ----
 
 /** What the user chose, as the real location. */
-export interface ReadRoot { path: string; kind: 'folder' | 'file' }
+export interface ReadRoot { path: string; kind: 'folder' | 'file'; approved?: boolean; write?: boolean }
 export type ReadCheck = { ok: true; path: string; kind: 'folder' | 'file' } | { ok: false; reason: string };
 
 /** Inside the home folder: logins, browser profiles, keyrings, password managers, cloud and cluster credentials, shell history. */
@@ -153,8 +153,17 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
   return { ok: true, path: real, kind };
 }
 
+/** Why an agent may never write at a place it could be given to read, or null. `real` must be a real location. */
+export function writeRefusal(real: string): string | null {
+  const home = realLocation(os.homedir()) ?? os.homedir();
+  const first = inside(home, real) ? path.relative(home, real).split(path.sep)[0]! : '';
+  // ~/.bashrc, ~/.local/bin and the like run as the user, outside any sandbox.
+  return first.startsWith('.') || first === 'bin'
+    ? `Refused: ${real} is in ~/${first}, where files can change what runs on this computer. It can only be read.` : null;
+}
+
 /** shared = it is in the user's project folder, not the agent's worktree. extra = inside a read-only grant of this agent. */
-export type PathCheck = { ok: true; path: string; shared: boolean; extra?: boolean } | { ok: false; message: string };
+export type PathCheck = { ok: true; path: string; shared: boolean; extra?: boolean; approved?: boolean } | { ok: false; message: string };
 
 /**
  * Hard rule, not grantable: file tools stay inside the agent's own worktree, symlinks included.
@@ -166,12 +175,13 @@ export function checkPath(worktree: string, requested: string, op: 'read' | 'wri
   const root = fs.realpathSync(worktree);
   const real = realLocation(path.resolve(root, requested));
   if (real !== null && extra.length && !inside(root, real) && !(project && inside(project, real))) {
-    const grant = extra.find((g) => (g.kind === 'folder' ? inside(g.path, real) : real === g.path));
+    const grants = extra.filter((g) => (g.kind === 'folder' ? inside(g.path, real) : real === g.path));
+    const grant = grants.find((g) => (op === 'write' ? g.write : g.approved)) ?? grants[0];
     if (grant) {
-      if (op === 'write') return { ok: false, message: `Blocked: ${requested} is read-only for you. Write in your worktree (${root}).` };
+      if (op === 'write' && !grant.write) return { ok: false, message: `Blocked: ${requested} is read-only for you. Write in your worktree (${root}).` };
       const rel = grant.kind === 'folder' ? path.relative(grant.path, real) : '';
-      if (rel.split(path.sep).some(hiddenName)) return { ok: false, message: 'Blocked: git data and files that look like secrets cannot be read there.' };
-      return { ok: true, path: real, shared: false, extra: true };
+      if (rel.split(path.sep).some(hiddenName)) return { ok: false, message: 'Blocked: git data and files that look like secrets cannot be used there.' };
+      return { ok: true, path: real, shared: false, extra: true, ...(grant.approved ? { approved: true } : {}) };
     }
   }
   if (real !== null && project && !inside(root, real) && inside(project, real)) {

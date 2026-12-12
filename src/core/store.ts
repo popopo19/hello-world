@@ -2,26 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  FolderKind, GraphEventKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, BoardPost, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 
 type Row = Record<string, any>;
-
-export interface GroupRow {
-  id: string; instanceId: string; runId: string; request: string; summary: string | null; discarded: boolean;
-  createdAt: number; closedAt: number | null; seq: number;
-  /** Order of closing, per agent; null while open. Checkpoint numbers follow it, so "later" means later in this. */
-  closedSeq: number | null;
-}
-export interface GraphEventRow {
-  id: string; groupId: string; instanceId: string; kind: GraphEventKind; label: string;
-  target: string | null; targetInstanceId: string | null; callId: string | null; at: number; autoAllowed?: boolean;
-}
-export interface CheckpointRow {
-  id: string; instanceId: string; groupId: string; n: number; ref: string; commitSha: string; branchHead: string;
-  sessionRef: string | null; eventSeq: number; discarded: boolean; pruned: boolean; createdAt: number;
-}
 
 /** All SQL lives here. Plain synchronous reads and writes, no policy. */
 export class Store {
@@ -141,10 +126,20 @@ export class Store {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
     this.exec(
-      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now());
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position)
+       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL))`,
+      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId);
     return { ...i, id, status: 'idle', overrides };
+  }
+  /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
+  reorderInstances(projectId: string, ids: string[]): void {
+    this.db.transaction(() => {
+      const current = this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL AND folder_kind IS NULL', projectId).map((r) => r.id as string);
+      const set = new Set(ids);
+      if (set.size !== ids.length) throw new Error('An agent is listed twice.');
+      if (ids.length !== current.length || current.some((c) => !set.has(c))) throw new Error('The order must list exactly the agents of this project.');
+      ids.forEach((id, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, id));
+    })();
   }
   getInstance(id: string): AgentInstance {
     const r = this.one('SELECT * FROM agent_instances WHERE id = ? AND deleted_at IS NULL', id);
@@ -162,7 +157,7 @@ export class Store {
   }
   /** Project agents only. Standalone agents are in listStandalone. */
   listInstances(): AgentInstance[] {
-    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
+    return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL ORDER BY position, created_at, id').map((r) => this.getInstance(r.id));
   }
   listStandalone(): AgentInstance[] {
     return this.all('SELECT id FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL ORDER BY created_at').map((r) => this.getInstance(r.id));
@@ -180,12 +175,17 @@ export class Store {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
   // Extra read access: per agent instance, never per template.
-  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number }[] {
-    return this.all('SELECT path, kind, added_at FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
-      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at }));
+  listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number; approved: boolean; write: boolean }[] {
+    return this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
+      .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at, approved: !!r.approved, write: !!r.writable }));
   }
   addReadPath(instanceId: string, p: string, kind: 'folder' | 'file'): void {
     this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', instanceId, p, kind, Date.now());
+  }
+  /** Access the user approved when the agent asked. Never narrows what is already there. */
+  approveReadPath(instanceId: string, p: string, kind: 'folder' | 'file', write: boolean): void {
+    this.exec(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,1,?)
+      ON CONFLICT (instance_id, path) DO UPDATE SET approved = 1, writable = MAX(writable, excluded.writable)`, instanceId, p, kind, Date.now(), write ? 1 : 0);
   }
   /** True if it was there. */
   removeReadPath(instanceId: string, p: string): boolean {
@@ -195,7 +195,15 @@ export class Store {
   }
   /** Soft delete, so past runs and the audit log stay readable. */
   deleteInstance(id: string): void {
-    this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+    this.db.transaction(() => {
+      const r = this.one('SELECT project_id, folder_kind FROM agent_instances WHERE id = ?', id);
+      this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+      // Close the gap: the remaining agents of that project are renumbered 0..n-1 in their current order.
+      if (r && !r.folder_kind) {
+        this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id', r.project_id)
+          .forEach((o, n) => this.exec('UPDATE agent_instances SET position = ? WHERE id = ?', n, o.id));
+      }
+    })();
   }
 
   // Runs
@@ -417,10 +425,6 @@ export class Store {
     this.exec('INSERT INTO audit_log (at, instance_id, run_id, action, outcome, detail, auto_allowed) VALUES (?,?,?,?,?,?,?)',
       Date.now(), e.instanceId, e.runId, e.action, e.outcome, e.detail, e.autoAllowed ? 1 : 0);
   }
-  /** When the user last restored this agent to a checkpoint (from the audit log), or null. */
-  lastRestoreAt(instanceId: string): number | null {
-    return this.one(`SELECT MAX(at) t FROM audit_log WHERE instance_id = ? AND action LIKE 'restore checkpoint %'`, instanceId)?.t ?? null;
-  }
   listAudit(runId: string): AuditEntry[] {
     return this.all('SELECT * FROM audit_log WHERE run_id = ? ORDER BY id', runId).map((r) => ({
       id: r.id, at: r.at, instanceId: r.instance_id, runId: r.run_id, action: r.action, outcome: r.outcome, detail: r.detail,
@@ -428,134 +432,8 @@ export class Store {
     }));
   }
 
-  // Activity graph and checkpoints
-  createGroup(instanceId: string, runId: string, request: string): GroupRow {
-    const id = randomUUID(), now = Date.now();
-    this.exec('INSERT INTO graph_groups (id, instance_id, run_id, request, created_at) VALUES (?,?,?,?,?)', id, instanceId, runId, request, now);
-    return this.getGroup(id)!;
-  }
-  private toGroup = (r: Row): GroupRow => ({
-    id: r.id, instanceId: r.instance_id, runId: r.run_id, request: r.request, summary: r.summary, discarded: !!r.discarded,
-    createdAt: r.created_at, closedAt: r.closed_at, seq: r.rowid, closedSeq: r.closed_seq,
-  });
-  getGroup(id: string): GroupRow | undefined {
-    const r = this.one('SELECT rowid, * FROM graph_groups WHERE id = ?', id);
-    return r && this.toGroup(r);
-  }
-  groupForRun(runId: string): GroupRow | undefined {
-    const r = this.one('SELECT rowid, * FROM graph_groups WHERE run_id = ? ORDER BY rowid DESC', runId);
-    return r && this.toGroup(r);
-  }
-  /** Oldest first. */
-  listGroups(instanceId: string, includeDiscarded = false): GroupRow[] {
-    return this.all(`SELECT rowid, * FROM graph_groups WHERE instance_id = ? AND (? OR discarded = 0) ORDER BY rowid`, instanceId, includeDiscarded ? 1 : 0).map(this.toGroup);
-  }
-  closeGroup(id: string, summary: string): void {
-    this.exec(`UPDATE graph_groups SET summary = ?, closed_at = ?, closed_seq =
-      (SELECT COALESCE(MAX(closed_seq), 0) + 1 FROM graph_groups WHERE instance_id = (SELECT instance_id FROM graph_groups WHERE id = ?)) WHERE id = ?`, summary, Date.now(), id, id);
-  }
-  addGraphEvent(e: Omit<GraphEventRow, 'id' | 'at'>): GraphEventRow {
-    const id = randomUUID(), at = Date.now();
-    this.exec('INSERT INTO graph_events (id, group_id, instance_id, kind, label, target, target_instance_id, call_id, at, auto_allowed) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      id, e.groupId, e.instanceId, e.kind, e.label, e.target, e.targetInstanceId, e.callId, at, e.autoAllowed ? 1 : 0);
-    return { ...e, id, at };
-  }
-  /** Oldest first. */
-  groupEvents(groupId: string): GraphEventRow[] {
-    return this.all('SELECT * FROM graph_events WHERE group_id = ? ORDER BY rowid', groupId).map((r) => ({
-      id: r.id, groupId: r.group_id, instanceId: r.instance_id, kind: r.kind, label: r.label, target: r.target,
-      targetInstanceId: r.target_instance_id, callId: r.call_id, at: r.at, ...(r.auto_allowed ? { autoAllowed: true } : {}),
-    }));
-  }
-  /** Groups left open by a crash. */
-  openGroups(): GroupRow[] {
-    return this.all('SELECT rowid, * FROM graph_groups WHERE closed_at IS NULL').map(this.toGroup);
-  }
-  private toCheckpoint = (r: Row): CheckpointRow => ({
-    id: r.id, instanceId: r.agent_instance_id, groupId: r.group_id, n: r.n, ref: r.ref, commitSha: r.commit_sha, branchHead: r.branch_head,
-    sessionRef: r.session_ref, eventSeq: r.event_seq, discarded: !!r.discarded, pruned: !!r.pruned, createdAt: r.created_at,
-  });
-  addCheckpoint(c: Omit<CheckpointRow, 'id' | 'discarded' | 'pruned' | 'createdAt'>): CheckpointRow {
-    const id = randomUUID();
-    this.exec(`INSERT INTO checkpoints (id, agent_instance_id, group_id, n, ref, commit_sha, branch_head, session_ref, event_seq, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`, id, c.instanceId, c.groupId, c.n, c.ref, c.commitSha, c.branchHead, c.sessionRef, c.eventSeq, Date.now());
-    return this.getCheckpoint(id)!;
-  }
-  /** What the next checkpoint's number will be. */
-  nextCheckpointNumber(instanceId: string): number {
-    return (this.one('SELECT COALESCE(MAX(n), 0) m FROM checkpoints WHERE agent_instance_id = ?', instanceId)!.m as number) + 1;
-  }
-  /** Checkpoints that still have their snapshot, newest first. */
-  liveCheckpoints(instanceId: string): CheckpointRow[] {
-    return this.all('SELECT * FROM checkpoints WHERE agent_instance_id = ? AND pruned = 0 ORDER BY n DESC', instanceId).map(this.toCheckpoint);
-  }
-  markPruned(id: string): void {
-    this.exec('UPDATE checkpoints SET pruned = 1 WHERE id = ?', id);
-  }
   /** Runs several writes as one: all happen or none. */
   transaction<T>(fn: () => T): T { return this.db.transaction(fn)(); }
-  getCheckpoint(id: string): CheckpointRow | undefined {
-    const r = this.one('SELECT * FROM checkpoints WHERE id = ?', id);
-    return r && this.toCheckpoint(r);
-  }
-  checkpointForGroup(groupId: string): CheckpointRow | undefined {
-    const r = this.one('SELECT * FROM checkpoints WHERE group_id = ?', groupId);
-    return r && this.toCheckpoint(r);
-  }
-  /** The newest checkpoint that has not been rewound away. */
-  lastCheckpoint(instanceId: string): CheckpointRow | undefined {
-    const r = this.one('SELECT * FROM checkpoints WHERE agent_instance_id = ? AND discarded = 0 AND pruned = 0 ORDER BY n DESC', instanceId);
-    return r && this.toCheckpoint(r);
-  }
-  /** Newest event row id over all of an agent's runs: a position in its conversation. */
-  conversationPosition(instanceId: string): number {
-    return this.one(`SELECT COALESCE(MAX(e.id), 0) m FROM run_events e JOIN runs r ON r.id = e.run_id WHERE r.instance_id = ?`, instanceId)!.m;
-  }
-  /** Run events of an agent up to a position, oldest first, with each run's input. */
-  conversationUpTo(instanceId: string, position: number, discardedRunIds: Set<string>): { runId: string; input: string; events: RuntimeEvent[] }[] {
-    const runs = this.all('SELECT id, input FROM runs WHERE instance_id = ? ORDER BY started_at, rowid', instanceId).filter((r) => !discardedRunIds.has(r.id));
-    return runs.map((r) => ({
-      runId: r.id, input: r.input,
-      events: this.all('SELECT event FROM run_events WHERE run_id = ? AND id <= ? ORDER BY id', r.id, position).map((e) => JSON.parse(e.event) as RuntimeEvent),
-    }));
-  }
-  /** Rewinds history after a group: flags groups that closed after it (and any still open), and their checkpoints. Returns the groups flagged. */
-  discardAfter(instanceId: string, closedSeq: number): GroupRow[] {
-    const later = this.all('SELECT rowid, * FROM graph_groups WHERE instance_id = ? AND discarded = 0 AND (closed_seq IS NULL OR closed_seq > ?)', instanceId, closedSeq).map(this.toGroup);
-    for (const g of later) {
-      this.exec('UPDATE graph_groups SET discarded = 1 WHERE id = ?', g.id);
-      this.exec('UPDATE checkpoints SET discarded = 1 WHERE group_id = ?', g.id);
-    }
-    return later;
-  }
-  /** Whether a session (of any of the agent's runs) was used by work that was rewound away. */
-  sessionDiscarded(instanceId: string, sessionId: string): boolean {
-    return !!this.one(`SELECT 1 x FROM graph_groups g JOIN runs r ON r.id = g.run_id WHERE g.instance_id = ? AND g.discarded = 1 AND r.session_id = ?`, instanceId, sessionId);
-  }
-  setFreshSession(instanceId: string, fresh: boolean): void {
-    this.exec('UPDATE agent_instances SET fresh_session = ? WHERE id = ?', fresh ? 1 : 0, instanceId);
-  }
-  freshSession(instanceId: string): boolean {
-    return !!this.one('SELECT fresh_session n FROM agent_instances WHERE id = ?', instanceId)?.n;
-  }
-  addNotice(instanceId: string, text: string): void {
-    this.exec('INSERT INTO agent_notices (instance_id, text, created_at) VALUES (?,?,?)', instanceId, text, Date.now());
-  }
-  /** Returns and clears what an agent has yet to be told. */
-  takeNotices(instanceId: string): string[] {
-    return this.db.transaction(() => {
-      const texts = this.all('SELECT text FROM agent_notices WHERE instance_id = ? ORDER BY id', instanceId).map((r) => r.text as string);
-      this.exec('DELETE FROM agent_notices WHERE instance_id = ?', instanceId);
-      return texts;
-    })();
-  }
-  /** Calls that have not ended, involving an agent. */
-  openCallsOf(instanceId: string): Call[] {
-    return this.all(`SELECT * FROM calls WHERE (caller_id = ? OR callee_id = ?) AND status IN ('waiting','queued','running') ORDER BY created_at`, instanceId, instanceId).map(this.toCall);
-  }
-  callEventsFor(groupIds: string[]): GraphEventRow[] {
-    return groupIds.flatMap((g) => this.groupEvents(g)).filter((e) => e.callId);
-  }
 
   /** After a crash nothing is really running: clear state left by the previous process. */
   recover(): void {

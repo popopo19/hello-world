@@ -8,7 +8,6 @@ const PATHS = {
   usage: <path d="M3 13V8M8 13V3M13 13V6" />,
   settings: <><path d="M2 5h6.5M12.5 5H14M2 11h2M7.5 11H14" /><circle cx="10.5" cy="5" r="1.7" /><circle cx="5.5" cy="11" r="1.7" /></>,
   calls: <path d="M3 5.5h9L9.5 3M13 10.5H4L6.5 13" />,
-  graph: <><circle cx="4" cy="4" r="1.6" /><circle cx="12" cy="4" r="1.6" /><circle cx="8" cy="12" r="1.6" /><path d="M5.6 4h4.8M4.8 5.4l2.4 5.2M11.2 5.4l-2.4 5.2" /></>,
   board: <path d="M2.5 3h11v8h-4L7 13.5V11H2.5zM5 6h6M5 8.5h4" />,
   doc: <path d="M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4" />,
   activity: <path d="M1.5 8h3l2-5 3 10 2-5h3" />,

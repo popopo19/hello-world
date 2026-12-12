@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { access, commandAccess, effectivePermissions, parsePermissions } from '../src/core/permissions/capabilities';
-import { commandMatches } from '../src/core/permissions/commands';
+import { commandAllowed, commandMatches, programsToAllow } from '../src/core/permissions/commands';
 import { checkPath, projectFolder } from '../src/core/permissions/paths';
 import type { Action } from '../src/core/permissions/gate';
 import { claudeToolActions } from '../src/core/mcp/server';
@@ -39,8 +39,20 @@ describe('command allowlist', () => {
     ['npm test', 'npm test', true], ['npm test', 'npm test -- x', false], ['npm test *', 'npm test', true],
     ['npm test *', 'npm test a/b.ts --run', true], ['npm test *', 'npm testing', false], ['ls && pwd', 'ls && pwd', true],
   ])('%s / %s -> %s', (entry, cmd, ok) => expect(commandMatches(entry, cmd)).toBe(ok));
-  it.each(['; rm x', '&& rm x', '| sh', '> a.txt', '$(rm x)', '`rm x`', '\nrm x', '& rm x', '<(rm x)', '\\\nx', '"$X"'])(
-    'a wildcard never matches shell syntax: %j', (extra) => expect(commandMatches('npm test *', `npm test ${extra}`)).toBe(false));
+  it.each(['; rm x', '&& rm x', '| sh', '$(rm x)', '"$(rm x)"', '`rm x`', '\nrm x', '& rm x', '<(rm x)', '| xargs rm', '; timeout 5 rm x', '; X=1 rm x', '; $X', '; if true; then rm x; fi', '<<E\n$(rm x)\nE', '"unclosed'])(
+    'allowing one program does not allow another: %j', (extra) => expect(commandMatches('npm test *', `npm test ${extra}`)).toBe(false));
+});
+
+describe('allowing a program', () => {
+  it.each([
+    ['ls -la "my dir" > out.txt 2>&1'], ['cd src && ls *.ts'], ['ls; ls | grep "a|b" | head -5'], ['for f in a b; do grep x "$f"; done'],
+    ['X=1 timeout 5 ls'], ['if ls; then echo yes; fi'], ['ls $(grep -l x .)'], ["head <<'E'\n$(rm x)\nE"], ['ls # rm x'],
+  ])('covers %j', (c) => expect(commandAllowed(['ls *', 'grep *', 'head *'], c)).toBe(true));
+  it.each([['ls; curl x'], ['ls | python3'], ['bash -c ls'], ['ls && "$X"'], ['']])('does not cover %j', (c) => expect(commandAllowed(['ls *', 'grep *'], c)).toBe(false));
+  it('names what is not allowed yet', () => {
+    expect(programsToAllow(['ls *'], 'cd a && ls | sed s/a/b/ | head; sed x')).toEqual(['sed', 'head']);
+    expect(programsToAllow([], '$X y')).toBeNull();
+  });
 });
 
 describe('worktree confinement', () => {
@@ -188,12 +200,22 @@ describe('gate', () => {
     const a = r.ask(commit);
     r.answer({ approved: true, scope: 'once', addCommand: 'rm *' });
     await a;
-    const b = r.ask(command('rm -rf *'));
+    // Too odd to tell what it runs: only this exact line could be saved, and this one would read as a wildcard.
+    const b = r.ask(command('$TOOL -rf *'));
     r.answer({ approved: true, scope: 'always' });
     await b;
     expect(r.app.store.getInstance(r.agent.id).overrides.commands).toEqual([]);
   });
 
+  it('always allowing a command allows every use of its programs, but not the network', async () => {
+    const r = await running();
+    const v = r.ask(command('ls -la | head', true));
+    expect(r.pending()[0]!.payload.programs).toEqual(['ls', 'head']);
+    r.answer({ approved: true, scope: 'always' });
+    await v;
+    expect(r.app.store.getInstance(r.agent.id).overrides).toEqual({ modes: {}, commands: ['ls *', 'head *'] });
+    expect(await r.ask(command('ls src | head -3'))).toEqual({ ok: true });
+  });
   it('tells the agent why it was denied', async () => {
     const r = await running();
     const v = r.ask(commit);
