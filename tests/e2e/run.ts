@@ -636,11 +636,11 @@ try {
     const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
     await page.locator('.side-head', { hasText: 'Standalone agents' }).waitFor();
     // Add one with an app-managed folder.
-    await button('Add standalone agent').click();
-    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     assert.equal(await dialog.getByRole('radio', { name: 'App-managed private folder' }).isChecked(), true);
     await dialog.getByLabel('Name').fill('Solo');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Solo').waitFor();
     assert.equal(await side('Solo').getAttribute('aria-current'), 'true');
@@ -673,11 +673,11 @@ try {
     await bar.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
     await bar.waitFor({ state: 'detached' });
     // One that uses a folder the user picked: the window sends no path.
-    await button('Add standalone agent').click();
-    dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Use an existing folder' }).check();
     await dialog.getByLabel('Name').fill('Mine');
-    await dialog.getByRole('button', { name: 'Choose folder…' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Mine').waitFor();
     await page.getByText(path.basename(solo), { exact: false }).first().waitFor();
@@ -706,10 +706,10 @@ try {
     const up = page.getByRole('list', { name: 'Agents up' });
     const running = page.getByRole('list', { name: 'Running projects' });
     // A standalone agent that is working shows under "Agents up", and leaves when stopped.
-    await button('Add standalone agent').click();
-    const dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    const dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByLabel('Name').fill('Dash');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await send('wait');
     await side('Dashboard').click();
@@ -766,8 +766,8 @@ try {
   });
   await step('blank standalone agent: a clear choice in the dialog, no role, asks before acting', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
-    await button('Add standalone agent').click();
-    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     // The library has agents, so "From the library" is the default, and its own labels are unchanged.
     assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isChecked(), true);
     await dialog.locator('select').waitFor();
@@ -775,10 +775,10 @@ try {
     assert.equal(await dialog.locator('select').count(), 0); // no library agent to pick
     assert.equal(await dialog.getByLabel('Name').inputValue(), ''); // it takes no name from a template
     await dialog.getByText('nothing allowed until you allow it', { exact: false }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: 'Add standalone agent' }).isDisabled(), true); // a name is required
+    assert.equal(await dialog.getByRole('button', { name: 'Create agent' }).isDisabled(), true); // a name is required
     await dialog.getByLabel('Name').fill('Plain');
     await shot('standalone-blank-dialog');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Plain').waitFor();
     await page.getByRole('heading', { name: 'Plain' }).waitFor();
@@ -810,11 +810,11 @@ try {
     const warning = page.getByRole('list', { name: 'Network warning' });
     const setting = (label: string) => page.locator('.perm', { hasText: label }).locator('select');
     const leaveAndReturn = async () => { await page.getByRole('tab', { name: 'Activity' }).click(); await page.getByRole('tab', { name: 'Permissions' }).click(); };
-    await button('Add standalone agent').click();
-    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Reader');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Reader').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
@@ -878,11 +878,11 @@ try {
   await step('extra read access set to Never: an attempt to read a granted path is blocked with no prompt', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
     const panel = page.getByRole('region', { name: 'Extra read access' });
-    await button('Add standalone agent').click();
-    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Never');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Never').waitFor();
     await page.getByRole('tab', { name: 'Permissions' }).click();
@@ -906,11 +906,11 @@ try {
   });
   await step('Always allow on a standalone agent makes a lasting grant, and the repeat runs without asking', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
-    await button('Add standalone agent').click();
-    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Lasting');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Lasting').waitFor();
     await send('command');
@@ -947,14 +947,14 @@ try {
       for (const a of state.agents) await f.invoke('deleteAgent', [a.id, true]);
       for (const t of state.templates) await f.invoke('deleteTemplate', [t.id]);
     });
-    await button('Add standalone agent').click();
-    const dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await button('+ New standalone agent').click();
+    const dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     assert.equal(await dialog.getByRole('radio', { name: 'Blank agent' }).isChecked(), true);
     assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isDisabled(), true);
     await dialog.getByText('Your library is empty', { exact: false }).waitFor();
     await dialog.getByLabel('Name').fill('Only');
     await shot('standalone-blank-empty-library');
-    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });

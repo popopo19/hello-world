@@ -32,22 +32,21 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
   const { busy, act } = useAction();
   const blank = kind === 'blank';
   return (
-    <Dialog title="Add standalone agent" onClose={onClose}>
+    <Dialog title="New standalone agent" onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault();
         // With "existing", the main process opens the folder picker. null = the user cancelled, so stay here.
         void act(async () => { const a = await api.standaloneAdd({ templateId: blank ? null : templateId, name: name.trim(), folderMode: mode }); if (a) onAdded(a); });
       }}>
-        <p className="hint">Works on its own, outside any project. It has no branch to merge and no team.</p>
         <fieldset className="field">
           <legend>Start from</legend>
           <label className="check"><input type="radio" name="agent-kind" checked={!blank} disabled={!templates.length}
             onChange={() => { setKind('library'); setName(templates.find((t) => t.id === templateId)?.name ?? ''); }} /> From the library</label>
           <label className="check"><input type="radio" name="agent-kind" checked={blank} onChange={() => { setKind('blank'); setName(''); }} /> Blank agent</label>
-          <small className="hint">{blank
+          <small>{blank
             ? 'No role, instructions or memory, and nothing allowed until you allow it. It asks before every action.'
             : 'An agent from your library, with its instructions and permissions.'}</small>
-          {!templates.length && <small className="hint">Your library is empty. <button type="button" className="link" onClick={openLibrary}>Open agent library</button></small>}
+          {!templates.length && <small>Your library is empty. <button type="button" className="link" onClick={openLibrary}>Open agent library</button></small>}
         </fieldset>
         {!blank && <label className="field"><span>Agent</span>
           <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
@@ -59,10 +58,12 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
           <legend>Folder</legend>
           <label className="check"><input type="radio" name="folder-mode" checked={mode === 'private'} onChange={() => setMode('private')} /> App-managed private folder</label>
           <label className="check"><input type="radio" name="folder-mode" checked={mode === 'existing'} onChange={() => setMode('existing')} /> Use an existing folder</label>
-          <small className="hint">{mode === 'private' ? 'The app makes an empty folder for this agent.' : 'You pick the folder when you add. The agent can only write inside it.'}</small>
+          <small>{mode === 'private' ? 'The app makes an empty folder for this agent.' : 'You choose the folder after you click Create agent. The agent can only write inside it.'}</small>
         </fieldset>
-        <div className="actions"><button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy || !name.trim()}>{mode === 'existing' ? 'Choose folder…' : 'Add standalone agent'}</button></div>
+        <div className="actions">
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button className="primary" disabled={busy || !name.trim()}>Create agent</button>
+        </div>
       </form>
     </Dialog>
   );
