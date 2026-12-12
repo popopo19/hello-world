@@ -61,6 +61,7 @@ interface Opts {
   contentLength?: string;
   hang?: boolean;
   binary?: string | null;
+  stallMs?: number;
 }
 
 function setup(o: Opts = {}) {
@@ -101,12 +102,19 @@ function setup(o: Opts = {}) {
     freeBytes: async () => 1e15,
     platform: 'linux',
     arch: 'x64',
+    stallMs: o.stallMs,
   });
   return { dataDir, installer, seen, archive };
 }
 
+const approve = async (i: { plan(): Promise<{ version?: string; sha256?: string }> }) => {
+  const p = await i.plan();
+  return { version: p.version as string, sha256: p.sha256 as string };
+};
+const NOPE = { version: '9.9.9', sha256: 'd'.repeat(64) };
+
 async function runToEnd(s: ReturnType<typeof setup>) {
-  await s.installer.start();
+  await s.installer.start(await approve(s.installer));
   await s.installer.done();
   return s.installer.status();
 }
@@ -118,7 +126,7 @@ describe('ollama installer: plan', () => {
     const s = setup({ binary: '/usr/bin/ollama' });
     expect(await s.installer.plan()).toEqual({ alreadyInstalled: true, binaryPath: '/usr/bin/ollama' });
     expect(s.seen).toEqual([]);
-    await expect(s.installer.start()).rejects.toThrow(/already installed/);
+    await expect(s.installer.start(NOPE)).rejects.toThrow(/already installed/);
   });
 
   it('gives a pinned plan when both checksums agree', async () => {
@@ -132,7 +140,7 @@ describe('ollama installer: plan', () => {
   it('errors when the two checksum sources disagree', async () => {
     const s = setup({ sumDigest: 'b'.repeat(64) });
     await expect(s.installer.plan()).rejects.toThrow(/disagree/);
-    await expect(s.installer.start()).rejects.toThrow(/disagree/);
+    await expect(s.installer.start(NOPE)).rejects.toThrow(/disagree/);
     expect(s.seen).not.toContain(DL);
   });
 
@@ -147,7 +155,7 @@ describe('ollama installer: plan', () => {
       if (u.includes('api.github.com')) return new Response(JSON.stringify({ tag_name: TAG, assets: [{ name: OLLAMA_ARCHIVE, size: 1000, digest: `sha256:${'d'.repeat(64)}` }] }));
       return new Response(`${'d'.repeat(64)}  ./${OLLAMA_ARCHIVE}\n`);
     }) as never, freeBytes: async () => 7999, platform: 'linux', arch: 'x64' });
-    await expect(i.start()).rejects.toThrow(/disk space/);
+    await expect(i.start({ version: '9.9.9', sha256: 'd'.repeat(64) })).rejects.toThrow(/disk space/);
     expect(names(s.dataDir)).toEqual([]);
   });
 });
@@ -209,7 +217,7 @@ describe('ollama installer: download', () => {
         return new Response(null, { status: 302, headers: { location: `https://github.com/loop${n}` } });
       }) as typeof fetch,
     });
-    await i.start();
+    await i.start({ version: '9.9.9', sha256: 'd'.repeat(64) });
     await i.done();
     expect(i.status().error).toMatch(/Too many redirects/);
     expect(n).toBeLessThanOrEqual(6);
@@ -233,7 +241,7 @@ describe('ollama installer: download', () => {
 
   it('cancel removes the partial download', async () => {
     const s = setup({ hang: true });
-    await s.installer.start();
+    await s.installer.start(await approve(s.installer));
     await new Promise((r) => setTimeout(r, 20));
     expect(fs.existsSync(path.join(s.dataDir, 'ollama.partial'))).toBe(true);
     s.installer.cancel();
@@ -244,10 +252,59 @@ describe('ollama installer: download', () => {
 
   it('refuses a second start while running', async () => {
     const s = setup({ hang: true });
-    await s.installer.start();
-    await expect(s.installer.start()).rejects.toThrow(/already running/);
+    const exp = await approve(s.installer);
+    await s.installer.start(exp);
+    await expect(s.installer.start(exp)).rejects.toThrow(/already running/);
     s.installer.cancel();
     await s.installer.done();
+  });
+
+  it('a cancel during planning is honoured: no download, no partial folder', async () => {
+    const s = setup();
+    const exp = await approve(s.installer);
+    s.seen.length = 0;
+    const p = s.installer.start(exp);
+    s.installer.cancel(); // start() is still waiting for the release info
+    await p;
+    await s.installer.done();
+    expect(s.installer.status().phase).toBe('cancelled');
+    expect(s.seen).not.toContain(DL);
+    expect(names(s.dataDir)).toEqual([]);
+  });
+
+  it('refuses when the fresh plan differs from what was approved', async () => {
+    const s = setup();
+    const exp = await approve(s.installer);
+    await expect(s.installer.start({ ...exp, version: '9.9.8' })).rejects.toThrow(/changed/);
+    await expect(s.installer.start({ ...exp, sha256: 'e'.repeat(64) })).rejects.toThrow(/changed/);
+    expect(s.installer.status().phase).toBe('idle');
+    expect(s.seen).not.toContain(DL);
+    expect(names(s.dataDir)).toEqual([]);
+  });
+
+  it('aborts a download that stalls', async () => {
+    const s = setup({ hang: true, stallMs: 50 });
+    await s.installer.start(await approve(s.installer));
+    await s.installer.done();
+    expect(s.installer.status().phase).toBe('error');
+    expect(s.installer.status().error).toMatch(/stalled/);
+    expect(names(s.dataDir)).toEqual([]);
+  });
+
+  it('keeps the user\'s models and other files when reinstalling', async () => {
+    const s = setup();
+    fs.mkdirSync(path.join(s.dataDir, 'ollama', 'models', 'blobs'), { recursive: true });
+    fs.writeFileSync(path.join(s.dataDir, 'ollama', 'models', 'blobs', 'x'), 'model');
+    fs.writeFileSync(path.join(s.dataDir, 'ollama', 'notes.txt'), 'keep');
+    fs.mkdirSync(path.join(s.dataDir, 'ollama', 'bin'));
+    fs.writeFileSync(path.join(s.dataDir, 'ollama', 'bin', 'old'), 'old'); // old bin, not executable ollama
+    const st = await runToEnd(s);
+    expect(st.phase).toBe('done');
+    expect(fs.readFileSync(path.join(s.dataDir, 'ollama', 'models', 'blobs', 'x'), 'utf8')).toBe('model');
+    expect(fs.readFileSync(path.join(s.dataDir, 'ollama', 'notes.txt'), 'utf8')).toBe('keep');
+    expect(fs.existsSync(path.join(s.dataDir, 'ollama', 'bin', 'ollama'))).toBe(true);
+    expect(fs.existsSync(path.join(s.dataDir, 'ollama', 'bin', 'old'))).toBe(false);
+    expect(names(s.dataDir)).toEqual(['ollama']);
   });
 });
 

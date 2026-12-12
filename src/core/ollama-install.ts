@@ -30,12 +30,17 @@ export interface OllamaInstallerDeps {
   platform?: string;
   arch?: string;
   now?: () => number;
+  /** Abort a download that gets no bytes for this long. Default 60 s. */
+  stallMs?: number;
 }
 
 export interface OllamaInstaller {
   plan(): Promise<OllamaInstallPlan>;
-  /** Checks everything, then downloads and unpacks in the background. Throws if it cannot start. */
-  start(): Promise<void>;
+  /**
+   * Re-plans, and refuses (phase stays idle) if the fresh plan is not the one the user approved.
+   * Then downloads and unpacks in the background. Throws if it cannot start.
+   */
+  start(expected: { version: string; sha256: string }): Promise<void>;
   status(): OllamaInstallState;
   cancel(): void;
   /** Resolves when the current run has finished (for tests). Never rejects. */
@@ -43,6 +48,27 @@ export interface OllamaInstaller {
 }
 
 class CancelledError extends Error {}
+class MismatchError extends Error {}
+
+/** Reads a response body as text, failing if it is longer than max bytes. */
+async function readCapped(res: Response, max: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let n = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.length;
+      if (n > max) throw new Error('A server reply was larger than allowed');
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 function hostOk(url: URL, allow: string[]): boolean {
   return url.protocol === 'https:' && !url.username && !url.password && allow.includes(url.hostname.toLowerCase());
@@ -190,7 +216,7 @@ async function unpackTar(src: AsyncIterator<Buffer>, target: string, isCancelled
 
     const type = String.fromCharCode(h[156] || 0x30);
     let size = octal(h.subarray(124, 136));
-    const pad = (512 - (size % 512)) % 512;
+    let pad = (512 - (size % 512)) % 512;
 
     if (type === 'x' || type === 'g' || type === 'L' || type === 'K') {
       if (size > MAX_META_BYTES) throw new Error('Oversized tar metadata');
@@ -218,6 +244,7 @@ async function unpackTar(src: AsyncIterator<Buffer>, target: string, isCancelled
     const mode = octal(h.subarray(100, 108)) & 0o777; // drops setuid, setgid and sticky
     pax = {}; longName = undefined; longLink = undefined;
     if (!Number.isSafeInteger(size) || size < 0) throw new Error('Bad size in tar header');
+    pad = (512 - (size % 512)) % 512; // after the PAX size override
 
     if (++entries > MAX_ENTRIES) throw new Error('The archive has too many entries');
     const segs = safeSegments(name, 'path');
@@ -297,17 +324,25 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
     } catch { return false; }
   };
 
-  const removePartial = () => { fs.rmSync(partialDir, { recursive: true, force: true }); };
+  const isLink = (p: string): boolean => { try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; } };
+  const removePartial =() => { fs.rmSync(partialDir, { recursive: true, force: true }); };
 
-  async function plan(): Promise<OllamaInstallPlan> {
+  const stallMs = deps.stallMs ?? 60_000;
+
+  async function plan(signal?: AbortSignal): Promise<OllamaInstallPlan> {
     const found = deps.findBinary('ollama');
     if (found) return { alreadyInstalled: true, binaryPath: found };
     if (ownInstalled()) return { alreadyInstalled: true, binaryPath: ownBinary };
     if (platform !== 'linux' || arch !== 'x64') {
       throw new Error(`The in-app install only supports Linux on x86-64 (this is ${platform}/${arch}). Install Ollama yourself.`);
     }
-    const apiRes = await fetchFollow(doFetch, API_URL, API_HOSTS);
-    const rel = (await apiRes.json()) as { tag_name?: unknown; assets?: { name?: unknown; size?: unknown; digest?: unknown }[] };
+    const apiRes = await fetchFollow(doFetch, API_URL, API_HOSTS, signal);
+    let rel: { tag_name?: unknown; assets?: { name?: unknown; size?: unknown; digest?: unknown }[] };
+    try { rel = JSON.parse(await readCapped(apiRes, MAX_META_BYTES)); } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new Error(e instanceof Error && /larger/.test(e.message) ? e.message : 'The release API gave an unreadable reply');
+    }
+    if (!rel || typeof rel !== 'object') throw new Error('The release API gave an unreadable reply');
     const tag = typeof rel.tag_name === 'string' ? rel.tag_name : '';
     if (!/^v\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$/.test(tag)) throw new Error('The latest release has an unexpected version name');
     const asset = (rel.assets ?? []).find((a) => a.name === OLLAMA_ARCHIVE);
@@ -319,8 +354,8 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
     if (!digest) throw new Error('The release API gave no sha256 checksum');
 
     const sumUrl = `https://github.com/ollama/ollama/releases/download/${tag}/sha256sum.txt`;
-    const sumRes = await fetchFollow(doFetch, sumUrl, OLLAMA_DOWNLOAD_HOSTS);
-    const sumText = await sumRes.text();
+    const sumRes = await fetchFollow(doFetch, sumUrl, OLLAMA_DOWNLOAD_HOSTS, signal);
+    const sumText = await readCapped(sumRes, MAX_META_BYTES);
     let fileSum: string | undefined;
     for (const line of sumText.split('\n')) {
       const m = /^([0-9a-fA-F]{64})\s+\*?(?:\.\/)?(\S+)\s*$/.exec(line);
@@ -353,7 +388,13 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
     const reader = res.body.getReader();
     try {
       for (;;) {
-        const { done, value } = await reader.read();
+        let timer: NodeJS.Timeout | undefined;
+        const stall = new Promise<never>((_, rej) => {
+          timer = setTimeout(() => rej(new Error(`The download stalled (no data for ${Math.round(stallMs / 1000)} s)`)), stallMs);
+        });
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try { chunk = await Promise.race([reader.read(), stall]); } finally { clearTimeout(timer); }
+        const { done, value } = chunk;
         if (done) break;
         state.receivedBytes += value.length;
         if (state.receivedBytes > size) throw new Error('The download is larger than expected, so it was stopped');
@@ -369,9 +410,32 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
     if (hash.digest('hex') !== p.sha256) throw new Error('The downloaded file does not match its checksum, so it was deleted');
   }
 
-  async function run(p: OllamaInstallPlan): Promise<void> {
-    const ctl = new AbortController();
-    controller = ctl;
+  /**
+   * Replaces only bin/ and lib/ in the install folder. Anything else there (the user's pulled
+   * models in 'models', for one) is never touched. The old bin/lib go to a trash folder inside
+   * the partial folder and come back if the swap fails.
+   */
+  function swapIn(out: string): void {
+    const trash = path.join(partialDir, 'old');
+    fs.mkdirSync(trash, { recursive: true });
+    fs.mkdirSync(finalDir, { recursive: true });
+    const moved: string[] = [];
+    const placed: string[] = [];
+    try {
+      for (const n of ['bin', 'lib']) {
+        const cur = path.join(finalDir, n);
+        if (fs.existsSync(cur) || isLink(cur)) { fs.renameSync(cur, path.join(trash, n)); moved.push(n); }
+        const fresh = path.join(out, n);
+        if (fs.existsSync(fresh) || isLink(fresh)) { fs.renameSync(fresh, cur); placed.push(n); }
+      }
+    } catch (e) {
+      for (const n of placed) { try { fs.renameSync(path.join(finalDir, n), path.join(out, n)); } catch { /* best effort */ } }
+      for (const n of moved) { try { fs.renameSync(path.join(trash, n), path.join(finalDir, n)); } catch { /* best effort */ } }
+      throw e;
+    }
+  }
+
+  async function run(p: OllamaInstallPlan, ctl: AbortController): Promise<void> {
     const check = () => { if (cancelled) throw new CancelledError('cancelled'); };
     try {
       const archive = path.join(partialDir, OLLAMA_ARCHIVE);
@@ -393,8 +457,7 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
       let st: fs.Stats;
       try { st = await fs.promises.lstat(bin); } catch { throw new Error('The archive has no bin/ollama'); }
       if (!st.isFile() || (st.mode & 0o111) === 0) throw new Error('bin/ollama in the archive is not an executable file');
-      fs.rmSync(finalDir, { recursive: true, force: true });
-      await fs.promises.rename(out, finalDir);
+      swapIn(out);
       removePartial();
       state.phase = 'done';
     } catch (e) {
@@ -411,25 +474,44 @@ export function createOllamaInstaller(deps: OllamaInstallerDeps): OllamaInstalle
     }
   }
 
-  async function start(): Promise<void> {
+  async function start(expected: { version: string; sha256: string }): Promise<void> {
     if (running) throw new Error('An install is already running');
     running = true;
+    cancelled = false;
+    const ctl = new AbortController();
+    controller = ctl;
+    const prev = state;
+    const stopIfCancelled = () => { if (cancelled) throw new CancelledError('cancelled'); };
     try {
-      const p = await plan();
+      const p = await plan(ctl.signal);
+      stopIfCancelled();
       if (p.alreadyInstalled) throw new Error('Ollama is already installed');
+      if (p.version !== expected.version || p.sha256 !== expected.sha256?.toLowerCase()) {
+        throw new MismatchError('The release changed since you approved it, so nothing was downloaded. Review the new details and try again.');
+      }
       await fs.promises.mkdir(deps.dataDir, { recursive: true });
+      stopIfCancelled();
       const free = await freeBytes(deps.dataDir);
+      stopIfCancelled();
       if (free < (p.diskNeededBytes as number)) {
         const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
         throw new Error(`Not enough free disk space: ${gb(p.diskNeededBytes as number)} GB needed, ${gb(free)} GB free`);
       }
       removePartial();
+      stopIfCancelled();
       await fs.promises.mkdir(partialDir, { mode: 0o700 });
-      cancelled = false;
+      if (cancelled) { removePartial(); throw new CancelledError('cancelled'); }
       state = { phase: 'downloading', receivedBytes: 0, totalBytes: p.sizeBytes as number };
-      runPromise = run(p);
+      runPromise = run(p, ctl);
     } catch (e) {
       running = false;
+      controller = null;
+      if (cancelled || e instanceof CancelledError) {
+        removePartial();
+        state = { phase: 'cancelled', receivedBytes: 0, totalBytes: 0 };
+        return;
+      }
+      if (e instanceof MismatchError) { state = prev; throw e; }
       state = { phase: 'error', receivedBytes: 0, totalBytes: 0, error: e instanceof Error ? e.message : String(e) };
       throw e;
     }
