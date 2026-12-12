@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import type { Project, Todo, TodoStatus } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
@@ -26,23 +26,43 @@ export function Todos({ project }: { project: Project }) {
   const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
   const move = (id: string, status: TodoStatus) => run(() => api.todoMove({ id, status }));
   const endDrag = () => { setDragId(null); setOver(null); };
+  // A release outside the window, or the window losing focus, must not leave a drag half-started.
+  useEffect(() => {
+    const reset = () => { setDragId(null); setOver(null); };
+    window.addEventListener('blur', reset);
+    window.addEventListener('dragend', reset);
+    window.addEventListener('drop', reset);
+    document.addEventListener('mouseleave', reset);
+    return () => {
+      window.removeEventListener('blur', reset);
+      window.removeEventListener('dragend', reset);
+      window.removeEventListener('drop', reset);
+      document.removeEventListener('mouseleave', reset);
+    };
+  }, []);
 
   /** Put a to-do at a place in a column (before/after another card, or at the bottom). */
   const place = (id: string, status: TodoStatus, at: Over | null, announce = false) => run(async () => {
     const t = (list ?? []).find((x) => x.id === id);
     if (!t) return;
     setError('');
+    let moved = false; // the status change went through, so a later failure leaves the card in the new column
     try {
       if (status === 'done') { if (t.status !== 'done') await api.todoMove({ id, status }); return; }
       const ids = col(status).map((x) => x.id).filter((x) => x !== id);
       const i = at?.id ? ids.indexOf(at.id) : -1;
       ids.splice(i < 0 ? ids.length : i + (at?.after ? 1 : 0), 0, id);
-      if (t.status !== status) await api.todoMove({ id, status });
+      if (t.status !== status) { await api.todoMove({ id, status }); moved = true; }
       else if (ids.join() === col(status).map((x) => x.id).join()) return;
       if (t.status !== status && ids[ids.length - 1] === id) { setLive(`${t.title} moved to ${status === 'open' ? 'Open' : 'In progress'}`); return; }
       await api.todoReorder({ projectId: project.id, ids, status });
       if (announce || t.status !== status) setLive(`${t.title} moved to position ${ids.indexOf(id) + 1} of ${ids.length}`);
-    } catch { setError(`Could not move “${t.title}”. It is back where it was.`); }
+    } catch {
+      // run() reloads the list afterwards, so the columns show where the card really is.
+      setError(moved
+        ? `Could not finish moving “${t.title}”. It is now in ${status === 'open' ? 'Open' : 'In progress'}, but not at the place you chose.`
+        : `Could not move “${t.title}”. It was not moved.`);
+    }
   });
   const dnd = {
     dragId, over, setOver, endDrag,
@@ -94,7 +114,7 @@ export function Todos({ project }: { project: Project }) {
 /** The visible, keyboard-reachable way to move a to-do to another column. */
 function MoveSelect({ todo, busy, move }: { todo: Todo; busy: boolean; move: (id: string, s: TodoStatus) => unknown }) {
   return (
-    <select className="todo-move" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value as TodoStatus)}>
+    <select className="todo-move" title="Move to another column" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value as TodoStatus)}>
       <option value="open">Open</option>
       <option value="in_progress">In progress</option>
       <option value="done">Completed</option>
@@ -143,16 +163,26 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
   const cls = ['todo-card', dnd.dragId === t.id && 'dragging', over?.id === t.id && dnd.dragId !== t.id && (over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
   return (
     <div ref={ref} className={cls} data-testid={rowId} data-todo-id={t.id} role="group" aria-label={t.title} draggable tabIndex={0}
-      title="Drag to move this card, or press Alt+Up / Alt+Down"
+      onMouseEnter={() => { blocked.current = false; if (ref.current) ref.current.draggable = true; }}
       onMouseDown={(e) => {
         const el = e.target as Element;
         blocked.current = !!el.closest(NO_DRAG);
         // Dragging would stop the details text from being selected, so a press there selects instead.
         if (el.closest('.todo-details') && ref.current) {
           ref.current.draggable = false;
-          window.addEventListener('mouseup', () => { if (ref.current) ref.current.draggable = true; }, { once: true });
+          const restore = () => {
+            if (ref.current) ref.current.draggable = true;
+            blocked.current = false;
+            window.removeEventListener('mouseup', restore);
+            window.removeEventListener('blur', restore);
+            document.removeEventListener('mouseleave', restore);
+          };
+          window.addEventListener('mouseup', restore);
+          window.addEventListener('blur', restore);
+          document.addEventListener('mouseleave', restore);
         }
       }}
+      onMouseUp={() => { blocked.current = false; }}
       onDragStart={(e) => {
         if (blocked.current || e.target !== e.currentTarget) { e.preventDefault(); return; }
         e.dataTransfer.effectAllowed = 'move';
