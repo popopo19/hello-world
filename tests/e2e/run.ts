@@ -66,7 +66,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(19).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(17).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -256,13 +256,6 @@ try {
     assert.equal(fs.readFileSync(path.join(repo, 'mine.txt'), 'utf8'), 'by hand\n');
     await button('Update from main').click();
     await page.getByText('Up to date with main.').waitFor();
-  });
-  await step('the message board takes posts', async () => {
-    await button('Message board').click();
-    await page.getByLabel('New post').fill('Release on Friday.');
-    await button('Post').click();
-    await page.locator('.entry', { hasText: 'Release on Friday.' }).waitFor();
-    await shot('board');
   });
   await step('the project doc saves, warns about a conflict, and can be committed', async () => {
     await button('Project doc').click();
@@ -532,7 +525,7 @@ try {
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
     await side('sample').click();
-    for (const view of ['Calls', 'Message board', 'Project doc']) {
+    for (const view of ['Calls', 'Project doc']) {
       await button(view).click();
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
@@ -592,7 +585,7 @@ try {
     // Only the tabs that apply; the project-only parts are absent, not disabled.
     assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
-    for (const gone of ['Message board', 'Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
+    for (const gone of ['Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();

@@ -92,11 +92,6 @@ try {
 
   await side('sample').click();
   await button('Calls').click(); await snap('calls');
-  await button('Message board').click();
-  await page.getByLabel('New post').fill('Release on Friday.');
-  await button('Post').click();
-  await page.locator('.entry', { hasText: 'Release on Friday.' }).waitFor();
-  await snap('board');
   await button('Project doc').click();
   await page.getByLabel('Project doc', { exact: true }).fill('# sample\n\nA small project.\n');
   await button('Save doc').click();

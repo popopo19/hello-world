@@ -70,7 +70,6 @@ function YoloControl({ target, name, on }: { target: YoloTarget; name: string; o
             <li>reading the project folder</li>
             <li>calling other agents</li>
             <li>assigning tasks to other agents</li>
-            <li>posting updates to the board</li>
             <li>editing the project doc</li>
             <li>editing memory</li>
             <li>merging an agent's branch into main</li>
