@@ -89,7 +89,7 @@ export function OllamaModels() {
     {error && <p className="warn" role="alert">{error}</p>}
     {models && models.length === 0 && <p className="hint">No models installed</p>}
     {models && models.length > 0 && <ul className="plain">
-      {models.map((m) => <li key={m.name} className="key">
+      {models.map((m) => <li key={m.name} className="key model-row">
         <span>{m.name} <span className="hint">{formatBytes(m.sizeBytes)}</span></span>
         <button type="button" aria-label={`Details ${m.name}`} disabled={busy} onClick={() => act(async () => setDetails(await api.ollamaModelShow({ name: m.name })))}>Details</button>
         <button type="button" aria-label={`Delete ${m.name}`} disabled={busy || (active && pull?.model === m.name)} onClick={() => setToDelete(m)}>Delete</button>
@@ -121,7 +121,7 @@ export function OllamaModels() {
         </li>;
       })}
     </ul>}
-    <div className="key">
+    <div className="key single">
       <input aria-label="Model name" placeholder="Other model name, such as llama3.2" value={name} disabled={active}
         onChange={(e) => { setName(e.target.value); if (e.target.value) setChoice(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && !active) download(); }} />
       <button type="button" disabled={active || !(choice || name.trim())} onClick={download}>Download model</button>

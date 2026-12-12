@@ -993,6 +993,21 @@ async function ollamaImportTest() {
   await button('Settings').click();
   const add = button('Add your own model (.gguf)');
   const nameBox = () => page.getByRole('dialog').getByLabel('Imported model name');
+  // Layout: no button text may overflow its outline, also in a 420px-wide column (the window itself is at least 900px).
+  const overflowing = () => add.evaluate((el) => {
+    const box = el.parentElement!.parentElement!;
+    const prev = box.style.maxWidth;
+    const out: string[] = [];
+    for (const w of ['', '420px']) {
+      box.style.maxWidth = w;
+      for (const b of Array.from(box.querySelectorAll('button'))) if (b.scrollWidth > b.clientWidth) out.push(`${w || 'full'}: ${b.textContent}`);
+      if (el.getBoundingClientRect().right > box.getBoundingClientRect().right + 1) out.push(`${w || 'full'}: add button outside panel`);
+    }
+    box.style.maxWidth = prev;
+    return out;
+  });
+  const bad = await overflowing();
+  if (bad.length) throw new Error(`Buttons overflow: ${bad.join('; ')}`);
   // Pick shows file, size, copy wording; a bad name blocks Confirm.
   await add.click();
   const dialog = page.getByRole('dialog', { name: 'Add your own model' });

@@ -87,7 +87,7 @@ export function OllamaImport({ onChanged, disabled = false }: { onChanged: () =>
   return <>
     <h4>Add your own model</h4>
     <p className="hint">Use a model file (.gguf) you already have. It is copied into the local model store.</p>
-    <div className="key">
+    <div className="key single">
       <button type="button" disabled={disabled || picking || working !== null} onClick={pick}>Add your own model (.gguf)</button>
     </div>
     {error && <p className="warn" role="alert">{error}</p>}
