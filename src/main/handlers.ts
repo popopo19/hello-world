@@ -4,6 +4,7 @@ import { parsePermissions, parseTemplate } from '../core/permissions/capabilitie
 import type { LocalServer } from '../core/localserver';
 import type { createOllamaInstaller } from '../core/ollama-install';
 import type { OllamaModelManager } from '../core/ollama-models';
+import { createOllamaCurated } from '../core/ollama-curated';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
@@ -31,6 +32,7 @@ export function createHandlers(app: Orchestrator, opts: {
     if (!opts.ollamaModels) throw new Error('Managing Ollama models is not available here.');
     return opts.ollamaModels;
   };
+  const curated = createOllamaCurated({ models });
   const { store } = app;
   const none = z.tuple([]);
   const local = () => {
@@ -181,6 +183,11 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     ollamaModelPullStatus: (...a: unknown[]) => { none.parse(a); return models().pullStatus(); },
     ollamaModelPullCancel: (...a: unknown[]) => { none.parse(a); models().pullCancel(); },
+    ollamaCurated: (...a: unknown[]) => { none.parse(a); return curated.curated(); },
+    ollamaCapabilities: (...a: unknown[]) => {
+      const [name] = z.tuple([modelName]).parse(a);
+      return curated.capabilities(name);
+    },
     ollamaModelDelete: async (...a: unknown[]) => {
       const [arg] = z.tuple([confirmedModelArg]).parse(a);
       const r = await models().remove(arg.name);
