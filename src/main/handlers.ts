@@ -2,10 +2,12 @@ import { z } from 'zod';
 import type { Orchestrator } from '../core/orchestrator';
 import { parsePermissions, parseTemplate } from '../core/permissions/capabilities';
 import type { LocalServer } from '../core/localserver';
+import type { createOllamaInstaller } from '../core/ollama-install';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
 
+type OllamaInstaller = ReturnType<typeof createOllamaInstaller>;
 type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> };
 
 const str = z.string().min(1);
@@ -18,12 +20,17 @@ const decisionSchema = z.discriminatedUnion('approved', [
 export function createHandlers(app: Orchestrator, opts: {
   keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string) => Promise<string | null>; changed: () => void;
   localServer?: LocalServer;
+  ollamaInstaller?: OllamaInstaller;
 }): Handlers {
   const { store } = app;
   const none = z.tuple([]);
   const local = () => {
     if (!opts.localServer) throw new Error('The local server is not available here.');
     return opts.localServer;
+  };
+  const installer = () => {
+    if (!opts.ollamaInstaller) throw new Error('Installing Ollama is not available here.');
+    return opts.ollamaInstaller;
   };
   const pickFile = async (title?: string) => {
     if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
@@ -143,6 +150,14 @@ export function createHandlers(app: Orchestrator, opts: {
     localServerStatus: (...a: unknown[]) => { none.parse(a); return local().status(); },
     localServerStart: (...a: unknown[]) => { none.parse(a); return thenChanged(local().start()); },
     localServerStop: (...a: unknown[]) => { none.parse(a); return thenChanged(local().stop()); },
+    localServerInstallPlan: (...a: unknown[]) => { none.parse(a); return installer().plan(); },
+    localServerInstall: async (...a: unknown[]) => {
+      z.tuple([z.strictObject({ confirm: z.literal(true) })]).parse(a);
+      await installer().start();
+      opts.changed();
+    },
+    localServerInstallStatus: (...a: unknown[]) => { none.parse(a); return installer().status(); },
+    localServerInstallCancel: (...a: unknown[]) => { none.parse(a); installer().cancel(); },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);

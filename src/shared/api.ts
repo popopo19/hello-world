@@ -1,7 +1,7 @@
 import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
-  FolderKind, ReadGrant, StandaloneAgent, YoloAgent,
+  FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
 } from './types';
 
 export interface AppState {
@@ -99,6 +99,12 @@ export interface Api {
   localServerStart(): LocalServerStatus;
   /** Stops only a server this app started. */
   localServerStop(): LocalServerStatus;
+  /** What installing Ollama would download and where. Downloads nothing. Takes no arguments. */
+  localServerInstallPlan(): OllamaInstallPlan;
+  /** Downloads and installs Ollama under the app's data folder. Needs confirm === true. Progress: localServerInstallStatus. */
+  localServerInstall(arg: { confirm: true }): void;
+  localServerInstallStatus(): OllamaInstallState;
+  localServerInstallCancel(): void;
 }
 
 export interface LocalServerStatus {

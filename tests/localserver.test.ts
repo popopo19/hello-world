@@ -167,6 +167,33 @@ describe('window calls', () => {
     const bare = createHandlers(f, { keys: {} as never, pickFolder: async () => null, changed: () => {} });
     expect(await dispatch(bare, 'localServerStart', [])).toMatchObject({ ok: false });
   });
+
+  it('install calls validate their arguments before touching the installer', async () => {
+    const calls: string[] = [];
+    const ollamaInstaller = {
+      plan: async () => { calls.push('plan'); return { alreadyInstalled: false }; },
+      start: async () => { calls.push('start'); },
+      status: () => { calls.push('status'); return { phase: 'idle' as const, receivedBytes: 0, totalBytes: 0 }; },
+      cancel: () => { calls.push('cancel'); },
+    };
+    const h = createHandlers({ store: {} } as never, { keys: {} as never, pickFolder: async () => null, changed: () => {}, ollamaInstaller: ollamaInstaller as never });
+    for (const bad of [[], [{}], [{ confirm: false }], [{ confirm: 'true' }], [{ confirm: 1 }], [true], [{ confirm: true, extra: 1 }], [{ confirm: true }, 'x']]) {
+      expect(await dispatch(h, 'localServerInstall', bad), JSON.stringify(bad)).toMatchObject({ ok: false });
+    }
+    expect(calls).toEqual([]);
+    for (const m of ['localServerInstallPlan', 'localServerInstallStatus', 'localServerInstallCancel']) {
+      expect(await dispatch(h, m, ['x']), m).toMatchObject({ ok: false });
+      expect(await dispatch(h, m, [{ confirm: true }]), m).toMatchObject({ ok: false });
+    }
+    expect(calls).toEqual([]);
+    expect(await dispatch(h, 'localServerInstall', [{ confirm: true }])).toMatchObject({ ok: true });
+    expect(await dispatch(h, 'localServerInstallPlan', [])).toMatchObject({ ok: true });
+    expect(await dispatch(h, 'localServerInstallStatus', [])).toMatchObject({ ok: true });
+    expect(await dispatch(h, 'localServerInstallCancel', [])).toMatchObject({ ok: true });
+    expect(calls).toEqual(['start', 'plan', 'status', 'cancel']);
+    const bare = createHandlers({ store: {} } as never, { keys: {} as never, pickFolder: async () => null, changed: () => {} });
+    expect(await dispatch(bare, 'localServerInstall', [{ confirm: true }])).toMatchObject({ ok: false });
+  });
 });
 
 describe('not reachable from agents', () => {
@@ -179,6 +206,6 @@ describe('not reachable from agents', () => {
     };
     for (const r of roots) walk(path.resolve(__dirname, '..', r));
     expect(files.length).toBeGreaterThan(10);
-    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/localserver|LocalServer|11434|OLLAMA_/i);
+    for (const f of files) expect(fs.readFileSync(f, 'utf8'), f).not.toMatch(/localserver|LocalServer|11434|OLLAMA_|ollama-install|OllamaInstall/i);
   });
 });
