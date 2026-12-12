@@ -1,13 +1,13 @@
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import type { Project, Todo, TodoStatus } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
-import { ReorderRow, ReorderStatus, useReorder } from './reorder';
-// Columns: Open and In progress are in priority order (drag, Alt+Up/Down); Completed is newest first.
+// Columns: Open and In progress are in priority order (drag the card anywhere, or Alt+Up/Down on it); Completed is newest first.
+// The whole card is the drag source. A drag never starts from a button, menu or field, and the details text can be selected.
 
-type Row = Todo & { name: string }; // the reorder helper wants a name
+interface Over { status: TodoStatus; id: string | null; after: boolean } // id null: the column itself (bottom)
 
 export function Todos({ project }: { project: Project }) {
   const [tick, setTick] = useState(0);
@@ -17,24 +17,44 @@ export function Todos({ project }: { project: Project }) {
   const [details, setDetails] = useState('');
   const [editing, setEditing] = useState<Todo | null>(null);
   const [deleting, setDeleting] = useState<Todo | null>(null);
-  const rows = (s: TodoStatus): Row[] => (list ?? []).filter((t) => t.status === s).map((t) => ({ ...t, name: t.title }));
-  const open = rows('open'), doing = rows('in_progress');
-  const done = (list ?? []).filter((t) => t.status === 'done');
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [over, setOver] = useState<Over | null>(null);
+  const [live, setLive] = useState('');
+  const [error, setError] = useState('');
+  const col = (s: TodoStatus) => (list ?? []).filter((t) => t.status === s);
   const reload = () => setTick((n) => n + 1);
   const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
   const move = (id: string, status: TodoStatus) => run(() => api.todoMove({ id, status }));
-  // Dropping a dragged to-do on another column moves it to the bottom of that column.
-  const colDrop = (status: TodoStatus) => ({
-    onDragOver: (e: DragEvent<HTMLElement>) => { if (e.dataTransfer.types.includes('text/plain')) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } },
-    onDrop: (e: DragEvent<HTMLElement>) => {
-      const id = e.dataTransfer.getData('text/plain');
-      const t = (list ?? []).find((x) => x.id === id);
-      if (!t || t.status === status) return;
-      e.preventDefault();
-      void move(id, status);
-    },
+  const endDrag = () => { setDragId(null); setOver(null); };
+
+  /** Put a to-do at a place in a column (before/after another card, or at the bottom). */
+  const place = (id: string, status: TodoStatus, at: Over | null, announce = false) => run(async () => {
+    const t = (list ?? []).find((x) => x.id === id);
+    if (!t) return;
+    setError('');
+    try {
+      if (status === 'done') { if (t.status !== 'done') await api.todoMove({ id, status }); return; }
+      const ids = col(status).map((x) => x.id).filter((x) => x !== id);
+      const i = at?.id ? ids.indexOf(at.id) : -1;
+      ids.splice(i < 0 ? ids.length : i + (at?.after ? 1 : 0), 0, id);
+      if (t.status !== status) await api.todoMove({ id, status });
+      else if (ids.join() === col(status).map((x) => x.id).join()) return;
+      if (t.status !== status && ids[ids.length - 1] === id) { setLive(`${t.title} moved to ${status === 'open' ? 'Open' : 'In progress'}`); return; }
+      await api.todoReorder({ projectId: project.id, ids, status });
+      if (announce || t.status !== status) setLive(`${t.title} moved to position ${ids.indexOf(id) + 1} of ${ids.length}`);
+    } catch { setError(`Could not move “${t.title}”. It is back where it was.`); }
   });
-  const actions = { busy, move, run, onEdit: setEditing, onDelete: setDeleting };
+  const dnd = {
+    dragId, over, setOver, endDrag,
+    start: (id: string) => { setError(''); setTimeout(() => setDragId(id), 0); }, // after the browser has taken its drag image
+    drop: (status: TodoStatus) => { const id = dragId, at = over; endDrag(); if (id) void place(id, status, at && at.status === status ? at : null); },
+    key: (t: Todo, delta: number) => {
+      const ids = col(t.status).map((x) => x.id), to = ids.indexOf(t.id) + delta;
+      if (t.status === 'done' || to < 0 || to >= ids.length) return;
+      void place(t.id, t.status, { status: t.status, id: ids[to] ?? null, after: delta > 0 }, true).then(() => setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-id="${CSS.escape(t.id)}"]`)?.focus(), 150));
+    },
+  };
+  const actions = { busy, move, run, onEdit: setEditing, onDelete: setDeleting, dnd, loaded: !!list };
 
   return (
     <section className="pane">
@@ -50,26 +70,12 @@ export function Todos({ project }: { project: Project }) {
           <div className="actions"><button className="primary" disabled={busy || !title.trim()}>Add to-do</button></div>
         </form>
         <div className="todo-cols">
-          <TodoColumn projectId={project.id} status="open" heading="Open" label="Open to-dos" items={open} loaded={!!list} empty="Nothing to do. Add something above." emptyId="todo-empty-open" rowId="todo-row" drop={colDrop('open')} {...actions} reload={reload} />
-          <TodoColumn projectId={project.id} status="in_progress" heading="In progress" label="In progress to-dos" items={doing} loaded={!!list} empty="Nothing in progress." emptyId="todo-empty-doing" rowId="todo-doing-row" drop={colDrop('in_progress')} {...actions} reload={reload} />
-          <div className="todo-col" aria-label="Completed to-dos" role="region" {...colDrop('done')}>
-            <h3>Completed <small>{done.length}</small></h3>
-            {list && done.length === 0 && <p className="hint" data-testid="todo-empty-done">Nothing completed yet.</p>}
-            {done.map((t) => (
-              <div key={t.id} className="todo done" data-testid="todo-done-row">
-                <b className="todo-title">{t.title}</b>
-                {t.details && <div className="todo-details"><Markdown text={t.details} /></div>}
-                <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>
-                {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
-                <div className="todo-actions">
-                  <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
-                  <MoveSelect todo={t} busy={busy} move={move} />
-                  <button disabled={busy} aria-label={`Delete completed to-do ${t.title}`} onClick={() => setDeleting(t)}>Delete</button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <TodoColumn status="open" heading="Open" label="Open to-dos" items={col('open')} empty="Nothing to do. Add something above." emptyId="todo-empty-open" rowId="todo-row" {...actions} />
+          <TodoColumn status="in_progress" heading="In progress" label="In progress to-dos" items={col('in_progress')} empty="Nothing in progress." emptyId="todo-empty-doing" rowId="todo-doing-row" {...actions} />
+          <TodoColumn status="done" heading="Completed" label="Completed to-dos" items={col('done')} empty="Nothing completed yet." emptyId="todo-empty-done" rowId="todo-done-row" {...actions} />
         </div>
+        <div className="sr-only" aria-live="polite" role="status">{live}</div>
+        {error && <div className="reorder-error" role="alert">{error}</div>}
       </div>
       {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
       {deleting && (
@@ -96,37 +102,95 @@ function MoveSelect({ todo, busy, move }: { todo: Todo; busy: boolean; move: (id
   );
 }
 
+interface Dnd {
+  dragId: string | null; over: Over | null; setOver: (o: Over | null) => void; endDrag: () => void;
+  start: (id: string) => void; drop: (status: TodoStatus) => void; key: (t: Todo, delta: number) => void;
+}
 interface ColumnProps {
-  projectId: string; status: 'open' | 'in_progress'; heading: string; label: string; items: Row[]; loaded: boolean; empty: string; emptyId: string; rowId: string;
-  drop: { onDragOver: (e: DragEvent<HTMLElement>) => void; onDrop: (e: DragEvent<HTMLElement>) => void };
-  busy: boolean; move: (id: string, s: TodoStatus) => unknown; run: (fn: () => Promise<unknown>) => unknown; reload: () => void;
-  onEdit: (t: Todo) => void; onDelete: (t: Todo) => void;
+  status: TodoStatus; heading: string; label: string; items: Todo[]; loaded: boolean; empty: string; emptyId: string; rowId: string;
+  busy: boolean; move: (id: string, s: TodoStatus) => unknown; run: (fn: () => Promise<unknown>) => unknown;
+  onEdit: (t: Todo) => void; onDelete: (t: Todo) => void; dnd: Dnd;
 }
 
-/** Open and In progress: both are in priority order and can be reordered. */
+/** One column. It accepts drops anywhere on it (the bottom of the column unless over a card). */
 function TodoColumn(p: ColumnProps) {
-  const reorder = useReorder(p.projectId, p.items, async (ids) => { try { await api.todoReorder({ projectId: p.projectId, ids, status: p.status }); } finally { p.reload(); } });
-  const open = p.status === 'open';
+  const { dnd } = p;
+  const targeted = dnd.dragId !== null && dnd.over?.status === p.status;
   return (
-    <div className="todo-col" aria-label={p.label} role="region" {...p.drop}>
+    <div className={`todo-col${targeted ? ' drop-target' : ''}`} aria-label={p.label} role="region"
+      onDragOver={(e: DragEvent<HTMLElement>) => {
+        if (!dnd.dragId) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (dnd.over?.status !== p.status || dnd.over.id !== null) dnd.setOver({ status: p.status, id: null, after: true });
+      }}
+      onDragLeave={(e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dnd.setOver(null); }}
+      onDrop={(e: DragEvent<HTMLElement>) => { if (!dnd.dragId) return; e.preventDefault(); dnd.drop(p.status); }}>
       <h3>{p.heading} <small>{p.items.length}</small></h3>
       {p.loaded && p.items.length === 0 && <p className="hint" data-testid={p.emptyId}>{p.empty}</p>}
-      {reorder.items.map((t) => (
-        <ReorderRow key={t.id} r={reorder} agent={t} testId={p.rowId}>
-          <div className="todo">
-            <b className="todo-title">{t.title}</b>
-            {t.details && <div className="todo-details"><Markdown text={t.details} /></div>}
-            {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
-            <div className="todo-actions">
-              <button disabled={p.busy} aria-label={`Done: ${t.title}`} onClick={() => p.run(() => api.todoComplete(t.id))}>Done</button>
-              <button disabled={p.busy} aria-label={`Edit ${t.title}`} onClick={() => p.onEdit(t)}>Edit</button>
-              <MoveSelect todo={t} busy={p.busy} move={p.move} />
-              <button disabled={p.busy} aria-label={`Delete ${open ? 'open' : 'in-progress'} to-do ${t.title}`} onClick={() => p.onDelete(t)}>Delete</button>
-            </div>
-          </div>
-        </ReorderRow>
-      ))}
-      <ReorderStatus r={reorder} />
+      {p.items.map((t) => <Card key={t.id} t={t} {...p} />)}
+      {targeted && dnd.over?.id === null && p.items.length > 0 && <div className="todo-drop-end" aria-hidden="true" />}
+    </div>
+  );
+}
+
+const NO_DRAG = 'button, select, input, textarea, a, label';
+
+function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: ColumnProps & { t: Todo }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const blocked = useRef(false);
+  const { over } = dnd;
+  const cls = ['todo-card', dnd.dragId === t.id && 'dragging', over?.id === t.id && dnd.dragId !== t.id && (over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
+  return (
+    <div ref={ref} className={cls} data-testid={rowId} data-todo-id={t.id} role="group" aria-label={t.title} draggable tabIndex={0}
+      title="Drag to move this card, or press Alt+Up / Alt+Down"
+      onMouseDown={(e) => {
+        const el = e.target as Element;
+        blocked.current = !!el.closest(NO_DRAG);
+        // Dragging would stop the details text from being selected, so a press there selects instead.
+        if (el.closest('.todo-details') && ref.current) {
+          ref.current.draggable = false;
+          window.addEventListener('mouseup', () => { if (ref.current) ref.current.draggable = true; }, { once: true });
+        }
+      }}
+      onDragStart={(e) => {
+        if (blocked.current || e.target !== e.currentTarget) { e.preventDefault(); return; }
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', t.id);
+        dnd.start(t.id);
+      }}
+      onDragEnd={dnd.endDrag}
+      onDragOver={(e) => {
+        if (!dnd.dragId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        if (status === 'done') { if (over?.status !== 'done' || over.id !== null) dnd.setOver({ status, id: null, after: true }); return; }
+        const box = e.currentTarget.getBoundingClientRect();
+        const after = e.clientY > box.top + box.height / 2;
+        if (over?.id !== t.id || over.after !== after) dnd.setOver({ status, id: t.id, after });
+      }}
+      onKeyDown={(e) => {
+        if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || (e.target as Element).closest('input, textarea, select')) return;
+        e.preventDefault();
+        dnd.key(t, e.key === 'ArrowUp' ? -1 : 1);
+      }}>
+      <div className={`todo${status === 'done' ? ' done' : ''}`}>
+        <b className="todo-title">{t.title}</b>
+        {t.details && <div className="todo-details"><Markdown text={t.details} /></div>}
+        {status === 'done' && <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>}
+        {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
+        <div className="todo-actions">
+          {status === 'done'
+            ? <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
+            : <>
+                <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>
+                <button disabled={busy} aria-label={`Edit ${t.title}`} onClick={() => onEdit(t)}>Edit</button>
+              </>}
+          <MoveSelect todo={t} busy={busy} move={move} />
+          <button disabled={busy} aria-label={`Delete ${status === 'done' ? 'completed' : status === 'open' ? 'open' : 'in-progress'} to-do ${t.title}`} onClick={() => onDelete(t)}>Delete</button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core';
+import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -964,6 +964,7 @@ try {
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
+  await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
@@ -1239,7 +1240,7 @@ async function agentTodoTest() {
 async function todoTest() {
   const open = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts();
   const done = () => page.locator('[data-testid=todo-done-row] .todo-title').allInnerTexts();
-  const handle = (name: string) => page.getByRole('button', { name: `Drag to reorder ${name}`, exact: true });
+  const handle = (name: string) => page.getByRole('group', { name, exact: true }); // the whole card
   const add = async (title: string, details = '') => {
     await page.getByLabel('To-do title').fill(title);
     if (details) await page.getByLabel('To-do details').fill(details);
@@ -1269,7 +1270,7 @@ async function todoTest() {
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(await open(), ['First', 'Second', 'Third, edited']);
   // Drag the bottom one to the top.
-  await handle('Third, edited').dragTo(page.getByTestId('todo-row').first(), { targetPosition: { x: 40, y: 2 } });
+  await handle('Third, edited').dragTo(page.getByTestId('todo-row').first(), { sourcePosition: { x: 10, y: 4 }, targetPosition: { x: 40, y: 2 } });
   await page.waitForFunction(() => document.querySelector('[data-testid=todo-row] .todo-title')?.textContent === 'Third, edited');
   assert.deepEqual(await open(), ['Third, edited', 'First', 'Second']);
   // Keyboard.
@@ -1291,7 +1292,6 @@ async function todoTest() {
   assert.deepEqual(await open(), ['Third, edited']);
   assert.deepEqual(await done(), ['First', 'Second']);
   assert.equal(await page.getByTestId('todo-done-row').first().getByText(/^Completed /).count(), 1);
-  assert.equal(await page.locator('[data-testid=todo-done-row] .drag-handle').count(), 0); // completed are not reorderable
   // Reopen goes to the bottom of the open list.
   await button('Reopen Second').click();
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Second' }).waitFor();
@@ -1306,7 +1306,7 @@ async function todoTest() {
   assert.deepEqual(await open(), ['Third, edited']);
   assert.deepEqual(await doing(), ['Second']);
   await page.getByTestId('todo-empty-doing').waitFor({ state: 'detached' });
-  await handle('Third, edited').dragTo(page.getByRole('region', { name: 'In progress to-dos' }), { targetPosition: { x: 60, y: 10 } });
+  await handle('Third, edited').dragTo(page.getByRole('region', { name: 'In progress to-dos' }), { sourcePosition: { x: 10, y: 4 }, targetPosition: { x: 60, y: 10 } });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Third, edited' }).waitFor();
   assert.deepEqual(await doing(), ['Second', 'Third, edited']); // dropped at the bottom
   assert.deepEqual(await open(), []);
@@ -1370,6 +1370,71 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// To-do cards drag from anywhere on the card, with real mouse events (down, move, up), not dragTo.
+async function todoDragTest() {
+  const titles = async (id: string) => (await page.locator(`[data-testid=${id}] .todo-title`).allInnerTexts()).filter((t) => /^D[xyz]$/.test(t)); // other to-dos from earlier steps are ignored
+  const card = (name: string) => page.getByRole('group', { name, exact: true });
+  const mouseDrag = async (from: Locator, to: Locator, at: { x: number; y: number }, mid?: () => Promise<void>) => {
+    const a = (await from.boundingBox())!;
+    await page.mouse.move(a.x + 12, a.y + 6);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 20, a.y + 20, { steps: 4 });
+    const b = (await to.boundingBox())!;
+    const y = at.y >= 0 ? b.y + at.y : b.y + b.height + at.y; // a negative y counts up from the bottom edge
+    await page.mouse.move(b.x + at.x, y, { steps: 10 });
+    await page.mouse.move(b.x + at.x + 1, y - 1, { steps: 2 });
+    if (mid) await mid();
+    await page.mouse.up();
+  };
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  for (const t of ['Dx', 'Dy', 'Dz']) {
+    await page.getByLabel('To-do title').fill(t);
+    await button('Add to-do').click();
+    await page.locator('[data-testid=todo-row] .todo-title', { hasText: t }).waitFor();
+  }
+  assert.deepEqual(await titles('todo-row'), ['Dx', 'Dy', 'Dz']);
+  // Reorder inside a column: the last card goes above the first, with a visible drop line.
+  await mouseDrag(card('Dz'), card('Dx'), { x: 60, y: 3 }, async () => {
+    assert.equal(await page.locator('.todo-card.drop-before').count(), 1);
+  });
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=todo-row] .todo-title')].map((e) => e.textContent).filter((t) => /^D[xyz]$/.test(t!))[0] === 'Dz');
+  assert.deepEqual(await titles('todo-row'), ['Dz', 'Dx', 'Dy']);
+  // To another column (onto the column's empty area), then to Completed, then back between two cards.
+  const doing = page.getByRole('region', { name: 'In progress to-dos' });
+  await mouseDrag(card('Dx'), doing, { x: 80, y: 20 }, async () => { assert.equal(await page.locator('.todo-col.drop-target').count(), 1); });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Dx' }).waitFor();
+  assert.deepEqual(await titles('todo-row'), ['Dz', 'Dy']);
+  await mouseDrag(card('Dy'), page.getByRole('region', { name: 'Completed to-dos' }), { x: 80, y: 20 });
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dy' }).waitFor();
+  await mouseDrag(card('Dz'), card('Dx'), { x: 60, y: 3 }); // onto the top half of a card in another column: lands before it
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=todo-doing-row]').length === 2);
+  assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx']);
+  await mouseDrag(card('Dy'), card('Dx'), { x: 60, y: -4 }); // from Completed, onto the lower half: lands after it
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=todo-doing-row]').length === 3);
+  assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx', 'Dy']);
+  assert.deepEqual(await titles('todo-row'), []);
+  // Saved: it is still so after a reload of the list.
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByTestId('todo-doing-row').first().waitFor();
+  assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx', 'Dy']);
+  // A press on a button or the menu does not start a drag; the buttons still work.
+  await card('Dx').getByRole('combobox').focus();
+  await button('Done: Dx').click();
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dx' }).waitFor();
+  assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dy']);
+  // Clean up with the user's own delete.
+  for (const t of ['Dz', 'Dy']) { await button(`Delete in-progress to-do ${t}`).click(); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
+  await button('Delete completed to-do Dx').click();
+  await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByTestId('todo-empty-done').waitFor();
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
