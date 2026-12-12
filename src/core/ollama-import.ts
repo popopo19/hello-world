@@ -89,8 +89,13 @@ export function createOllamaImporter(deps: OllamaImporterDeps): OllamaImporter {
   async function openChecked(p: string): Promise<{ fh: fs.promises.FileHandle; st: fs.Stats }> {
     const why = refusal(p);
     if (why) throw new OllamaImportError('REFUSED', why);
+    // Check and open the same resolved path, so a parent link swapped in between cannot redirect the open.
+    let real: string;
+    try { real = fs.realpathSync(p); } catch { throw new OllamaImportError('REFUSED', 'That file does not exist or cannot be read.'); }
+    const whyReal = refusal(real);
+    if (whyReal) throw new OllamaImportError('REFUSED', whyReal);
     let fh: fs.promises.FileHandle;
-    try { fh = await fs.promises.open(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch {
+    try { fh = await fs.promises.open(real,fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch {
       throw new OllamaImportError('REFUSED', 'The file could not be opened (is it a link?).');
     }
     try {

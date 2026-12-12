@@ -257,6 +257,31 @@ describe('start', () => {
     expect(s.fake.models.size).toBe(0);
     expect(s.fake.creates).toEqual([]);
   });
+  it('cancel during hashing leaves no model and uploads nothing', async () => {
+    const s = await setup();
+    const c = (await s.pick(s.file('a.gguf', gguf('x'.repeat(8 * 1024 * 1024)))))!;
+    const run = reject(s.importer.start({ token: c.token, name: 'x', confirm: true }));
+    s.importer.cancel();
+    expect((await run).message).toMatch(/^CANCELLED: /);
+    expect(s.fake.models.size).toBe(0);
+    expect(s.fake.creates).toEqual([]);
+    expect(s.fake.blobs.size).toBe(0);
+  });
+  it('refuses when a parent folder is swapped for a link after the pick', async () => {
+    const s = await setup();
+    const dir = path.join(s.root, 'd');
+    fs.mkdirSync(dir);
+    const p = path.join(dir, 'a.gguf');
+    fs.writeFileSync(p, gguf());
+    const c = (await s.pick(p))!;
+    const other = path.join(s.root, 'd2');
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'a.gguf'), gguf());
+    fs.renameSync(dir, path.join(s.root, 'd-old'));
+    fs.symlinkSync(other, dir);
+    expect((await reject(s.importer.start({ token: c.token, name: 'x', confirm: true }))).message).toMatch(/^REFUSED: /);
+    expect(s.fake.calls.some((x) => x.startsWith('POST'))).toBe(false);
+  });
   it('cancel during create removes the half-made model', async () => {
     const s = await setup({ hang: 'create' });
     const c = (await s.pick(s.file('a.gguf')))!;
