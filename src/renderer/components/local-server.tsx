@@ -44,12 +44,21 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
     setPlan(p);
   });
   const confirm = () => {
+    if (!plan?.version || !plan.sha256) return;
+    const { version, sha256 } = plan;
     setPlan(null);
     setInstall({ phase: 'idle', receivedBytes: 0, totalBytes: 0 });
-    // Resolves when the install ends; the poll above shows progress. A failure shows through the status.
-    api.localServerInstall({ confirm: true }).then(
+    // Resolves when the install STARTS, not when it ends; the poll above shows progress and the final result.
+    // The app refuses if the newest release is no longer the one shown, so the person reviews the new one.
+    api.localServerInstall({ confirm: true, version, sha256 }).then(
       async () => { setInstall(await api.localServerInstallStatus()); await refresh(); },
-      (e: Error) => setInstall({ phase: 'error', receivedBytes: 0, totalBytes: 0, error: e.message }),
+      async (e: Error) => {
+        setInstall({ phase: 'error', receivedBytes: 0, totalBytes: 0, error: e.message });
+        try {
+          const p = await api.localServerInstallPlan();
+          if (!p.alreadyInstalled) setPlan(p);
+        } catch { /* the error above is already shown */ }
+      },
     );
   };
 
@@ -85,7 +94,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
         This would not catch a release that was itself tampered with.</p>
       <div className="actions">
         <button type="button" onClick={() => setPlan(null)}>Cancel</button>
-        <button type="button" className="primary" onClick={confirm}>Download and install</button>
+        <button type="button" className="primary" disabled={!plan.version || !plan.sha256} onClick={confirm}>Download and install</button>
       </div>
     </Dialog>}
   </>;

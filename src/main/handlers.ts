@@ -152,8 +152,10 @@ export function createHandlers(app: Orchestrator, opts: {
     localServerStop: (...a: unknown[]) => { none.parse(a); return thenChanged(local().stop()); },
     localServerInstallPlan: (...a: unknown[]) => { none.parse(a); return installer().plan(); },
     localServerInstall: async (...a: unknown[]) => {
-      z.tuple([z.strictObject({ confirm: z.literal(true) })]).parse(a);
-      await installer().start();
+      const [arg] = z.tuple([z.strictObject({
+        confirm: z.literal(true), version: z.string().min(1).max(64), sha256: z.string().regex(/^[0-9a-f]{64}$/),
+      })]).parse(a);
+      await installer().start({ version: arg.version, sha256: arg.sha256 });
       opts.changed();
     },
     localServerInstallStatus: (...a: unknown[]) => { none.parse(a); return installer().status(); },

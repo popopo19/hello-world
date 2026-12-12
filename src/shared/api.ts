@@ -102,7 +102,7 @@ export interface Api {
   /** What installing Ollama would download and where. Downloads nothing. Takes no arguments. */
   localServerInstallPlan(): OllamaInstallPlan;
   /** Downloads and installs Ollama under the app's data folder. Needs confirm === true. Progress: localServerInstallStatus. */
-  localServerInstall(arg: { confirm: true }): void;
+  localServerInstall(arg: { confirm: true; version: string; sha256: string }): void;
   localServerInstallStatus(): OllamaInstallState;
   localServerInstallCancel(): void;
 }
