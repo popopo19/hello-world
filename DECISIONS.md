@@ -313,3 +313,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 ## To-do approval prompts show all text (2026-12-12)
 
 - **Choice.** The Ask prompt for `add_todo`, `edit_todo`, `set_todo_status` and `reorder_todos` shows the agent's text in full, never cut. Text is already capped (title 200, details 5000 characters), so nothing needs a "truncated" notice; the window's prompt box scrolls (max height 160px). Other prompts keep the 300-character cut with the full length noted. Refusing long edits was the alternative; not chosen.
+
+## Agent rows drag as a whole (2026-12-12)
+
+- **Choice.** The six-dot handle is gone from project agent rows. The whole row is draggable; a plain click still opens it (the browser only starts a drag after the pointer moves). A 3px accent line shows where it will drop. Alt+Up/Down on the focused row, the right-click / ContextMenu / Shift+F10 menu and the saved order are unchanged. Still no hint line under the list. To-do rows keep their handle (shared `ReorderRow`, `wholeRow` is opt-in). The window test uses a real mouse drag.

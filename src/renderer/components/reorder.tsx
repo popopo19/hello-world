@@ -32,7 +32,8 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
 
   useEffect(() => {
     if (!refocus.current) return;
-    document.querySelector<HTMLElement>(`[data-handle-for="${CSS.escape(refocus.current)}"]`)?.focus();
+    const el = document.querySelector<HTMLElement>(`[data-handle-for="${CSS.escape(refocus.current)}"]`);
+    (el?.querySelector<HTMLElement>('.item') ?? el)?.focus();
     refocus.current = null;
   });
 
@@ -83,10 +84,38 @@ const Grip = () => (
 );
 
 /** One row: a drag handle next to the row's own content (which stays exactly as it was). */
-export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row' }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string }) {
+export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row', wholeRow = false }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string; wholeRow?: boolean }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const pos = r.items.findIndex((a) => a.id === agent.id);
   const cls = ['agent-row', r.dragId === agent.id && 'dragging', r.over?.id === agent.id && r.dragId !== agent.id && (r.over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
+  const keys = (e: React.KeyboardEvent) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    r.move(agent.id, pos + (e.key === 'ArrowUp' ? -1 : 1));
+  };
+  if (wholeRow) {
+    // No handle: the whole row drags, and a plain click still opens it. Alt+Up/Down works on the row's focused button.
+    return (
+      <div ref={rowRef} className={`${cls} whole-row`} data-testid={testId} data-handle-for={agent.id} draggable
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', agent.id);
+          r.start(agent.id);
+        }}
+        onDragEnd={r.endDrag}
+        onKeyDown={keys}
+        onDragOver={(e) => {
+          if (!r.dragId) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const box = e.currentTarget.getBoundingClientRect();
+          r.setOver({ id: agent.id, after: e.clientY > box.top + box.height / 2 });
+        }}
+        onDrop={(e) => { e.preventDefault(); r.drop(); }}>
+        {children}
+      </div>
+    );
+  }
   return (
     <div ref={rowRef} className={cls} data-testid={testId}
       onDragOver={(e) => {
@@ -107,11 +136,7 @@ export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agen
           r.start(agent.id);
         }}
         onDragEnd={r.endDrag}
-        onKeyDown={(e) => {
-          if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-          e.preventDefault();
-          r.move(agent.id, pos + (e.key === 'ArrowUp' ? -1 : 1));
-        }}><Grip /></button>
+        onKeyDown={keys}><Grip /></button>
       {children}
     </div>
   );

@@ -39,9 +39,9 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
         {reorder.items.map((a) => (
-          <ReorderRow key={a.id} r={reorder} agent={a}>
+          <ReorderRow key={a.id} r={reorder} agent={a} wholeRow>
             <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
-              aria-haspopup="menu" aria-expanded={menuFor === a.id} title="Right-click, or press the Menu key or Shift+F10, for actions"
+              aria-haspopup="menu" aria-expanded={menuFor === a.id} title="Drag to reorder, or Alt+Up / Alt+Down. Right-click, or press the Menu key or Shift+F10, for actions"
               onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
               onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
               <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>

@@ -963,6 +963,7 @@ try {
     await side('Lasting').waitFor({ state: 'detached' });
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
+  await step('reorder agents by dragging the whole row with the mouse; a click still opens it; order kept', reorderAgentsMouseTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
@@ -1482,7 +1483,7 @@ async function themeTest() {
 async function reorderAgentsTest() {
   const invoke = (method: string, args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]);
   const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
-  const handle = (name: string) => page.getByRole('button', { name: `Drag to reorder ${name}`, exact: true });
+  const handle = (name: string) => page.locator('[data-testid=agent-row] .item', { has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
   const opened = async () => { await page.locator('.side .nav', { hasText: 'sample' }).click(); await page.getByTestId('agent-row').first().waitFor(); };
   // The project may already have agents; three more are added through the window's own call.
   const state = (await invoke('getState', [])).value;
@@ -1504,9 +1505,12 @@ async function reorderAgentsTest() {
   await page.getByText(`Bob moved to position ${total - 1} of ${total}`, { exact: true }).waitFor();
   assert.deepEqual(await names(), ['Cy', ...base, 'Bob', 'Ann']);
   assert.equal(await page.locator('[role=status][aria-live=polite]', { hasText: `Bob moved to position ${total - 1} of ${total}` }).count(), 1);
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Drag to reorder Bob');
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-testid=agent-row]')?.querySelector('b')?.textContent), 'Bob');
+  assert.equal(await page.getByTestId('drag-handle').count(), 0); // no handle on project agent rows
   await page.keyboard.press('Alt+ArrowDown');
   await page.getByText(`Bob moved to position ${total} of ${total}`, { exact: true }).waitFor();
+  // The list can briefly show the app's earlier answer before the newer one arrives, so wait for the final order.
+  await page.waitForFunction((last) => [...document.querySelectorAll('[data-testid=agent-row] .item b')].at(-1)?.textContent === last, 'Bob');
   assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
   // It was saved: a restart on the same data folder shows the same order.
   await app.close();
@@ -1521,4 +1525,37 @@ async function reorderAgentsTest() {
   }
   assert.equal((await invoke('reorderAgents', ['nope', ids])).ok, false);
   assert.deepEqual(await names(), ['Cy', ...base, 'Ann', 'Bob']);
+}
+
+// Real mouse drag on a whole agent row (no handle); a plain click must still open the row.
+async function reorderAgentsMouseTest() {
+  const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
+  const row = (i: number) => page.getByTestId('agent-row').nth(i);
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await row(0).waitFor();
+  const before = await names();
+  const n = before.length;
+  // A plain click opens the row and reorders nothing.
+  await row(1).locator('.item').click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=agent-row] .item[aria-current=true]').length === 1);
+  assert.deepEqual(await names(), before);
+  // Press on the last row, move down-to-up past the first row's top half, release.
+  const from = (await row(n - 1).boundingBox())!;
+  const to = (await row(0).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, from.y - 4, { steps: 4 });
+  await page.mouse.move(to.x + to.width / 2, to.y + 3, { steps: 8 });
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + 4, { steps: 3 }); // a few more moves, so the drag-over events fire
+  await page.waitForSelector('.agent-row.drop-before', { state: 'attached' }); // the drop line is shown
+  await page.mouse.up();
+  await page.waitForFunction((last) => document.querySelector('[data-testid=agent-row] .item b')?.textContent === last, before[n - 1]);
+  const after = [before[n - 1], ...before.slice(0, n - 1)];
+  assert.deepEqual(await names(), after);
+  assert.equal(await page.locator('.agent-row.dragging').count(), 0);
+  await app.close();
+  await launch();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await row(0).waitFor();
+  assert.deepEqual(await names(), after);
 }
