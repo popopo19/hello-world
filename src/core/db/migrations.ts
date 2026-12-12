@@ -197,4 +197,15 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX todos_project ON todos(project_id);
   `,
+  // A project's Files: who added and last changed each. The content is on disk, in <data dir>/projects/<id>/files/.
+  `
+  CREATE TABLE project_files (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, size INTEGER NOT NULL,
+    added_by_kind TEXT NOT NULL, added_by_agent_id TEXT, added_by_name TEXT NOT NULL,
+    last_changed_kind TEXT NOT NULL, last_changed_by TEXT NOT NULL,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id, name)
+  );
+  `,
 ];

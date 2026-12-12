@@ -22,6 +22,7 @@ import type { RuntimeAdapter, RuntimeFactory } from './runtime/types';
 import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
+import { ProjectFiles } from './project-files';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type ReadGrant, type Run,
@@ -82,6 +83,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
+  /** Per-project Files: the user's copies, reached by agents only through gated tools. */
+  readonly projectFiles: ProjectFiles;
   private runtimes: Record<string, RuntimeFactory>;
   private active = new Map<string, ActiveRun>(); // by instance id; the innermost run if one interrupted another
   private shutdownSignal = new AbortController();
@@ -95,6 +98,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
+    this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
