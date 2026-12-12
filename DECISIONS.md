@@ -302,6 +302,12 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Agent row menu (2026-12-12, user to-do).** The "⋯" button is gone from project agent rows. The Delete menu opens by right-click, or by the ContextMenu key or Shift+F10 on the focused row (which shows an accent focus outline). The menu sits under the row, never wider than it. Drag and Alt+Up/Down reorder are unchanged. The user declined a visible hint line under the list ("Right-click an agent…"); there is none, and no text or CSS for it.
 
+## To-do cards drag from anywhere (2026-12-12, user to-do)
+
+- **Whole card is the drag source.** The grip handle is gone from to-do cards. Open, In progress and Completed cards are all `draggable` and can be dropped on any column (bottom) or on a card (before it on its upper half, after it on its lower half). A blue line shows the spot; a column with no card under the pointer gets a dashed outline. Completed cards can also be dragged out to a column. Why it failed before: only the small handle button was draggable, and Completed cards had no drag at all.
+- **What does not start a drag.** A press on a button, select, input, textarea, link or label never drags, and a press on the details text selects text instead (drag from the title or the card's edges). Alt+Up/Down on a focused card (Open and In progress only) moves it one place and announces "<title> moved to position N of M".
+- **Own code.** To-dos no longer use `reorder.tsx`; that file still serves the agent list. Saving uses the existing `todoMove` and `todoReorder` calls, and a failure shows a short message and the card stays where it was. Agents still cannot delete.
+
 ## To-do: In progress column, and agents editing to-dos (2026-12-12)
 
 - **Three columns.** A to-do's `status` is `open`, `in_progress` or `done` (new migration; `done` is kept in step with it). Existing open stay open, completed stay completed. Open and In progress are in priority order and can be reordered (`todoReorder` takes an optional `status`, default `open`; the ids must be exactly that column). Moving (`todoMove`, the Move menu, or dragging onto another column) puts the item at the bottom of the column it goes to; moving to Completed records the time, moving out clears it. `todoComplete` and `todoReopen` stay (Reopen always goes to Open).

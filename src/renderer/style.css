@@ -326,7 +326,17 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .todo-actions .todo-move { width: auto; flex: 0 1 auto; max-width: 100%; }
 .todo-col { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .todo-col h3 { margin: 0 0 4px; display: flex; gap: 8px; align-items: baseline; }
-.todo-col .agent-row { gap: 4px; }
+.todo-col { border-radius: var(--r); transition: background .1s; }
+.todo-col.drop-target { background: var(--hover); outline: 2px dashed var(--accent); outline-offset: 4px; }
+.todo-card { position: relative; display: flex; cursor: grab; border-radius: var(--r); }
+.todo-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.todo-card.dragging { opacity: .5; }
+.todo-card.drop-before::before, .todo-card.drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.todo-card.drop-before::before { top: -6px; }
+.todo-card.drop-after::after { bottom: -6px; }
+.todo-drop-end { height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.todo-card .todo-details { cursor: text; }
+.todo-card button, .todo-card select { cursor: pointer; }
 .todo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; overflow-wrap: anywhere; }
 .todo-title { font-weight: 500; }
 .todo.done .todo-title { text-decoration: line-through; }
