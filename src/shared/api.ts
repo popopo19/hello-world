@@ -2,7 +2,7 @@ import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
-  OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
+  OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
 } from './types';
 
 export interface AppState {
@@ -106,6 +106,10 @@ export interface Api {
   localServerInstall(arg: { confirm: true; version: string; sha256: string }): void;
   localServerInstallStatus(): OllamaInstallState;
   localServerInstallCancel(): void;
+  /** What removing the app's own Ollama would delete. Window only. */
+  ollamaRemovePlan(): Promise<OllamaRemovePlan>;
+  /** Deletes only the Ollama folder the app made (stops the server if the app started it). Needs confirm === true. Window only. */
+  ollamaRemove(opts: { confirm: true }): Promise<void>;
   /** Models installed in the local Ollama server. */
   ollamaModelList(): OllamaModelInfo[];
   ollamaModelShow(arg: { name: string }): OllamaModelDetails;
