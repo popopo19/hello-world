@@ -89,8 +89,8 @@ export class Store {
   isStandaloneProject(id: string): boolean {
     return !!this.one('SELECT 1 x FROM projects WHERE id = ? AND standalone = 1', id);
   }
-  /** Standalone agent: its hidden bookkeeping row and the agent itself, together. */
-  /** A blank agent passes the config for its own hidden template instead of a library template's id. */
+  /** Standalone agent: its hidden bookkeeping row and the agent itself, together.
+   *  A blank agent passes the config for its own hidden template instead of a library template's id. */
   createStandalone(i: { id: string; templateId: string | { blank: TemplateConfig }; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
     return this.transaction(() => {
       const templateId = typeof i.templateId === 'string' ? i.templateId : this.createTemplate(i.templateId.blank, true).id;

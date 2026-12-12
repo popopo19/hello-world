@@ -263,6 +263,20 @@ describe('YOLO mode', () => {
     }
   });
 
+  it('with YOLO off, a merge into main still asks and does nothing until approved', async () => {
+    let text = '';
+    const s = await setup({ loop: (c) => withTools(c.mcpSocket, async (call) => { text = (await call('merge_branch', { reason: 'ready' })).text; return 'ok'; }) });
+    fs.writeFileSync(path.join(s.agent.worktreePath, 'm.txt'), 'm');
+    await s.app.commitAsUser(s.agent.id, 'change');
+    const started = s.app.startRun(s.agent.id, 'go');
+    await vi.waitFor(() => expect(s.app.approvals.list()).toHaveLength(1));
+    expect(fs.existsSync(path.join(s.repo, 'm.txt'))).toBe(false);
+    s.app.approvals.resolve(s.app.approvals.list()[0]!.id, { approved: false });
+    await started.finished;
+    expect(text).not.toContain('Merged');
+    expect(fs.existsSync(path.join(s.repo, 'm.txt'))).toBe(false);
+  });
+
   it('allows a command that is not on the list, but not one whose permission is off, whatever the list says', async () => {
     const listed = await running(perms({}, ['make *']));
     listed.app.setYolo(listed.project.id, true);
