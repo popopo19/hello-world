@@ -993,6 +993,7 @@ try {
     await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
+  await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
@@ -1374,6 +1375,46 @@ async function todoTest() {
 }
 
 // ---- Project files ----
+async function docScaleTest() {
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('Project doc').click();
+  await button('Edit').click();
+  const long = 'x'.repeat(400);
+  await page.getByLabel('Project doc', { exact: true }).fill(`# scale\n\n${long}\n\n\`\`\`\n${long}\n\`\`\`\n`);
+  await button('Save doc').click();
+  const view = page.locator('.doc-view');
+  await view.waitFor();
+  const measure = () => page.evaluate(() => {
+    const d = document.querySelector('.doc')!; const v = document.querySelector('.doc-view')!.getBoundingClientRect();
+    return { w: v.width, h: v.height, over: d.scrollWidth - d.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
+  });
+  const sizes: Record<number, { w: number; h: number }> = {};
+  for (const [width, height] of [[1600, 1000], [760, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    const m = await measure();
+    assert.ok(m.over <= 0 && m.page <= 0, `doc viewing overflows at ${width}px: ${JSON.stringify(m)}`);
+    assert.ok(m.h >= height * 0.35, `doc box is ${m.h}px tall in a ${height}px window`);
+    sizes[width] = m;
+  }
+  assert.ok(sizes[1600]!.w > sizes[760]!.w + 500, `doc box width does not follow the window: ${sizes[1600]!.w} vs ${sizes[760]!.w}`);
+  await button('Edit').click();
+  const box = page.getByLabel('Project doc', { exact: true });
+  const editSizes: Record<number, { w: number; h: number }> = {};
+  for (const [width, height] of [[1600, 1000], [760, 600]] as const) {
+    await page.setViewportSize({ width, height });
+    const m = await page.evaluate(() => {
+      const d = document.querySelector('.doc')!; const t = document.querySelector('textarea[aria-label="Project doc"]')!.getBoundingClientRect();
+      return { w: t.width, h: t.height, over: d.scrollWidth - d.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    assert.ok(m.over <= 0 && m.page <= 0, `doc editor overflows at ${width}px: ${JSON.stringify(m)}`);
+    editSizes[width] = m;
+  }
+  assert.ok(editSizes[1600]!.w > editSizes[760]!.w + 500 && editSizes[1600]!.h > editSizes[760]!.h,'doc editor does not follow the window');
+  await box.waitFor();
+  await button('Cancel').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
 async function projectFilesTest() {
   const rows = () => page.getByTestId('file-row');
   const names = () => page.locator('[data-testid=file-row] b').allInnerTexts();

@@ -229,11 +229,14 @@ h4 { margin: 20px 0 4px; font-size: var(--fs-small); font-weight: 400; color: va
 button.link.danger { color: var(--bad); }
 .entry { max-width: 780px; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .entry .actions { margin-top: 12px; }
-.doc > * { max-width: 780px; }
+.doc { display: flex; flex-direction: column; min-width: 0; }
+.doc > * { flex: none; min-width: 0; max-width: 100%; }
 .doc .tool { margin-bottom: 8px; }
-.doc textarea { margin: 12px 0; }
-.doc-view { margin: 12px 0 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); min-width: 0; overflow-x: auto; }
+.doc textarea { margin: 12px 0; width: 100%; box-sizing: border-box; flex: 1 0 auto; min-height: max(320px, 55vh); resize: none; }
+.doc-view { margin: 12px 0 8px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); min-width: 0; overflow-x: auto; box-sizing: border-box; flex: 1 0 auto; min-height: max(160px, 40vh); }
+.doc .output { max-width: 100%; box-sizing: border-box; }
 .doc .row { flex-wrap: wrap; }
+.doc .row > button { max-width: 100%; white-space: normal; }
 .doc-actions { justify-content: flex-end; }
 .doc-actions input { flex: 1 1 220px; width: auto; min-width: 0; }
 .doc .tool summary small { margin-left: auto; flex: none; }
