@@ -2,6 +2,7 @@ import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
+  OllamaModelInfo, OllamaModelDetails, OllamaPullState,
 } from './types';
 
 export interface AppState {
@@ -105,6 +106,15 @@ export interface Api {
   localServerInstall(arg: { confirm: true; version: string; sha256: string }): void;
   localServerInstallStatus(): OllamaInstallState;
   localServerInstallCancel(): void;
+  /** Models installed in the local Ollama server. */
+  ollamaModelList(): OllamaModelInfo[];
+  ollamaModelShow(arg: { name: string }): OllamaModelDetails;
+  /** Starts downloading a model. Needs confirm === true. Progress: ollamaModelPullStatus. */
+  ollamaModelPull(arg: { confirm: true; name: string }): void;
+  ollamaModelPullStatus(): OllamaPullState;
+  ollamaModelPullCancel(): void;
+  /** Removes a model. Needs confirm === true. */
+  ollamaModelDelete(arg: { confirm: true; name: string }): { freedBytes: number };
 }
 
 export interface LocalServerStatus {

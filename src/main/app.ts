@@ -8,6 +8,7 @@ import type { AppEvent } from '../shared/api';
 import type { AgentInstance } from '../shared/types';
 import { LocalServer } from '../core/localserver';
 import { createOllamaInstaller } from '../core/ollama-install';
+import { createOllamaModelManager } from '../core/ollama-models';
 import { findBinary } from '../core/runtime/install';
 import { createHandlers, dispatch } from './handlers';
 import { ApiKeys, type Cipher } from './keys';
@@ -85,10 +86,16 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     notify(agent, run.status === 'succeeded' ? `${agent.name} is done` : `${agent.name} could not finish`, run.output || run.error || '');
   });
 
-  const localServer = new LocalServer({ dataDir, settings: core.settings });
-  const ollamaInstaller = createOllamaInstaller({ dataDir, findBinary });
+  // Window tests set this to use in-memory fakes: no download, no real server.
+  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' ? (await import('./fake-ollama')).createFakeOllama() : null;
+  const localServer = new LocalServer({
+    dataDir, settings: core.settings,
+    ...(fake ? { fetch: async () => ({ ok: true }), spawn: () => ({ kill: () => true, once: () => undefined }) } : {}),
+  });
+  const ollamaInstaller = fake?.installer ?? createOllamaInstaller({ dataDir, findBinary });
+  const ollamaModels = fake?.models ?? createOllamaModelManager();
   const handlers = createHandlers(core, {
-    keys, changed, localServer, ollamaInstaller,
+    keys, changed, localServer, ollamaInstaller, ollamaModels,
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
@@ -109,6 +116,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     e.preventDefault();
     // Stop agents first; their sessions can be resumed next time.
     ollamaInstaller.cancel();
+    ollamaModels.pullCancel();
     void core.shutdown().then(() => localServer.stop().catch(() => {})).finally(() => { stopped = true; app.quit(); });
   });
   app.on('window-all-closed', () => app.quit());

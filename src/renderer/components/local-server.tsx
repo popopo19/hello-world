@@ -3,6 +3,7 @@ import type { LocalServerStatus } from '../../shared/api';
 import type { OllamaInstallPlan, OllamaInstallState } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
+import { OllamaModels } from './ollama-models';
 
 const LABEL = { 'not-installed': 'Not installed', installed: 'Installed, not running', running: 'Running' } as const;
 const PHASE = { idle: 'Starting', downloading: 'Downloading', verifying: 'Checking the download', unpacking: 'Unpacking' } as const;
@@ -73,6 +74,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
       {status?.state === 'not-installed' && !installing &&
         <button type="button" disabled={busy} onClick={openPlan}>Install Ollama</button>}
     </div>
+    {status?.state === 'running' && <OllamaModels />}
     {installing && install && <div className="install-progress">
       <progress aria-label="Ollama install progress" max={install.totalBytes || undefined} value={install.totalBytes ? install.receivedBytes : undefined} />
       <span className="hint">{PHASE[install.phase as keyof typeof PHASE]}
