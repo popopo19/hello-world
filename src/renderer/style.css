@@ -157,7 +157,7 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 
 .agent > header { padding: 24px 32px 0; border-bottom: 1px solid var(--line); flex: none; }
 .agent > header > small { display: block; margin-top: 2px; }
-.tabs { display: flex; gap: 22px; margin-top: 16px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0 22px; margin-top: 16px; }
 .tabs button { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; border-radius: 0; padding: 8px 0 10px; color: var(--soft); font-weight: 400; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button:hover:not(:disabled) { background: none; color: var(--ink); }
 .tabs button[aria-selected=true] { color: var(--ink); font-weight: 500; border-bottom-color: var(--ink); }
@@ -167,7 +167,7 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .narrow > * { max-width: 560px; }
 
 .transcript { display: flex; flex-direction: column; gap: 32px; }
-.run { display: flex; flex-direction: column; gap: 14px; max-width: 780px; width: 100%; }
+.run { display: flex; flex-direction: column; gap: 14px; min-width: 0; width: 100%; }
 .task { align-self: flex-end; max-width: 85%; background: var(--pick); border-radius: var(--r-lg); padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 4px; }
 .say { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .tool summary { cursor: pointer; list-style: none; color: var(--soft); display: flex; gap: 10px; min-width: 0; }
@@ -190,6 +190,8 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .approval p { margin-bottom: 10px; }
 .composer { flex: none; padding: 0 32px 24px; display: flex; flex-direction: column; gap: 10px; }
 .composer textarea { resize: none; }
+.composer .row { flex-wrap: wrap; }
+.composer .send { flex: 0 1 auto; flex-wrap: wrap; }
 .check { color: var(--soft); font-size: var(--fs-small); display: flex; gap: 8px; align-items: center; }
 
 dialog { width: 480px; max-width: 90vw; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); padding: 24px 26px; box-shadow: var(--shadow-menu); }
@@ -219,7 +221,7 @@ th, td { text-align: left; padding: 10px 28px 10px 0; border-bottom: 1px solid v
 th { color: var(--soft); font-weight: 400; font-size: var(--fs-small); }
 .pair-row { color: var(--soft); }
 td[data-over] { color: var(--wait); font-weight: 600; }
-.call { max-width: 780px; padding: 16px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.call { min-width: 0; padding: 16px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .status[data-call=failed] { color: var(--bad); }
 .status[data-call=waiting], .status[data-call=queued] { color: var(--wait); }
 
