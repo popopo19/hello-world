@@ -227,8 +227,6 @@ h4 { margin: 20px 0 4px; font-size: var(--fs-small); font-weight: 400; color: va
 button.link.danger { color: var(--bad); }
 .entry { max-width: 780px; padding: 16px 0; border-bottom: 1px solid var(--line); }
 .entry .actions { margin-top: 12px; }
-.post { max-width: 780px; margin-top: 16px; }
-.post .actions { margin-top: 12px; }
 .doc > * { max-width: 780px; }
 .doc .tool { margin-bottom: 8px; }
 .doc textarea { margin: 12px 0; }

@@ -5,7 +5,6 @@ import { api } from '../client';
 import { Dialog, useAction, useOnce } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
-import { Board } from './board';
 import { Calls } from './calls';
 import { Doc } from './doc';
 import { Icon } from './icons';
@@ -17,8 +16,8 @@ import { ReadAccess } from './read-access';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { warnings } from './runtime';
 
-const VIEWS = { calls: 'Calls', board: 'Message board', doc: 'Project doc' } as const;
-const VIEW_ICONS = { calls: 'calls', board: 'board', doc: 'doc' } as const;
+const VIEWS = { calls: 'Calls', doc: 'Project doc' } as const;
+const VIEW_ICONS = { calls: 'calls', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
@@ -49,7 +48,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : selected === 'board' ? <Board project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'calls' ? <Calls project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library, or a whole team at once. Each gets its own copy of the code on its own branch.</p>
