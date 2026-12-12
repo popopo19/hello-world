@@ -66,7 +66,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(17).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(18).fill('ask'));
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -866,6 +866,7 @@ try {
     await side('Lasting').waitFor({ state: 'detached' });
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
+  await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
@@ -1091,6 +1092,93 @@ async function ollamaRemoveTest() {
   await button('Install Ollama').waitFor();
   assert.equal(await remove.count(), 0);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'ollama')), false);
+}
+
+// ---- To-do list ----
+async function todoTest() {
+  const open = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts();
+  const done = () => page.locator('[data-testid=todo-done-row] .todo-title').allInnerTexts();
+  const handle = (name: string) => page.getByRole('button', { name: `Drag to reorder ${name}`, exact: true });
+  const add = async (title: string, details = '') => {
+    await page.getByLabel('To-do title').fill(title);
+    if (details) await page.getByLabel('To-do details').fill(details);
+    await button('Add to-do').click();
+    await page.locator('[data-testid=todo-row] .todo-title', { hasText: title }).first().waitFor();
+  };
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  await page.getByTestId('todo-empty-open').waitFor();
+  await page.getByTestId('todo-empty-done').waitFor();
+  await add('First');
+  await add('Second', 'Some **bold** details <b>raw</b> ![x](http://example.invalid/x.png)');
+  await add('Third');
+  assert.deepEqual(await open(), ['First', 'Second', 'Third']); // new ones go last
+  await page.getByTestId('todo-empty-open').waitFor({ state: 'detached' });
+  // Details are Markdown, with no raw HTML and no images.
+  const details = page.locator('[data-testid=todo-row]', { hasText: 'Second' }).locator('.todo-details');
+  assert.equal(await details.locator('strong').innerText(), 'bold');
+  assert.equal(await details.locator('b, img').count(), 0);
+  // Edit.
+  await button('Edit Third').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit to-do' });
+  await dialog.getByLabel('Title').fill('Third, edited');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual(await open(), ['First', 'Second', 'Third, edited']);
+  // Drag the bottom one to the top.
+  await handle('Third, edited').dragTo(page.getByTestId('todo-row').first(), { targetPosition: { x: 40, y: 2 } });
+  await page.waitForFunction(() => document.querySelector('[data-testid=todo-row] .todo-title')?.textContent === 'Third, edited');
+  assert.deepEqual(await open(), ['Third, edited', 'First', 'Second']);
+  // Keyboard.
+  await handle('Second').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.getByText('Second moved to position 2 of 3', { exact: true }).waitFor();
+  assert.deepEqual(await open(), ['Third, edited', 'Second', 'First']);
+  // It was saved: leave and come back.
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByTestId('todo-row').first().waitFor();
+  assert.deepEqual(await open(), ['Third, edited', 'Second', 'First']);
+  // Complete one, then another; the newest completed is first.
+  await button('Done: Second').click();
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Second' }).waitFor();
+  await button('Done: First').click();
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'First' }).waitFor();
+  assert.deepEqual(await open(), ['Third, edited']);
+  assert.deepEqual(await done(), ['First', 'Second']);
+  assert.equal(await page.getByTestId('todo-done-row').first().getByText(/^Completed /).count(), 1);
+  assert.equal(await page.locator('[data-testid=todo-done-row] .drag-handle').count(), 0); // completed are not reorderable
+  // Reopen goes to the bottom of the open list.
+  await button('Reopen Second').click();
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Second' }).waitFor();
+  assert.deepEqual(await open(), ['Third, edited', 'Second']);
+  assert.deepEqual(await done(), ['First']);
+  // Long text wraps at a narrow width.
+  await add('L'.repeat(190) + ' ' + 'M'.repeat(5), 'x'.repeat(400));
+  await page.setViewportSize({ width: 420, height: 800 });
+  const overflow = await page.evaluate(() => { const s = document.querySelector('.todos')!; return s.scrollWidth - s.clientWidth; });
+  assert.ok(overflow <= 0, `to-do list overflows by ${overflow}px at 420px`);
+  await shot('todo-narrow');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot('todo');
+  // Delete asks first; Cancel keeps it.
+  await button('Delete Second').click();
+  const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await confirm.waitFor({ state: 'detached' });
+  assert.ok((await open()).includes('Second'));
+  await button('Delete Second').click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
+  await button('Delete First').click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByTestId('todo-empty-done').waitFor();
+  // A bad call is refused: the window's own call needs confirm: true.
+  const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
+  assert.equal(bad.ok, false);
 }
 
 // ---- Reorder agents (milestone 13) ----

@@ -17,6 +17,7 @@ export const AVAILABLE: { group: string; id: Capability; label: string; help: st
   { group: 'Memory', id: 'remember', label: 'Remember', help: 'Save facts for later tasks' },
   { group: 'Memory', id: 'recall', label: 'Recall', help: 'Search its own memory' },
   { group: 'Memory', id: 'edit_memory', label: 'Edit memory', help: 'Change and delete its own' },
+  { group: 'Project', id: 'read_todos', label: 'Read to-dos', help: "This project's to-do list" },
   { group: 'Project', id: 'update_project_doc', label: 'Edit the project doc', help: 'Every agent is given it' },
 ];
 export const MODE: Record<AccessMode, string> = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
