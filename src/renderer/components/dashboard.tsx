@@ -41,6 +41,8 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         {reorder.items.map((a) => (
           <ReorderRow key={a.id} r={reorder} agent={a}>
             <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
+              aria-haspopup="menu" aria-expanded={menuFor === a.id} title="Right-click, or press the Menu key or Shift+F10, for actions"
+              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
               onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
               <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
               <small className="clip">{a.templateConfig.name}</small>
@@ -73,11 +75,11 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   );
 }
 
-/** A "⋯" button (also opened by right-clicking the row) with one item, Delete. Escape or a click elsewhere closes it. */
+/** The row menu with one item, Delete. Opened by right-click, or the ContextMenu key / Shift+F10 on the focused row. Escape or a click elsewhere closes it. */
 function AgentMenu({ agent, open, setOpen, onDelete }: { agent: AgentInstance; open: boolean; setOpen: (o: boolean) => void; onDelete: () => void }) {
   const wrap = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const idle = agent.status === 'idle';
+  const backToRow = () => wrap.current?.parentElement?.querySelector<HTMLElement>('.item')?.focus();
   useEffect(() => {
     if (!open) return;
     wrap.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
@@ -86,9 +88,7 @@ function AgentMenu({ agent, open, setOpen, onDelete }: { agent: AgentInstance; o
     return () => document.removeEventListener('mousedown', away);
   }, [open]);
   return (
-    <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
-      <button ref={trigger} type="button" className="agent-menu-btn" aria-label={`Actions for ${agent.name}`} aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen(!open)}>⋯</button>
+    <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); backToRow(); } }}>
       {open && (
         <div role="menu" aria-label={`${agent.name} actions`} className="menu-pop">
           <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
