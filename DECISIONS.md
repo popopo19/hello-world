@@ -10,6 +10,16 @@ Choices the spec does not cover, or where you settled an ambiguity.
 ## Duplicate an agent in the library (2026-12-12)
 - **A copy is a new, unlinked library agent.** It has the same settings and permissions, its own first version, and the name "<name> copy" (then "copy 2", "copy 3"). No agents, runs or usage are copied, and nothing new is granted. Window-only; hidden (blank-agent) templates cannot be duplicated.
 
+## Import your own .gguf (2026-12-12, backend; `src/core/ollama-import.ts`)
+- **Window-only, path stays in main.** The native picker runs in the main process; the window gets a single-use opaque token, never the path. No MCP, agent or YOLO path; a test checks agent-facing code never mentions it.
+- **The file is checked twice.** At pick and again at start: `lstat` (no links, regular file only), the same checks as Extra read access (home, login folders, app data folder, secret-looking names), opened with `O_NOFOLLOW`, the first 4 bytes must be `GGUF`, and the inode, size and modified time must match the pick.
+- **Only loopback, streamed.** The sha256 is computed by streaming, then the file is streamed to `POST /api/blobs/sha256:<digest>` (skipped if `HEAD` says Ollama has it), then `POST /api/create` with `{model, files: {"<name>.gguf": digest}, stream: true}`. Never read whole, never executed, never sent anywhere but 127.0.0.1. 60 s without progress counts as stalled.
+- **Token rules.** Single use. A bad name, an existing name, too little disk or a stopped server leave it valid so the window can fix that and call again; anything else uses it up.
+- **Names.** Lowercase `[a-z0-9._-]`, at most one `:tag`, 64 characters, no slashes. An existing name asks first (`NAME_EXISTS`, then `overwrite: true`).
+- **Cancel and failure.** A model this import began creating is removed again; a model that already existed (overwrite) is never removed. The user's `.gguf` is never changed or deleted.
+- **Disk.** Needs file size plus 64 MB free where the server keeps models: the user's own Ollama (`OLLAMA_MODELS` or `~/.ollama/models`) or `<data dir>/ollama/models`. Models imported into the app's store go when the user removes local models and Ollama.
+- **No template option.** Files without a chat template are reported honestly (`note` in the result when tools are not supported); the app does not set a template.
+
 ## Ollama install (settled with you, 2026-12-12)
 - **Same-release checksums are acceptable.** The checksum comes from the same release as the archive, and the dialog says so.
 - **The latest release is installed, with its exact version pinned in the dialog.** The installer refuses if the fresh plan differs from the version and checksum you approved.

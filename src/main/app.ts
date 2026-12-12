@@ -10,6 +10,8 @@ import { LocalServer } from '../core/localserver';
 import { createOllamaInstaller } from '../core/ollama-install';
 import { createOllamaRemover } from '../core/ollama-remove';
 import { createOllamaModelManager } from '../core/ollama-models';
+import { createOllamaImporter } from '../core/ollama-import';
+import { ollamaModelsDir } from '../core/ollama-curated';
 import { findBinary } from '../core/runtime/install';
 import { createHandlers, dispatch } from './handlers';
 import { ApiKeys, type Cipher } from './keys';
@@ -28,7 +30,7 @@ const systemCipher: Cipher = {
 interface AppOptions {
   runtimes?: Record<string, RuntimeFactory>;
   pickFolder?: (title?: string) => Promise<string | null>;
-  pickFile?: (title?: string) => Promise<string | null>;
+  pickFile?: (title?: string, extensions?: string[]) => Promise<string | null>;
   cipher?: Cipher;
   /** Writes memory summaries. */
   complete?: Completer;
@@ -96,14 +98,29 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   const ollamaInstaller = fake?.installer ?? createOllamaInstaller({ dataDir, findBinary });
   const ollamaModels = fake?.models ?? createOllamaModelManager();
   const ollamaRemover = createOllamaRemover({ dataDir, installer: ollamaInstaller, models: ollamaModels, localServer });
+  const ollamaImporter = createOllamaImporter({
+    dataDir, models: ollamaModels,
+    // The user's own Ollama keeps its models in its own folder; one the app started or installed uses <data dir>/ollama/models.
+    ownServer: async () => {
+      const s = await localServer.status();
+      if (s.startedByApp) return false;
+      const home = path.join(dataDir, 'ollama') + path.sep;
+      return !(s.binary && s.binary.startsWith(home));
+    },
+    modelsDir: (own) => (own ? ollamaModelsDir() : path.join(dataDir, 'ollama', 'models')),
+    onProgress: (progress) => send({ type: 'ollama:import-progress', progress }),
+  });
   const handlers = createHandlers(core, {
-    keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover,
+    keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover, ollamaImporter,
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
     }),
-    pickFile: opts.pickFile ?? (async (title) => {
-      const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a file', properties: ['openFile'] });
+    pickFile: opts.pickFile ?? (async (title, extensions) => {
+      const r = await dialog.showOpenDialog(win, {
+        title: title ?? 'Choose a file', properties: ['openFile'],
+        ...(extensions ? { filters: [{ name: extensions.join(', '), extensions }] } : {}),
+      });
       return r.canceled ? null : r.filePaths[0] ?? null;
     }),
   });
@@ -119,6 +136,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     // Stop agents first; their sessions can be resumed next time.
     ollamaInstaller.cancel();
     ollamaModels.pullCancel();
+    ollamaImporter.cancel();
     void core.shutdown().then(() => localServer.stop().catch(() => {})).finally(() => { stopped = true; app.quit(); });
   });
   app.on('window-all-closed', () => app.quit());

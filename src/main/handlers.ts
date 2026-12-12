@@ -5,6 +5,7 @@ import type { LocalServer } from '../core/localserver';
 import type { createOllamaInstaller } from '../core/ollama-install';
 import type { OllamaModelManager } from '../core/ollama-models';
 import type { OllamaRemover } from '../core/ollama-remove';
+import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
@@ -21,7 +22,8 @@ const decisionSchema = z.discriminatedUnion('approved', [
 
 /** Arguments come from the window, so each one is checked before use. */
 export function createHandlers(app: Orchestrator, opts: {
-  keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string) => Promise<string | null>; changed: () => void;
+  keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string, extensions?: string[]) => Promise<string | null>; changed: () => void;
+  ollamaImporter?: OllamaImporter;
   localServer?: LocalServer;
   ollamaInstaller?: OllamaInstaller;
   ollamaModels?: OllamaModelManager;
@@ -49,9 +51,13 @@ export function createHandlers(app: Orchestrator, opts: {
     if (!opts.ollamaRemover) throw new Error('Removing Ollama is not available here.');
     return opts.ollamaRemover;
   };
-  const pickFile = async (title?: string) => {
+  const pickFile = async (title?: string, extensions?: string[]) => {
     if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
-    return opts.pickFile(title);
+    return opts.pickFile(title, extensions);
+  };
+  const importer = () => {
+    if (!opts.ollamaImporter) throw new Error('Importing a model file is not available here.');
+    return opts.ollamaImporter;
   };
   /** A project id (never a standalone agent's hidden one). */
   const real = (id: string) => store.getRealProject(str.parse(id)).id;
@@ -207,6 +213,20 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
       return r;
     },
+    ollamaImportPick: (...a: unknown[]) => {
+      none.parse(a);
+      // The picker runs here, in the main process; the window never sends or sees the path.
+      return importer().pick(() => pickFile('Choose a .gguf model file', ['gguf']));
+    },
+    ollamaImportStart: async (...a: unknown[]) => {
+      const [arg] = z.tuple([z.strictObject({
+        token: z.string().min(1).max(100), name: z.string().max(200), confirm: z.literal(true), overwrite: z.boolean().optional(),
+      })]).parse(a);
+      const r = await importer().start(arg);
+      opts.changed();
+      return r;
+    },
+    ollamaImportCancel: (...a: unknown[]) => { none.parse(a); importer().cancel(); },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);
