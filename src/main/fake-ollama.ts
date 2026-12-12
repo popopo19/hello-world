@@ -1,7 +1,7 @@
 // Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
-// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1.
+// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1 and FRIENDSHIP_E2E=1 are both set.
 import type { OllamaInstaller } from '../core/ollama-install';
-import type { OllamaModelManager } from '../core/ollama-models';
+import { validateModelName, type OllamaModelManager } from '../core/ollama-models';
 import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
 type ModelManager = OllamaModelManager;
 
@@ -67,12 +67,12 @@ export function createFakeOllama() {
   const stopPull = () => { if (pullTimer) clearInterval(pullTimer); pullTimer = null; };
 
   const normalize = (name: string) => (name.includes(':') ? name : `${name}:latest`);
-  const valid = (name: string) => /^[a-z0-9][a-z0-9._\-/]*(:[A-Za-z0-9._-]+)?$/i.test(name) && name.length <= 200;
+  const key = (name: string) => normalize(validateModelName(name));
 
   const models: ModelManager = {
     async list() { return [...store.values()].map((m) => ({ ...m })); },
     async show(name) {
-      const m = store.get(name);
+      const m = store.get(key(name));
       if (!m) throw new Error(`No model named ${name}.`);
       return {
         name: m.name, sizeBytes: m.sizeBytes, family: 'llama', parameterSize: '1.1B', quantization: 'Q4_0', format: 'gguf',
@@ -81,8 +81,7 @@ export function createFakeOllama() {
     },
     pull(name) {
       if (pull.phase === 'pulling') throw new Error('A download is already running.');
-      if (!valid(name)) throw new Error('That is not a valid model name.');
-      const full = normalize(name);
+      const full = key(name);
       pull = { phase: 'pulling', model: full, status: 'pulling manifest', completedBytes: 0, totalBytes: PULL_BYTES };
       let n = 0;
       const failAt = full.includes('bogus') ? 3 : -1;
@@ -108,9 +107,10 @@ export function createFakeOllama() {
       pull = { ...pull, phase: 'cancelled', status: 'cancelled' };
     },
     async remove(name) {
-      const m = store.get(name);
+      const k = key(name);
+      const m = store.get(k);
       if (!m) throw new Error(`No model named ${name}.`);
-      store.delete(name);
+      store.delete(k);
       return { freedBytes: m.sizeBytes };
     },
   };

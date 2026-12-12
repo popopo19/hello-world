@@ -29,7 +29,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);

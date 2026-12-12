@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { OllamaModelDetails, OllamaModelInfo, OllamaPullState } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
@@ -16,8 +16,16 @@ export function OllamaModels() {
   const [error, setError] = useState('');
   const { busy, act } = useAction();
 
-  const load = async () => {
-    try { setModels(await api.ollamaModelList()); setError(''); } catch (e) { setError((e as Error).message); }
+  const latest = useRef(0);
+  // Only the newest call may change the screen, so overlapping loads cannot overwrite newer data.
+  // keepError: a successful refresh must not hide a failure message that is already shown.
+  const load = async (keepError = false) => {
+    const mine = ++latest.current;
+    try {
+      const list = await api.ollamaModelList();
+      if (mine !== latest.current) return;
+      setModels(list); if (!keepError) setError('');
+    } catch (e) { if (mine === latest.current) setError((e as Error).message); }
   };
   useEffect(() => {
     void load();
@@ -52,9 +60,13 @@ export function OllamaModels() {
   };
 
   const remove = (m: OllamaModelInfo) => act(async () => {
-    await api.ollamaModelDelete({ confirm: true, name: m.name });
-    setToDelete(null);
-    await load();
+    try {
+      await api.ollamaModelDelete({ confirm: true, name: m.name });
+    } finally {
+      // Success or failure: close the dialog and refresh the list. A failure's message is shown by act().
+      setToDelete(null);
+      await load(true);
+    }
   });
 
   return <>

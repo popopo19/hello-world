@@ -86,8 +86,8 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     notify(agent, run.status === 'succeeded' ? `${agent.name} is done` : `${agent.name} could not finish`, run.output || run.error || '');
   });
 
-  // Window tests set this to use in-memory fakes: no download, no real server.
-  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' ? (await import('./fake-ollama')).createFakeOllama() : null;
+  // Window tests set both variables to use in-memory fakes: no download, no real server. One alone does nothing.
+  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' && process.env.FRIENDSHIP_E2E === '1' ? (await import('./fake-ollama')).createFakeOllama() : null;
   const localServer = new LocalServer({
     dataDir, settings: core.settings,
     ...(fake ? { fetch: fake.server.fetch, spawn: fake.server.spawn, findBinary: fake.server.findBinary } : {}),
