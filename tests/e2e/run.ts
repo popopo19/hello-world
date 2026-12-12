@@ -964,6 +964,7 @@ try {
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('reorder agents by dragging the whole row with the mouse; a click still opens it; order kept', reorderAgentsMouseTest);
+  await step('dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip', reorderMenuDragTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
@@ -1673,4 +1674,32 @@ async function reorderAgentsMouseTest() {
   await page.locator('.side .nav', { hasText: 'sample' }).click();
   await row(0).waitFor();
   assert.deepEqual(await names(), after);
+}
+
+// A mouse drag that starts on a button inside the open agent menu must not drag the row.
+async function reorderMenuDragTest() {
+  const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
+  const row = (i: number) => page.getByTestId('agent-row').nth(i);
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await row(0).waitFor();
+  const before = await names();
+  assert.ok(before.length >= 2);
+  assert.equal(await page.locator('[data-testid=agent-row] [title]').count(), 0); // no hint tooltip
+  await row(0).locator('.item').click({ button: 'right' });
+  const item = row(0).getByRole('menuitem', { name: 'Delete' });
+  await item.waitFor();
+  const from = (await item.boundingBox())!;
+  const to = (await row(before.length - 1).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 2, from.y + from.height / 2 + 6, { steps: 3 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 3, { steps: 8 });
+  await page.mouse.move(to.x + to.width / 2 + 2, to.y + to.height - 2, { steps: 3 });
+  assert.equal(await page.locator('.agent-row.dragging').count(), 0);
+  assert.equal(await page.locator('.agent-row.drop-before, .agent-row.drop-after').count(), 0);
+  await page.mouse.up();
+  await page.waitForTimeout(300); // give a wrongly started drag time to save
+  assert.deepEqual(await names(), before);
+  assert.equal(await page.locator('.agent-row.dragging').count(), 0);
+  await page.keyboard.press('Escape');
 }

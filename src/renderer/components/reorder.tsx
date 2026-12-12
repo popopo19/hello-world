@@ -86,15 +86,9 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
 
 export type Reorder<T extends Named> = ReturnType<typeof useReorder<T>>;
 
-const Grip = () => (
-  <svg viewBox="0 0 14 14" aria-hidden="true">
-    {[3.5, 10.5].flatMap((x) => [2.5, 7, 11.5].map((y) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.3" />))}
-  </svg>
-);
-
-/** One row: a drag handle next to the row's own content (which stays exactly as it was). */
-export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row', wholeRow = false }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string; wholeRow?: boolean }) {
-  const rowRef = useRef<HTMLDivElement>(null);
+/** One row that drags as a whole; the row's own content stays exactly as it was. */
+export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row' }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string }) {
+  const fromMenu = useRef(false);
   const pos = r.items.findIndex((a) => a.id === agent.id);
   const cls = ['agent-row', r.dragId === agent.id && 'dragging', r.over?.id === agent.id && r.dragId !== agent.id && (r.over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
   const keys = (e: React.KeyboardEvent) => {
@@ -102,32 +96,19 @@ export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agen
     e.preventDefault();
     r.move(agent.id, pos + (e.key === 'ArrowUp' ? -1 : 1));
   };
-  if (wholeRow) {
-    // No handle: the whole row drags, and a plain click still opens it. Alt+Up/Down works on the row's focused button.
-    return (
-      <div ref={rowRef} className={`${cls} whole-row`} data-testid={testId} data-handle-for={agent.id} draggable
-        onDragStart={(e) => {
-          if ((e.target as HTMLElement).closest?.('.agent-menu')) { e.preventDefault(); return; }
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', agent.id);
-          r.start(agent.id);
-        }}
-        onDragEnd={r.endDrag}
-        onKeyDown={keys}
-        onDragOver={(e) => {
-          if (!r.dragId) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          const box = e.currentTarget.getBoundingClientRect();
-          r.setOver({ id: agent.id, after: e.clientY > box.top + box.height / 2 });
-        }}
-        onDrop={(e) => { e.preventDefault(); r.drop(); }}>
-        {children}
-      </div>
-    );
-  }
+  // No handle: the whole row drags, and a plain click still opens it. Alt+Up/Down works on the row's focused button.
   return (
-    <div ref={rowRef} className={cls} data-testid={testId}
+    <div className={`${cls} whole-row`} data-testid={testId} data-handle-for={agent.id} draggable
+      onMouseDownCapture={(e) => { fromMenu.current = !!(e.target as HTMLElement).closest?.('.agent-menu'); }}
+      onDragStart={(e) => {
+        // The drag event's target is the row itself, so remember where the press began.
+        if (fromMenu.current || (e.target as HTMLElement).closest?.('.agent-menu')) { e.preventDefault(); return; }
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', agent.id);
+        r.start(agent.id);
+      }}
+      onDragEnd={r.endDrag}
+      onKeyDown={keys}
       onDragOver={(e) => {
         if (!r.dragId) return;
         e.preventDefault();
@@ -136,17 +117,6 @@ export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agen
         r.setOver({ id: agent.id, after: e.clientY > box.top + box.height / 2 });
       }}
       onDrop={(e) => { e.preventDefault(); r.drop(); }}>
-      <button type="button" className="drag-handle" data-testid="drag-handle" data-handle-for={agent.id} draggable
-        aria-label={`Drag to reorder ${agent.name}`}
-        title="Drag to reorder, or press Alt+Up / Alt+Down"
-        onDragStart={(e) => {
-          e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', agent.id);
-          if (rowRef.current) e.dataTransfer.setDragImage(rowRef.current, 12, 12);
-          r.start(agent.id);
-        }}
-        onDragEnd={r.endDrag}
-        onKeyDown={keys}><Grip /></button>
       {children}
     </div>
   );
