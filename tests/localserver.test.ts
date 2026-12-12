@@ -4,7 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { migrate } from '../src/core/db';
-import { LocalServer, hostOf, isLoopbackHost, isLoopbackUrl, type ChildLike } from '../src/core/localserver';
+import { LocalServer, isLoopbackHost, isLoopbackUrl, type ChildLike } from '../src/core/localserver';
 import { SettingsStore } from '../src/core/settings';
 import { Store } from '../src/core/store';
 import { createHandlers, dispatch } from '../src/main/handlers';
@@ -48,16 +48,12 @@ describe('loopback checks', () => {
     for (const h of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com', '127.0.0.1.evil.com', '128.0.0.1', '127.0.0.256', '::', '::ffff:10.0.0.1', '', 'localhost.evil.com', '127.1'])
       expect(isLoopbackHost(h), h).toBe(false);
   });
-  it('reads the host out of an address', () => {
-    expect(hostOf('http://localhost:11434/v1')).toBe('localhost');
-    expect(hostOf('[::1]:11434')).toBe('[::1]');
-    expect(hostOf('0.0.0.0:11434')).toBe('0.0.0.0');
-    expect(hostOf('http://user@evil.com:1/x')).toBe('evil.com');
-    expect(isLoopbackUrl('http://127.0.0.1:11434/v1')).toBe(true);
-    expect(isLoopbackUrl(':11434')).toBe(true);
-    expect(isLoopbackUrl('http://0.0.0.0:11434')).toBe(false);
-    expect(isLoopbackUrl('http://127.0.0.1@evil.com/')).toBe(false);
-    expect(isLoopbackUrl('http://192.168.1.2:11434')).toBe(false);
+  it('checks the host of an address', () => {
+    for (const u of ['http://127.0.0.1:11434/v1', ':11434', 'localhost:11434', '[::1]:11434', 'http://localhost:11434/v1'])
+      expect(isLoopbackUrl(u), u).toBe(true);
+    for (const u of ['http://0.0.0.0:11434', 'http://127.0.0.1@evil.com/', '127.0.0.1@evil.com', 'http://192.168.1.2:11434',
+      'http://evil.com\\@127.0.0.1/', 'http://127.0.0.1\\@evil.com', 'http://localhost.evil.com/', 'localhost.evil.com:11434', ''])
+      expect(isLoopbackUrl(u), u).toBe(false);
   });
 });
 
@@ -131,13 +127,27 @@ describe('local server', () => {
     await expect(s.server.start()).rejects.toThrow(/not installed/);
   });
 
+  it('upgrades only an app-made ollama entry that lacks the free flag', async () => {
+    const mk = (baseUrl: string) => {
+      const s = setup();
+      s.settings.set({ ...s.settings.get(), servers: [{ id: 'ollama', name: 'Ollama (local)', baseUrl, free: false }] });
+      return s;
+    };
+    const own = mk('http://localhost:11434/v1');
+    await own.server.status();
+    expect(own.settings.get().servers[0]!.free).toBe(true);
+    const custom = mk('http://localhost:9999/v1');
+    await custom.server.status();
+    expect(custom.settings.get().servers[0]!.free).toBe(false);
+  });
+
   it('registers the ollama server once, and never twice', async () => {
     const s = setup();
     expect(s.settings.get().servers).toEqual([]);
     await s.server.status();
     await s.server.status();
     await s.server.start();
-    expect(s.settings.get().servers).toEqual([{ id: 'ollama', name: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1' }]);
+    expect(s.settings.get().servers).toEqual([{ id: 'ollama', name: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', free: true }]);
     await s.server.stop();
     const missing = setup({ binary: null });
     await missing.server.status();

@@ -1,12 +1,10 @@
 import { z } from 'zod';
 import type { Settings } from '../shared/types';
 import type { Store } from './store';
-import { isLoopbackHost } from './localserver';
+import { isLoopbackUrl } from './localserver';
 
-/** A full URL whose host is on this computer (uses the shared check in localserver.ts). */
-export function isLoopbackUrl(url: string): boolean {
-  try { return isLoopbackHost(new URL(url).hostname); } catch { return false; }
-}
+// The one loopback check lives in localserver.ts.
+export { isLoopbackUrl };
 
 const price =z.strictObject({ input: z.number().min(0), output: z.number().min(0), cached: z.number().min(0) });
 

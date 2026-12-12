@@ -10,7 +10,7 @@ import type { SettingsStore } from './settings';
 export const OLLAMA_HOST = '127.0.0.1:11434';
 export const OLLAMA_URL = `http://${OLLAMA_HOST}`;
 /** Where the app registers it as a model server (see SettingsStore). */
-export const OLLAMA_SERVER = { id: 'ollama', name: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1' } as const;
+export const OLLAMA_SERVER = { id: 'ollama', name: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', free: true } as const;
 /**
  * Tokens of context Ollama gives each model. Ollama's own default is small (a few thousand), which is too little for
  * an agent that reads files; 16384 is a modest fixed value. More costs memory in proportion.
@@ -36,19 +36,16 @@ export function isLoopbackHost(host: string): boolean {
   return parts.every((n) => n <= 255) && parts[0] === 127;
 }
 
-/** The host part of an address such as "http://host:1234/v1", "host:1234", "[::1]:1234" or ":1234". Empty = none given. */
-export function hostOf(address: string): string {
-  let a = address.trim();
-  a = a.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '');
-  if (a.startsWith('[')) return a.slice(0, a.indexOf(']') + 1);
-  if ((a.match(/:/g) ?? []).length > 1) return a; // a bare IPv6 address
-  return a.replace(/:\d*$/, '');
-}
-
-/** A server marked "local" must be on this machine. An empty host (":11434") means the default, which is loopback. */
+/**
+ * A server marked "local" must be on this machine. Parsed with the URL parser, so what we check is what a request
+ * would connect to. A backslash is refused outright (parsers disagree on it). ":11434" (no host) means the default,
+ * which is loopback.
+ */
 export function isLoopbackUrl(address: string): boolean {
-  const host = hostOf(address);
-  return host === '' || isLoopbackHost(host);
+  const a = address.trim();
+  if (a.includes('\\')) return false;
+  if (/^:\d*(\/.*)?$/.test(a)) return true;
+  try { return isLoopbackHost(new URL(a.includes('://') ? a : 'http://' + a).hostname); } catch { return false; }
 }
 
 export interface ChildLike {
@@ -101,7 +98,14 @@ export class LocalServer {
 
   private register(): void {
     const current = this.o.settings.get();
-    if (current.servers.some((s) => s.id === OLLAMA_SERVER.id)) return;
+    const existing = current.servers.find((s) => s.id === OLLAMA_SERVER.id);
+    if (existing) {
+      // Upgrade only the entry the app made itself (same name and default address) that predates the free flag.
+      if (!existing.free && existing.name === OLLAMA_SERVER.name && existing.baseUrl === OLLAMA_SERVER.baseUrl) {
+        this.o.settings.set({ ...current, servers: current.servers.map((s) => (s === existing ? { ...s, free: true } : s)) });
+      }
+      return;
+    }
     this.o.settings.set({ ...current, servers: [...current.servers, { ...OLLAMA_SERVER }] });
   }
 
