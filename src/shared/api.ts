@@ -93,6 +93,19 @@ export interface Api {
   standaloneYoloList(): YoloAgent[];
   /** Turning on needs confirm === true. Independent of every project's YOLO. Returns the agents with YOLO on. */
   standaloneYoloSet(id: string, on: boolean, confirm?: boolean): YoloAgent[];
+  /** The local Ollama server (window only; agents never see it). Takes no arguments. */
+  localServerStatus(): LocalServerStatus;
+  /** Starts it unless one already answers on 127.0.0.1:11434. Refused if OLLAMA_HOST points off this machine. */
+  localServerStart(): LocalServerStatus;
+  /** Stops only a server this app started. */
+  localServerStop(): LocalServerStatus;
+}
+
+export interface LocalServerStatus {
+  state: 'not-installed' | 'installed' | 'running';
+  /** Only a server the app started is stopped by it. */
+  startedByApp: boolean;
+  binary: string | null;
 }
 
 export type ApiResult = { ok: true; value: unknown } | { ok: false; error: string };

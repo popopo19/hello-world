@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Orchestrator } from '../core/orchestrator';
 import { parsePermissions, parseTemplate } from '../core/permissions/capabilities';
+import type { LocalServer } from '../core/localserver';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
@@ -16,8 +17,14 @@ const decisionSchema = z.discriminatedUnion('approved', [
 /** Arguments come from the window, so each one is checked before use. */
 export function createHandlers(app: Orchestrator, opts: {
   keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string) => Promise<string | null>; changed: () => void;
+  localServer?: LocalServer;
 }): Handlers {
   const { store } = app;
+  const none = z.tuple([]);
+  const local = () => {
+    if (!opts.localServer) throw new Error('The local server is not available here.');
+    return opts.localServer;
+  };
   const pickFile = async (title?: string) => {
     if (!opts.pickFile) throw new Error('Choosing a file is not available here.');
     return opts.pickFile(title);
@@ -133,6 +140,9 @@ export function createHandlers(app: Orchestrator, opts: {
       if (turnOn && z.boolean().optional().parse(confirm) !== true) throw new Error('Turning on YOLO mode needs the user to confirm.');
       return app.setStandaloneYolo(agent, turnOn);
     },
+    localServerStatus: (...a: unknown[]) => { none.parse(a); return local().status(); },
+    localServerStart: (...a: unknown[]) => { none.parse(a); return thenChanged(local().start()); },
+    localServerStop: (...a: unknown[]) => { none.parse(a); return thenChanged(local().stop()); },
     branchChanges: async (id) => {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);

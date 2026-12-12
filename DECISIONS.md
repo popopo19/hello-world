@@ -217,3 +217,10 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Landing page.** The Dashboard is the landing page; the window opens on it every launch.
 - **Dashboard activity.** Agent rows show status only, no activity text.
 - **Budget warning.** Shown from 80% of a budget (`NEAR = 0.8` in `src/renderer/overview.ts`, tested in `tests/overview.test.ts`).
+
+## Local Ollama server, step 1 (2026-12-12)
+- **Window only.** `src/core/localserver.ts` is reached through `localServerStatus`, `localServerStart` and `localServerStop` (no arguments; extra arguments are refused). There is no MCP tool, and no orchestrator, agent, runtime, sandbox or YOLO path uses it. It is never named in a prompt, tool result or error shown to an agent. A test greps the agent-facing code for it.
+- **Running it.** The program is the user's own `ollama` (found with `findBinary`, never modified), else `<data dir>/ollama/bin/ollama`. It is started unsandboxed from the main process as `ollama serve` with `OLLAMA_HOST=127.0.0.1:11434`, `OLLAMA_MODELS=<data dir>/ollama/models` and `OLLAMA_CONTEXT_LENGTH=16384` (a fixed value: Ollama's own default is too small for agents that read files; more context costs memory). If the inherited `OLLAMA_HOST` names a non-loopback host, it refuses to start.
+- **Already running.** If something answers `GET /api/version` on 127.0.0.1:11434, nothing is started and the state is "running" with `startedByApp: false`. The app stops only a server it started (SIGTERM, SIGKILL after 5 s), and also on quit.
+- **Loopback rule.** `isLoopbackHost(host)` and `isLoopbackUrl(address)` in `localserver.ts` accept only 127.0.0.0/8, `localhost` and `::1`. A server marked "local" must use them to refuse other addresses.
+- **Registration.** When Ollama is installed or running, status and start add the custom server `ollama` (http://localhost:11434/v1) to the settings once. If the user removes it, the next status check adds it back.

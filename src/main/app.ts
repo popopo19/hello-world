@@ -6,6 +6,7 @@ import type { Completer } from '../core/context/memory';
 import type { RuntimeFactory } from '../core/runtime/types';
 import type { AppEvent } from '../shared/api';
 import type { AgentInstance } from '../shared/types';
+import { LocalServer } from '../core/localserver';
 import { createHandlers, dispatch } from './handlers';
 import { ApiKeys, type Cipher } from './keys';
 import { seedTemplates } from './seed';
@@ -82,8 +83,9 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     notify(agent, run.status === 'succeeded' ? `${agent.name} is done` : `${agent.name} could not finish`, run.output || run.error || '');
   });
 
+  const localServer = new LocalServer({ dataDir, settings: core.settings });
   const handlers = createHandlers(core, {
-    keys, changed,
+    keys, changed, localServer,
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
@@ -103,7 +105,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     if (stopped) return;
     e.preventDefault();
     // Stop agents first; their sessions can be resumed next time.
-    void core.shutdown().finally(() => { stopped = true; app.quit(); });
+    void core.shutdown().then(() => localServer.stop().catch(() => {})).finally(() => { stopped = true; app.quit(); });
   });
   app.on('window-all-closed', () => app.quit());
   await win.loadFile(path.join(here, '../renderer/index.html'));
