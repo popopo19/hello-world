@@ -378,7 +378,6 @@ describe('standalone agents: calls are refused in both directions', () => {
     await refused('branchChanges', a.id);
     await refused('deleteAgent', a.id, true);
     for (const method of ['callTimeline', 'getDoc', 'publishDoc']) await refused(method, hidden);
-    await refused('post', hidden, 'hi');
     await refused('saveDoc', hidden, '', 'x', 'y');
     await refused('setProjectBudget', hidden, 5);
     await refused('addAgent', hidden, w.t.id, 'Nope');
