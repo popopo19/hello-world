@@ -749,6 +749,60 @@ try {
     await dialog.getByRole('button', { name: 'Delete folder' }).click();
     await side('Reader').waitFor({ state: 'detached' });
   });
+  await step('extra read access set to Never: an attempt to read a granted path is blocked with no prompt', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const panel = page.getByRole('region', { name: 'Extra read access' });
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+    await dialog.getByLabel('Name').fill('Never');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Never').waitFor();
+    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await panel.getByRole('button', { name: 'Add folder…' }).click();
+    await panel.getByText(readDir, { exact: true }).waitFor();
+    await page.locator('.perm', { hasText: 'Extra read access' }).locator('select').selectOption('deny');
+    await button('Save permissions').click();
+    await page.locator('button:disabled', { hasText: 'Save permissions' }).waitFor();
+    await panel.getByText('set to Never', { exact: false }).waitFor();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await send('access');
+    await page.getByText('All finished.').waitFor();
+    // With Never the request tool is not even offered, so the attempt fails and nothing is asked.
+    await page.locator('details.tool[data-error]', { hasText: 'request access' }).waitFor();
+    assert.equal(await page.locator('.approval').count(), 0);
+    assert.equal(await page.getByRole('region', { name: 'Approvals' }).count(), 0);
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Never?' });
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Never').waitFor({ state: 'detached' });
+  });
+  await step('Always allow on a standalone agent makes a lasting grant, and the repeat runs without asking', async () => {
+    const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    await button('Add standalone agent').click();
+    let dialog = page.getByRole('dialog', { name: 'Add standalone agent' });
+    await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+    await dialog.getByLabel('Name').fill('Lasting');
+    await dialog.getByRole('button', { name: 'Add standalone agent' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await side('Lasting').waitFor();
+    await send('command');
+    await page.locator('.approval').getByText(/Lasting is asking to run a command/).waitFor();
+    await button('Always allow echo').click();
+    await page.locator('.approval').waitFor({ state: 'detached' });
+    await page.getByText('All finished.').waitFor();
+    await page.getByRole('tab', { name: 'Permissions' }).click();
+    assert.equal(await page.getByLabel('More commands allowed without asking').inputValue(), 'echo *');
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await send('command');
+    await page.getByText('All finished.').nth(1).waitFor();
+    assert.equal(await page.locator('.approval').count(), 0);
+    await button('Delete agent…').click();
+    dialog = page.getByRole('dialog', { name: 'Delete Lasting?' });
+    await dialog.getByRole('button', { name: 'Delete folder' }).click();
+    await side('Lasting').waitFor({ state: 'detached' });
+  });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
