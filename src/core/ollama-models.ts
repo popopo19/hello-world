@@ -9,6 +9,8 @@ export interface OllamaModelManager {
   pullStatus(): OllamaPullState;
   pullCancel(): void;
   remove(name: string): Promise<{ freedBytes: number }>;
+  /** Cancels any pull; later pull() calls throw. */
+  close(): void;
 }
 
 const MAX_JSON = 4 * 1024 * 1024;
@@ -31,13 +33,15 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
 
 const IDLE: OllamaPullState = { phase: 'idle', model: null, status: '', completedBytes: 0, totalBytes: 0 };
 
-export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeof fetch } = {}): OllamaModelManager {
+export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeof fetch; stallMs?: number } = {}): OllamaModelManager {
   const baseUrl = (deps.baseUrl ?? OLLAMA_URL).replace(/\/+$/, '');
   if (!isLoopbackUrl(baseUrl)) throw new Error('Ollama address must be on this computer (loopback)');
   const doFetch = deps.fetch ?? fetch;
 
   let state: OllamaPullState = { ...IDLE };
   let controller: AbortController | null = null;
+  let closed = false;
+  const stallMs = deps.stallMs ?? 60000;
 
   async function readCapped(res: Response, cap: number): Promise<string> {
     if (!res.body) return '';
@@ -105,6 +109,7 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
 
   function pull(name: string): void {
     validateModelName(name);
+    if (closed) throw new Error('The model manager is closed');
     if (state.phase === 'pulling') throw new Error('A download is already running');
     const ctl = new AbortController();
     controller = ctl;
@@ -116,7 +121,13 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
     const layers = new Map<string, { total: number; completed: number }>();
     const live = () => controller === ctl && state.phase === 'pulling';
     const fail = (error: string) => { if (live()) state = { ...state, phase: 'error', status: 'error', error }; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const kick = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { fail('Download stalled: no data from Ollama'); ctl.abort(); }, stallMs);
+    };
     try {
+      kick();
       const res = await doFetch(baseUrl + '/api/pull', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -151,6 +162,7 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        kick();
         buf += dec.decode(value, { stream: true });
         let i: number;
         while ((i = buf.indexOf('\n')) >= 0) {
@@ -170,6 +182,8 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
     } catch (e) {
       if (ctl.signal.aborted) return;
       fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -177,6 +191,11 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
     if (state.phase !== 'pulling' || !controller) return;
     state = { ...state, phase: 'cancelled', status: 'cancelled' };
     controller.abort();
+  }
+
+  function close(): void {
+    closed = true;
+    pullCancel();
   }
 
   async function remove(name: string): Promise<{ freedBytes: number }> {
@@ -192,5 +211,5 @@ export function createOllamaModelManager(deps: { baseUrl?: string; fetch?: typeo
     return { freedBytes: found.sizeBytes };
   }
 
-  return { list, show, pull, pullStatus: () => ({ ...state }), pullCancel, remove };
+  return { list, show, pull, pullStatus: () => ({ ...state }), pullCancel, remove, close };
 }

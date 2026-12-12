@@ -8,6 +8,9 @@ let mgr: OllamaModelManager;
 let models: { name: string; size: number }[];
 let pullHandler: (req: http.IncomingMessage, res: http.ServerResponse) => void;
 let deleted: string[];
+let tagsHandler: ((req: http.IncomingMessage, res: http.ServerResponse) => void) | null;
+let deleteStatus: number;
+let port: number;
 
 const readBody = (req: http.IncomingMessage) => new Promise<string>((r) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => r(b)); });
 const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); };
@@ -15,8 +18,11 @@ const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++
 beforeEach(async () => {
   models = [{ name: 'llama3:8b', size: 4000 }];
   deleted = [];
+  tagsHandler = null;
+  deleteStatus = 200;
   pullHandler = (_q, res) => res.end();
   server = http.createServer(async (req, res) => {
+    if (req.url === '/api/tags' && tagsHandler) return tagsHandler(req, res);
     if (req.url === '/api/tags') {
       res.setHeader('content-type', 'application/json');
       return res.end(JSON.stringify({ models: models.map((m) => ({ name: m.name, size: m.size, modified_at: '2026-01-01T00:00:00Z', digest: 'abc' })) }));
@@ -31,13 +37,15 @@ beforeEach(async () => {
     }
     if (req.url === '/api/delete' && req.method === 'DELETE') {
       deleted.push(JSON.parse(await readBody(req)).model);
+      if (deleteStatus !== 200) { res.statusCode = deleteStatus; return res.end(JSON.stringify({ error: 'model not found' })); }
       return res.end();
     }
     if (req.url === '/api/pull') return pullHandler(req, res);
     res.statusCode = 404; res.end('{}');
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  mgr = createOllamaModelManager({ baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+  port = (server.address() as AddressInfo).port;
+  mgr = createOllamaModelManager({ baseUrl: `http://127.0.0.1:${port}`, stallMs: 150 });
 });
 afterEach(async () => { server.closeAllConnections(); await new Promise((r) => server.close(r)); });
 
@@ -119,6 +127,57 @@ describe('ollama model manager', () => {
     await expect(mgr.remove('a b')).rejects.toThrow();
     expect(() => mgr.pull('a..b')).toThrow();
     expect(deleted).toEqual([]);
+  });
+
+  it('fails a pull that stalls', async () => {
+    pullHandler = (_q, res) => { res.write(JSON.stringify({ status: 'pulling manifest' }) + '\n'); };
+    mgr.pull('llama3:8b');
+    await until(() => mgr.pullStatus().phase !== 'pulling');
+    expect(mgr.pullStatus()).toMatchObject({ phase: 'error' });
+    expect(mgr.pullStatus().error).toMatch(/stalled/i);
+  });
+
+  it('does not stall while data keeps arriving', async () => {
+    pullHandler = async (_q, res) => {
+      for (let i = 0; i < 5; i++) { res.write(JSON.stringify({ status: 'pulling manifest' }) + '\n'); await new Promise((r) => setTimeout(r, 80)); }
+      res.end(JSON.stringify({ status: 'success' }) + '\n');
+    };
+    mgr.pull('llama3:8b');
+    await until(() => mgr.pullStatus().phase !== 'pulling');
+    expect(mgr.pullStatus().phase).toBe('done');
+  });
+
+  it('close cancels a pull and blocks later pulls', async () => {
+    pullHandler = (_q, res) => { res.write(JSON.stringify({ status: 'pulling manifest' }) + '\n'); };
+    mgr.pull('llama3:8b');
+    await until(() => mgr.pullStatus().status === 'pulling manifest');
+    mgr.close();
+    expect(mgr.pullStatus().phase).toBe('cancelled');
+    expect(() => mgr.pull('llama3:8b')).toThrow(/closed/);
+  });
+
+  it('fails a pull with a line over 1 MB', async () => {
+    pullHandler = (_q, res) => { res.write('x'.repeat(1024 * 1024 + 10)); res.write('\n'); };
+    mgr.pull('llama3:8b');
+    await until(() => mgr.pullStatus().phase !== 'pulling');
+    expect(mgr.pullStatus()).toMatchObject({ phase: 'error' });
+    expect(mgr.pullStatus().error).toMatch(/too long/);
+  });
+
+  it('refuses a JSON response over 4 MB', async () => {
+    tagsHandler = (_q, res) => res.end('{"models":[],"pad":"' + 'x'.repeat(4 * 1024 * 1024 + 10) + '"}');
+    await expect(mgr.list()).rejects.toThrow(/too large/);
+  });
+
+  it('refuses a redirect', async () => {
+    tagsHandler = (_q, res) => { res.statusCode = 302; res.setHeader('location', `http://127.0.0.1:${port}/api/other`); res.end(); };
+    await expect(mgr.list()).rejects.toThrow();
+  });
+
+  it('reports Model not found when delete returns 404 for a listed model', async () => {
+    deleteStatus = 404;
+    await expect(mgr.remove('llama3:8b')).rejects.toThrow('Model not found');
+    expect(deleted).toEqual(['llama3:8b']);
   });
 
   it('refuses a non-loopback address', () => {
