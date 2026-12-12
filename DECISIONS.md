@@ -271,3 +271,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Theme.** Settings → Appearance: System (default), Light, Dark. Stored as `theme` in the existing app settings (no migration; old saved settings load as `system`). It applies and saves at once, and is applied when the window loads, by setting `data-theme` on `<html>`; CSS then only forces `color-scheme`, so the existing `light-dark()` tokens are reused and no new colour pair exists.
 - **To-do cap.** A project holds at most 500 to-dos, open and completed together. `Store.addTodo` refuses the 501st with a clear error. Delete buttons are labelled "Delete open to-do <title>" and "Delete completed to-do <title>".
+
+## Dashboard local-model status and project doc view (2026-12-12)
+- **Local models on the Dashboard.** A read-only card on the home page shows the local model server as Not installed, Installed (not running), or Running (started by this app or outside it, plus the model count). It uses the existing window-only `localServerStatus` and `ollamaModelList` calls; there are no start, stop or install controls there, only an "Open in Settings" link. No agent path.
+- **Project doc is read first.** The Project doc tab shows the doc as rendered Markdown (the app's safe component: no images, no raw HTML). The text box appears only after Edit; Cancel leaves it without saving. Save, Load latest, the reason field, history, Commit as PROJECT.md and permissions are unchanged.

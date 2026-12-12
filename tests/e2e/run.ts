@@ -260,9 +260,20 @@ try {
   await step('the project doc saves, warns about a conflict, and can be committed', async () => {
     await button('Project doc').click();
     const box = page.getByLabel('Project doc', { exact: true });
-    await box.fill('# sample\n\nFirst version.\n');
+    // Reading comes first: rendered Markdown, no text box until Edit is clicked.
+    assert.equal(await page.locator('textarea[aria-label="Project doc"]').count(), 0);
+    await button('Edit').click();
+    await box.fill('# sample\n\n**Bold** <b>raw</b> ![pic](http://example.invalid/x.png)\n\nFirst version.\n');
     await button('Save doc').click();
     await page.locator('.doc details', { hasText: 'First version.' }).waitFor();
+    assert.equal(await page.locator('textarea[aria-label="Project doc"]').count(), 0);
+    await page.locator('.doc-view strong', { hasText: 'Bold' }).waitFor();
+    assert.equal(await page.locator('.doc-view b, .doc-view img').count(), 0);
+    await button('Edit').click();
+    await box.fill('# sample\n\nMine.\n');
+    await button('Cancel').click();
+    await page.locator('.doc-view', { hasText: 'First version.' }).waitFor();
+    await button('Edit').click();
     await box.fill('# sample\n\nMine.\n');
     await page.evaluate(async () => {
       const bridge = (globalThis as any).friendship;
@@ -277,6 +288,8 @@ try {
     await button('Load latest').click();
     assert.match(await box.inputValue(), /Theirs/);
     await shot('doc');
+    await button('Cancel').click();
+    await page.locator('.doc-view', { hasText: 'Theirs.' }).waitFor();
     await button('Commit to main as PROJECT.md').click();
     await page.getByText(/Committed as/).waitFor();
     assert.match(fs.readFileSync(path.join(repo, 'PROJECT.md'), 'utf8'), /Theirs/);
@@ -872,7 +885,9 @@ try {
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
+  await step('Dashboard shows the local model server as running, started by the app, with a model count', () => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
+  await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -1093,6 +1108,23 @@ async function ollamaRemoveTest() {
   await button('Install Ollama').waitFor();
   assert.equal(await remove.count(), 0);
   assert.equal(fs.existsSync(path.join(dir, 'data', 'ollama')), false);
+}
+
+// The Dashboard card is read-only: a status line and a link to Settings, no start/stop buttons.
+async function homeLocalModelsTest(expected: RegExp) {
+  await button(/^Dashboard/).click();
+  const status = page.getByLabel('Local model server');
+  await status.waitFor();
+  await page.waitForFunction(({ src, flags }) => new RegExp(src, flags).test(document.querySelector('[aria-label="Local model server"]')?.textContent ?? ''), { src: expected.source, flags: expected.flags });
+  const card = page.locator('section.home-card', { has: page.getByRole('heading', { name: 'Local models' }) });
+  assert.equal(await card.getByRole('button', { name: /Start|Stop|Install/ }).count(), 0);
+  for (const width of [1100, 760]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no horizontal overflow at ${width}px`);
+  }
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await card.getByRole('button', { name: 'Open in Settings' }).click();
+  await page.getByRole('heading', { name: 'Settings' }).first().waitFor();
 }
 
 // ---- To-do list ----
