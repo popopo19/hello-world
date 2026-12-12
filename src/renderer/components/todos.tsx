@@ -47,7 +47,7 @@ export function Todos({ project }: { project: Project }) {
                   <div className="todo-actions">
                     <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>
                     <button disabled={busy} aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</button>
-                    <button disabled={busy} aria-label={`Delete ${t.title}`} onClick={() => setDeleting(t)}>Delete</button>
+                    <button disabled={busy} aria-label={`Delete open to-do ${t.title}`} onClick={() => setDeleting(t)}>Delete</button>
                   </div>
                 </div>
               </ReorderRow>
@@ -64,7 +64,7 @@ export function Todos({ project }: { project: Project }) {
                 <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>
                 <div className="todo-actions">
                   <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
-                  <button disabled={busy} aria-label={`Delete ${t.title}`} onClick={() => setDeleting(t)}>Delete</button>
+                  <button disabled={busy} aria-label={`Delete completed to-do ${t.title}`} onClick={() => setDeleting(t)}>Delete</button>
                 </div>
               </div>
             ))}

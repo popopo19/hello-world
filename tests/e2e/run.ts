@@ -867,6 +867,7 @@ try {
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
+  await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
@@ -1165,21 +1166,55 @@ async function todoTest() {
   await page.setViewportSize({ width: 1280, height: 800 });
   await shot('todo');
   // Delete asks first; Cancel keeps it.
-  await button('Delete Second').click();
+  await button('Delete open to-do Second').click();
   const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
   assert.ok((await open()).includes('Second'));
-  await button('Delete Second').click();
+  await button('Delete open to-do Second').click();
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
-  await button('Delete First').click();
+  assert.equal(await page.getByLabel('Delete open to-do First').count(), 0); // First is completed, so only the completed label exists
+  await button('Delete completed to-do First').click();
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+}
+
+// ---- Light/dark preference ----
+async function themeTest() {
+  await button('Settings').click();
+  const theme = page.getByLabel('Theme', { exact: true });
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const saved = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings.theme;
+  assert.equal(await saved(), 'system');
+  assert.equal(await theme.inputValue(), 'system');
+  await theme.selectOption('dark');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  assert.equal(await bg(), 'rgb(17, 17, 17)');
+  assert.equal(await saved(), 'dark');
+  await theme.selectOption('light');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  assert.equal(await bg(), 'rgb(250, 250, 250)');
+  assert.equal(await saved(), 'light');
+  await theme.selectOption('system');
+  await page.waitForFunction(() => !document.documentElement.dataset.theme);
+  assert.equal(await saved(), 'system');
+  // Other settings are untouched by choosing a theme.
+  assert.equal(await page.getByLabel('Messages per agent').inputValue(), '12');
+  // A saved choice is applied when the window loads.
+  await theme.selectOption('dark');
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'dark');
+  await page.reload();
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await button('Settings').click();
+  assert.equal(await page.getByLabel('Theme', { exact: true }).inputValue(), 'dark');
+  await shot('settings-dark');
+  await page.getByLabel('Theme', { exact: true }).selectOption('system');
+  await page.waitForFunction(() => !document.documentElement.dataset.theme);
 }
 
 // ---- Reorder agents (milestone 13) ----

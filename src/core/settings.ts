@@ -36,6 +36,7 @@ const schema = z.object({
     path: ['baseUrl'], message: 'A server marked "Free / runs on this computer" must use localhost, 127.x.x.x or ::1.',
   })).default([]),
   toolPaths: z.array(z.string().startsWith('/')).default([]),
+  theme: z.enum(['system', 'light', 'dark']).default('system'),
 });
 
 export class SettingsStore {

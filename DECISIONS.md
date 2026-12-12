@@ -266,3 +266,8 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Order.** Open items sort by `position`; new and reopened ones go to the bottom; `todoReorder` must list exactly the open items. Completed items follow, newest completed first.
 - **Limits.** Title 1..200 characters after trimming, details up to 5000.
 - **Database.** New table `todos` (last migration), deleted with its project (`ON DELETE CASCADE`).
+
+## Theme preference and to-do cap (2026-12-12)
+
+- **Theme.** Settings → Appearance: System (default), Light, Dark. Stored as `theme` in the existing app settings (no migration; old saved settings load as `system`). It applies and saves at once, and is applied when the window loads, by setting `data-theme` on `<html>`; CSS then only forces `color-scheme`, so the existing `light-dark()` tokens are reused and no new colour pair exists.
+- **To-do cap.** A project holds at most 500 to-dos, open and completed together. `Store.addTodo` refuses the 501st with a clear error. Delete buttons are labelled "Delete open to-do <title>" and "Delete completed to-do <title>".
