@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { OllamaModelDetails, OllamaModelInfo, OllamaPullState } from '../../shared/types';
+import type { OllamaCuratedModel, OllamaFit, OllamaModelDetails, OllamaModelInfo, OllamaPullState } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { formatBytes } from './local-server';
@@ -14,6 +14,8 @@ export function OllamaModels() {
   const [pull, setPull] = useState<OllamaPullState | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [choice, setChoice] = useState('');
+  const [curated, setCurated] = useState<{ models: OllamaCuratedModel[]; fits: Record<string, OllamaFit> } | null>(null);
   const { busy, act } = useAction();
 
   const latest = useRef(0);
@@ -30,6 +32,8 @@ export function OllamaModels() {
   useEffect(() => {
     void load();
     void api.ollamaModelPullStatus().then(setPull, () => {});
+    // The recommended list is optional: if it cannot load, the free-text box still works.
+    void api.ollamaCurated().then(setCurated, () => {});
   }, []);
 
   const active = pulling(pull);
@@ -48,10 +52,10 @@ export function OllamaModels() {
   }, [active]);
 
   const download = () => {
-    const wanted = name.trim();
+    const wanted = choice || name.trim();
     if (!wanted) return;
     setPull({ phase: 'pulling', model: wanted, status: 'Starting', completedBytes: 0, totalBytes: 0 });
-    setName('');
+    setName(''); setChoice('');
     // Resolves when the download starts or ends; the poll above shows progress and the result either way.
     api.ollamaModelPull({ confirm: true, name: wanted }).then(
       async () => { setPull(await api.ollamaModelPullStatus()); await load(); },
@@ -80,11 +84,36 @@ export function OllamaModels() {
         <button type="button" aria-label={`Delete ${m.name}`} disabled={busy || (active && pull?.model === m.name)} onClick={() => setToDelete(m)}>Delete</button>
       </li>)}
     </ul>}
+    <h4>Download a model</h4>
+    <p className="hint">Downloads contact the model registry once. Your code never leaves this computer.</p>
+    {curated && curated.models.length > 0 && <ul className="plain curated" role="radiogroup" aria-label="Recommended models">
+      {curated.models.map((m) => {
+        const fit = curated.fits[m.name];
+        return <li key={m.name} className="curated-row">
+          <label>
+            <input type="radio" name="curated-model" checked={choice === m.name} disabled={active}
+              onChange={() => { setChoice(m.name); setName(''); }} />
+            {' '}<strong>{m.label}</strong> <span className="hint">{m.name}</span>
+          </label>
+          <div className="hint">
+            Download {formatBytes(m.downloadBytes)} · needs about {m.approxMemoryGb} GB of memory · {m.note}
+          </div>
+          {fit && <div className="hint">
+            <span className={fit.diskOk === false ? 'fit-warn' : ''}>{fit.diskOk === null ? 'Disk space unknown' : fit.diskOk ? 'Disk: enough free space' : 'Disk: not enough free space'}</span>
+            {' · '}
+            <span className={fit.ramOk ? '' : 'fit-warn'}>{fit.ramOk ? 'RAM: fits' : 'RAM: may be too small'}</span>
+            {' · '}
+            {fit.gpu === 'gpu' ? 'Runs on GPU' : fit.gpu === 'cpu' ? 'Runs on CPU (slower)' : 'GPU not detected'}
+          </div>}
+        </li>;
+      })}
+    </ul>}
     <div className="key">
-      <input aria-label="Model name" placeholder="Model name, such as llama3.2" value={name} disabled={active}
-        onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !active) download(); }} />
-      <button type="button" disabled={active || !name.trim()} onClick={download}>Download model</button>
+      <input aria-label="Model name" placeholder="Other model name, such as llama3.2" value={name} disabled={active}
+        onChange={(e) => { setName(e.target.value); if (e.target.value) setChoice(''); }} onKeyDown={(e) => { if (e.key === 'Enter' && !active) download(); }} />
+      <button type="button" disabled={active || !(choice || name.trim())} onClick={download}>Download model</button>
     </div>
+    {name.trim() && <p className="hint fit-warn">This model may not support tools, which agents need. No size or fit check is done for models you name yourself.</p>}
     {active && pull && <div className="install-progress">
       <progress aria-label="Model download progress" max={pull.totalBytes || undefined} value={pull.totalBytes ? pull.completedBytes : undefined} />
       <span className="hint">{pull.model}: {pull.status || 'Downloading'}

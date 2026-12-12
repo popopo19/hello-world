@@ -47,6 +47,8 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .center { text-align: center; margin: auto; }
 .warn { color: var(--bad); margin: 12px 0 8px; }
+.fit-warn { color: var(--wait); } /* wait on panel is checked in scripts/contrast.mjs */
+.curated-row { margin: 0 0 10px; }
 .banner.recovery { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--bad); background: var(--bad-bg); border-radius: var(--r-lg); }
 .banner.recovery .md, .banner.recovery p { display: inline; margin: 0; }
 [hidden] { display: none !important; }
