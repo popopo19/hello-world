@@ -208,4 +208,13 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (project_id, name)
   );
   `,
+  // To-dos get an In progress column: status is open, in_progress or done. Existing open/done rows keep their meaning; done mirrors status.
+  `
+  ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
+  UPDATE todos SET status = CASE WHEN done = 1 THEN 'done' ELSE 'open' END;
+  `,
+  // Which agent last changed a to-do (NULL = the user).
+  `
+  ALTER TABLE todos ADD COLUMN last_changed_agent TEXT;
+  `,
 ];

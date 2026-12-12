@@ -62,8 +62,10 @@ export interface Api {
   todoAdd(req: { projectId: string; title: string; details?: string }): Todo;
   todoEdit(req: { id: string; title: string; details: string }): Todo;
   todoDelete(req: { id: string; confirm: true }): void;
-  /** ids must be exactly the project's open to-dos, each once. Returns the whole list. */
-  todoReorder(req: { projectId: string; ids: string[] }): Todo[];
+  /** ids must be exactly the project's to-dos in that column ('open' unless given), each once. Returns the whole list. */
+  todoReorder(req: { projectId: string; ids: string[]; status?: 'open' | 'in_progress' }): Todo[];
+  /** Moves to the bottom of the open, in-progress or completed column. Completing records the time. */
+  todoMove(req: { id: string; status: 'open' | 'in_progress' | 'done' }): Todo;
   todoComplete(id: string): Todo;
   /** Goes to the bottom of the open list. */
   todoReopen(id: string): Todo;

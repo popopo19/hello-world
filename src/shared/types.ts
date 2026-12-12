@@ -6,6 +6,7 @@ export const CAPABILITIES = [
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
   'update_project_doc', 'read_todos', 'read_project_files', 'write_project_files',
+  'edit_todos',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -175,9 +176,15 @@ export interface CallTimeline {
 export interface MemoryEntry {
   id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
 }
-/** A project's to-do list item. Written by the user in the window; agents can only read it. */
+export const TODO_STATUSES = ['open', 'in_progress', 'done'] as const;
+export type TodoStatus = (typeof TODO_STATUSES)[number];
+/** A project's to-do list item. The user edits it in the window; agents with "Edit to-dos" may change it (never delete). */
 export interface Todo {
-  id: string; projectId: string; title: string; details: string; position: number; done: boolean; createdAt: number; completedAt: number | null;
+  id: string; projectId: string; title: string; details: string; position: number;
+  /** True when status is 'done'. */
+  done: boolean; status: TodoStatus; createdAt: number; completedAt: number | null;
+  /** The agent that last changed it, or null when the user did. */
+  lastChangedByAgent: string | null;
 }
 /** Files the user keeps for one project, in an app-owned folder (not in the repo). Agents reach them only through gated tools. */
 export interface ProjectFileInfo {
