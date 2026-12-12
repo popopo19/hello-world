@@ -1,5 +1,7 @@
 // Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
 // Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1 and FRIENDSHIP_E2E=1 are both set.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { OllamaInstaller } from '../core/ollama-install';
 import { validateModelName, type OllamaModelManager } from '../core/ollama-models';
 import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
@@ -13,14 +15,17 @@ const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 1
 
 export function createFakeOllama() {
   // ----- installer -----
-  let installed = false;
+  // "Installed" means the fake binary file exists in <data dir>/ollama, so the real remover can delete it.
+  const dataDir = process.env.FRIENDSHIP_DATA_DIR ?? '';
+  const fakeBinary = join(dataDir, 'ollama', 'bin', 'ollama');
+  const isInstalled = () => dataDir !== '' && existsSync(fakeBinary);
   let state: OllamaInstallState = { phase: 'idle', receivedBytes: 0, totalBytes: 0 };
   let timer: NodeJS.Timeout | null = null;
   let finish: (() => void) | null = null;
   let running: Promise<void> = Promise.resolve();
 
-  const plan = (): OllamaInstallPlan => installed
-    ? { alreadyInstalled: true, binaryPath: '/fake/ollama' }
+  const plan = (): OllamaInstallPlan => isInstalled()
+    ? { alreadyInstalled: true, binaryPath: fakeBinary }
     : {
       alreadyInstalled: false, version: FAKE_PLAN.version, sha256: FAKE_PLAN.sha256, sizeBytes: FAKE_PLAN.sizeBytes,
       diskNeededBytes: FAKE_PLAN.sizeBytes * 8, url: 'https://github.com/ollama/ollama/fake', hosts: ['github.com'],
@@ -30,7 +35,7 @@ export function createFakeOllama() {
   const installer: OllamaInstaller = {
     async plan() { return plan(); },
     async start(expected) {
-      if (installed) throw new Error('Ollama is already installed.');
+      if (isInstalled()) throw new Error('Ollama is already installed.');
       if (expected.version !== FAKE_PLAN.version || expected.sha256 !== FAKE_PLAN.sha256) throw new Error('The newest release changed; review it first.');
       if (state.phase === 'downloading') throw new Error('An install is already running.');
       state = { phase: 'downloading', receivedBytes: 0, totalBytes: FAKE_PLAN.sizeBytes };
@@ -41,7 +46,8 @@ export function createFakeOllama() {
         state = { phase: 'downloading', receivedBytes: Math.round(FAKE_PLAN.sizeBytes * n / INSTALL_STEPS), totalBytes: FAKE_PLAN.sizeBytes };
         if (n >= INSTALL_STEPS) {
           clearInterval(timer!); timer = null;
-          installed = true;
+          mkdirSync(join(dataDir, 'ollama', 'bin'), { recursive: true });
+          writeFileSync(fakeBinary, '#!/bin/sh\n# fake ollama for window tests\n');
           state = { phase: 'done', receivedBytes: FAKE_PLAN.sizeBytes, totalBytes: FAKE_PLAN.sizeBytes };
           finish?.();
         }
@@ -121,7 +127,7 @@ export function createFakeOllama() {
   // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
   let up = false;
   const server = {
-    findBinary: (): string | null => (installed ? '/fake/ollama' : null),
+    findBinary: (): string | null => (isInstalled() ? fakeBinary : null),
     fetch: async () => ({ ok: up }),
     spawn: () => {
       up = true;

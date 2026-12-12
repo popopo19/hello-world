@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LocalServerStatus } from '../../shared/api';
-import type { OllamaInstallPlan, OllamaInstallState } from '../../shared/types';
+import type { OllamaInstallPlan, OllamaInstallState, OllamaRemovePlan } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { OllamaModels } from './ollama-models';
@@ -63,6 +63,22 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
     );
   };
 
+  const [removePlan, setRemovePlan] = useState<OllamaRemovePlan | null>(null);
+  const [removeError, setRemoveError] = useState('');
+  const [canRemove, setCanRemove] = useState(false);
+  useEffect(() => {
+    void api.ollamaRemovePlan().then((p) => setCanRemove(p.removable), () => setCanRemove(false));
+  }, [status?.state]);
+  const openRemove = () => act(async () => { setRemoveError(''); setRemovePlan(await api.ollamaRemovePlan()); });
+  const confirmRemove = () => act(async () => {
+    try {
+      await api.ollamaRemove({ confirm: true });
+      setRemovePlan(null);
+      setCanRemove(false);
+      await refresh();
+    } catch (e) { setRemoveError((e as Error).message); }
+  });
+
   return <>
     <h3>Ollama (this computer)</h3>
     <p className="hint">Runs models on this computer, on this computer only (127.0.0.1). {status ? LABEL[status.state] : 'Checking…'}
@@ -73,7 +89,24 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Check again</button>
       {status?.state === 'not-installed' && !installing &&
         <button type="button" disabled={busy} onClick={openPlan}>Install Ollama</button>}
+      {canRemove && !installing &&
+        <button type="button" disabled={busy} onClick={openRemove}>Remove local models and Ollama</button>}
     </div>
+    {status?.state === 'not-installed' && <p className="hint">The local server is not reachable, so agents that use it cannot run until Ollama is installed again.</p>}
+    {removePlan && <Dialog title="Remove local models and Ollama" onClose={() => setRemovePlan(null)}>
+      {removePlan.removable ? <>
+        <p>This deletes the folder <code>{removePlan.folder}</code> and everything in it:</p>
+        <ul>{removePlan.items.map((i) => <li key={i}>{i}</li>)}</ul>
+        <p>Space freed: {formatBytes(removePlan.bytes)}.</p>
+        {removePlan.willStopServer && <p>The running Ollama server will be stopped first.</p>}
+        <p>An Ollama you installed yourself, and its models, are never touched.</p>
+      </> : <p>{removePlan.reason ?? 'There is nothing friendship can remove.'}</p>}
+      {removeError && <p className="warn" role="alert">{removeError}</p>}
+      <div className="actions">
+        <button type="button" onClick={() => setRemovePlan(null)}>Cancel</button>
+        <button type="button" className="primary" disabled={busy || !removePlan.removable} onClick={confirmRemove}>Remove</button>
+      </div>
+    </Dialog>
     {status?.state === 'running' && <OllamaModels />}
     {installing && install && <div className="install-progress">
       <progress aria-label="Ollama install progress" max={install.totalBytes || undefined} value={install.totalBytes ? install.receivedBytes : undefined} />
