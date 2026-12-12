@@ -90,7 +90,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' ? (await import('./fake-ollama')).createFakeOllama() : null;
   const localServer = new LocalServer({
     dataDir, settings: core.settings,
-    ...(fake ? { fetch: async () => ({ ok: true }), spawn: () => ({ kill: () => true, once: () => undefined }) } : {}),
+    ...(fake ? { fetch: fake.server.fetch, spawn: fake.server.spawn, findBinary: fake.server.findBinary } : {}),
   });
   const ollamaInstaller = fake?.installer ?? createOllamaInstaller({ dataDir, findBinary });
   const ollamaModels = fake?.models ?? createOllamaModelManager();

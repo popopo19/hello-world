@@ -339,12 +339,12 @@ try {
     assert.deepEqual(view.value.keys, ['openai']);
     assert.ok(!JSON.stringify(view).includes('sk-secret'));
     await button('Add server').click();
-    await page.getByLabel('Server id').fill('ollama');
-    await page.getByLabel('Server title').fill('Ollama');
-    await page.getByLabel('Server address').fill('http://localhost:11434/v1');
+    await page.getByLabel('Server id').last().fill('lmstudio');
+    await page.getByLabel('Server title').last().fill('LM Studio');
+    await page.getByLabel('Server address').last().fill('http://localhost:1234/v1');
     await page.getByLabel('Messages per agent').fill('12');
     await button('Save settings').click();
-    await page.getByLabel('Ollama API key').waitFor();
+    await page.getByLabel('LM Studio API key').waitFor();
     assert.equal(await page.getByLabel('Messages per agent').inputValue(), '12');
     await shot('settings');
   });
@@ -862,12 +862,15 @@ async function ollamaInstallTest() {
   await page.getByLabel('Ollama install progress').waitFor();
   await page.getByLabel('Ollama install progress').waitFor({ state: 'detached', timeout: 15_000 });
   assert.equal(await button('Install Ollama').count(), 0);
-  await page.getByText(/Installed, not running|Running/).first().waitFor();
+  await page.getByText(/Installed, not running/).first().waitFor();
   assert.equal(await page.getByText(/Installing Ollama failed/).count(), 0);
 }
 
 async function ollamaModelsTest() {
   await button('Settings').click();
+  // The fake server only answers once started.
+  await button('Start Ollama').click();
+  await page.getByText(/Running/).first().waitFor();
   await page.getByRole('heading', { name: 'Installed models' }).waitFor();
   await page.getByLabel('Details tinyllama:latest').waitFor();
   // Details.

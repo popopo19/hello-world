@@ -1,26 +1,9 @@
 // Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
 // Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1.
 import type { OllamaInstaller } from '../core/ollama-install';
-import type { OllamaInstallPlan, OllamaInstallState } from '../shared/types';
-
-// Same shapes as src/shared/types.ts (OllamaModel*, OllamaPullState), kept structural so this file stands alone.
-interface ModelInfo { name: string; sizeBytes: number; modifiedAt: string; digest: string }
-interface ModelDetails {
-  name: string; sizeBytes: number; family?: string; parameterSize?: string; quantization?: string; format?: string;
-  contextLength?: number; capabilities: string[]; license?: string;
-}
-interface PullState {
-  phase: 'idle' | 'pulling' | 'done' | 'error' | 'cancelled'; model: string | null; status: string;
-  completedBytes: number; totalBytes: number; error?: string;
-}
-interface ModelManager {
-  list(): Promise<ModelInfo[]>;
-  show(name: string): Promise<ModelDetails>;
-  pull(name: string): void;
-  pullStatus(): PullState;
-  pullCancel(): void;
-  remove(name: string): Promise<{ freedBytes: number }>;
-}
+import type { OllamaModelManager } from '../core/ollama-models';
+import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
+type ModelManager = OllamaModelManager;
 
 const GB = 1024 ** 3;
 const INSTALL_STEPS = 10, INSTALL_STEP_MS = 100; // about 1 s
@@ -28,7 +11,7 @@ const PULL_STEPS = 10, PULL_STEP_MS = 200;       // about 2 s
 const PULL_BYTES = 2 * GB;
 const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 100 * 1024 * 1024 };
 
-export function createFakeOllama(): { installer: OllamaInstaller; models: ModelManager } {
+export function createFakeOllama() {
   // ----- installer -----
   let installed = false;
   let state: OllamaInstallState = { phase: 'idle', receivedBytes: 0, totalBytes: 0 };
@@ -132,5 +115,20 @@ export function createFakeOllama(): { installer: OllamaInstaller; models: ModelM
     },
   };
 
-  return { installer, models };
+  // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
+  let up = false;
+  const server = {
+    findBinary: (): string | null => (installed ? '/fake/ollama' : null),
+    fetch: async () => ({ ok: up }),
+    spawn: () => {
+      up = true;
+      const exitHandlers: Array<() => void> = [];
+      return {
+        kill: () => { up = false; exitHandlers.forEach((h) => h()); return true; },
+        once: (event: string, h: () => void) => { if (event === 'exit') exitHandlers.push(h); },
+      };
+    },
+  };
+
+  return { installer, models, server };
 }
