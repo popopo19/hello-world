@@ -7,6 +7,10 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Committing is a grant** (`git_commit`). Without it, the agent's request to commit asks you.
 - **Arch Linux only** for now.
 
+## Ollama install (settled with you, 2026-12-12)
+- **Same-release checksums are acceptable.** The checksum comes from the same release as the archive, and the dialog says so.
+- **The latest release is installed, with its exact version pinned in the dialog.** The installer refuses if the fresh plan differs from the version and checksum you approved.
+
 ## Permissions
 - **Three states:** granted, not granted (asks), and turned off (blocked without asking).
 - **Some rules cannot be granted.** Agents never write outside their worktree, symlinks included.
