@@ -2,7 +2,16 @@ import { z } from 'zod';
 import type { Settings } from '../shared/types';
 import type { Store } from './store';
 
-const price = z.strictObject({ input: z.number().min(0), output: z.number().min(0), cached: z.number().min(0) });
+/** localhost, 127.0.0.0/8 or ::1. */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  return h === 'localhost' || h === '::1' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+export function isLoopbackUrl(url: string): boolean {
+  try { return isLoopbackHost(new URL(url).hostname); } catch { return false; }
+}
+
+const price =z.strictObject({ input: z.number().min(0), output: z.number().min(0), cached: z.number().min(0) });
 
 /** List prices per million tokens, 2026-11. Used only when a runtime does not report its own cost. */
 const PRICES: Settings['prices'] = {
@@ -26,6 +35,10 @@ const schema = z.object({
   servers: z.array(z.strictObject({
     id: z.string().regex(/^[a-z0-9-]+$/).refine((id) => !['anthropic', 'openai', 'openrouter'].includes(id), 'That name is taken.'),
     name: z.string().trim().min(1), baseUrl: z.url({ protocol: /^https?$/ }),
+    /** Free and running on this computer. Unknown price (false) is never reported as $0. */
+    free: z.boolean().default(false),
+  }).refine((s) => !s.free || isLoopbackUrl(s.baseUrl), {
+    path: ['baseUrl'], message: 'A server marked "Free / runs on this computer" must use localhost, 127.x.x.x or ::1.',
   })).default([]),
   toolPaths: z.array(z.string().startsWith('/')).default([]),
 });

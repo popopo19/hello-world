@@ -2,13 +2,14 @@ import http from 'node:http';
 import https from 'node:https';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Usage } from '../../shared/types';
+import { isLoopbackUrl } from '../settings';
 
 export interface ToolDef { name: string; description: string; schema: Record<string, unknown> }
 /** input is null if the model wrote something that is not JSON. */
 export interface ToolCall { id: string; name: string; input: Record<string, unknown> | null }
 export interface ToolOutcome { id: string; output: string; isError: boolean }
 export interface Turn { text: string; calls: ToolCall[]; usage: Usage }
-export interface ModelConfig { provider: string; model: string; apiKey?: string; baseUrl?: string }
+export interface ModelConfig { provider: string; model: string; apiKey?: string; baseUrl?: string; free?: boolean }
 
 /** A conversation with a model. Its messages are plain JSON, so they can be saved. */
 export interface Chat {
@@ -31,6 +32,7 @@ export function createChat(c: ModelConfig, system: string, tools: ToolDef[]): Ch
   if (c.provider === 'anthropic') return new AnthropicChat(c, system, tools);
   const baseUrl = c.baseUrl ?? BASE[c.provider];
   if (!baseUrl) throw new Error(`Unknown model provider "${c.provider}". Check Settings.`);
+  if (c.free && !isLoopbackUrl(baseUrl)) throw new Error(`"${c.provider}" is marked free / runs on this computer, but ${baseUrl} is not on this computer. Fix it in Settings.`);
   if (!c.baseUrl && !c.apiKey) throw new Error(`Add your ${c.provider} API key in Settings.`);
   return new OpenAiChat({ ...c, baseUrl }, system, tools);
 }
@@ -117,8 +119,8 @@ class OpenAiChat implements Chat {
       calls: (tool_calls ?? []).map((t: any): ToolCall => ({ id: t.id, name: t.function?.name, input: parseObject(t.function?.arguments) })),
       usage: {
         model: this.c.model, inputTokens: (r.usage?.prompt_tokens ?? 0) - cached, cachedTokens: cached, outputTokens: r.usage?.completion_tokens ?? 0,
-        // A server you run costs nothing. OpenRouter says what it charged.
-        costUsd: this.c.provider in BASE ? (typeof r.usage?.cost === 'number' ? r.usage.cost : null) : 0,
+        // Only a server marked free costs nothing; any other price is unknown. OpenRouter says what it charged.
+        costUsd: typeof r.usage?.cost === 'number' ? r.usage.cost : this.c.free && !(this.c.provider in BASE) ? 0 : null,
       },
     };
   }

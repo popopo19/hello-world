@@ -75,6 +75,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **API keys need a system password manager** (KWallet or GNOME Keyring). Without one the app refuses to save them, because Electron would only scramble them.
 - **A saved Anthropic or OpenAI key is also used by Claude Code or Codex,** in place of their own login.
 - **Codex works only through our tools.** Aider acts by itself, so it runs only if reading, writing and git history are allowed.
+- **Custom servers have a "Free / runs on this computer" setting (`free`, default off, 2026-12-12).** Only `free` servers report cost $0; otherwise the cost is unknown (`null`, same as Anthropic), never a made-up $0. A free server must use localhost, 127.0.0.0/8 or ::1: refused when saving settings and again when a chat starts. Old saved servers load with `free: false`.
 
 ## Activity graph (milestone 7) — SUPERSEDED: removed, see "Activity graph and restore removed" below
 _Everything in this section (graph, checkpoints, snapshots, "Restore to here", "Resume from here") no longer applies. Kept as history._

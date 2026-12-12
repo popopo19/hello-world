@@ -15,6 +15,8 @@ export interface RuntimeContext {
   provider: string;
   /** For servers the user added. */
   baseUrl?: string;
+  /** The server is marked free and runs on this computer. */
+  free?: boolean;
   permissions: PermissionSet;
   /** The user's project folder, unless the agent may never read it. Each read is still checked. */
   projectFolder?: string;

@@ -70,7 +70,7 @@ export class AiderRuntime implements RuntimeAdapter {
 }
 
 /** From lines like "Tokens: 4.2k sent, 1.1k cache hit, 310 received. Cost: $0.02 message, $0.05 session." */
-export function parseAiderUsage(text: string, c: Pick<RuntimeContext, 'model' | 'baseUrl'>) {
+export function parseAiderUsage(text: string, c: Pick<RuntimeContext, 'model' | 'baseUrl' | 'free'>) {
   const num = (s?: string) => (s ? Math.round(parseFloat(s.replaceAll(',', '')) * (/k$/i.test(s) ? 1000 : /m$/i.test(s) ? 1e6 : 1)) : 0);
   let sent = 0, received = 0, cached = 0, seen = false;
   for (const m of text.matchAll(/^Tokens: ([\d.,]+[kM]?) sent,(?: [\d.,]+[kM]? cache write,)?(?: ([\d.,]+[kM]?) cache hit,)? ([\d.,]+[kM]?) received\./gm)) {
@@ -78,5 +78,5 @@ export function parseAiderUsage(text: string, c: Pick<RuntimeContext, 'model' | 
     sent += num(m[1]); cached += num(m[2]); received += num(m[3]);
   }
   const cost = [...text.matchAll(/\$([\d.]+) session\./g)].at(-1)?.[1];
-  return seen ? { model: c.model, inputTokens: Math.max(0, sent - cached), cachedTokens: cached, outputTokens: received, costUsd: c.baseUrl ? 0 : cost ? Number(cost) : null } : null;
+  return seen ? { model: c.model, inputTokens: Math.max(0, sent - cached), cachedTokens: cached, outputTokens: received, costUsd: c.baseUrl && c.free ? 0 : cost ? Number(cost) : null } : null;
 }
