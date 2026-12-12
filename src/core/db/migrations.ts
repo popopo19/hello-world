@@ -165,4 +165,27 @@ export const MIGRATIONS: string[] = [
       AND (o.created_at < agent_instances.created_at OR (o.created_at = agent_instances.created_at AND o.id < agent_instances.id))
   );
   `,
+  // Team members become independent copies of a template's current config (own id, own permissions), not links. Members whose
+  // template is gone (deleted or hidden) are dropped; members that already have no templateId are left as they are.
+  `
+  UPDATE settings SET value = (
+    SELECT COALESCE(json_group_array(json(team.j)), '[]') FROM (
+      SELECT json_object('id', json_extract(t.value, '$.id'), 'name', json_extract(t.value, '$.name'), 'members', json((
+        SELECT COALESCE(json_group_array(json(x.j)), '[]') FROM (
+          SELECT CASE WHEN json_extract(m.value, '$.templateId') IS NULL THEN json(m.value)
+            ELSE json_patch(v.config, json_object('id',
+              lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-a' ||
+              substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6))),
+              'name', json_extract(m.value, '$.name'))) END AS j
+          FROM json_each(t.value, '$.members') m
+          LEFT JOIN agent_templates a ON a.id = json_extract(m.value, '$.templateId') AND a.archived = 0 AND a.hidden = 0
+          LEFT JOIN template_versions v ON v.template_id = a.id AND v.version = a.current_version
+          WHERE json_extract(m.value, '$.templateId') IS NULL OR v.template_id IS NOT NULL
+          ORDER BY m.key
+        ) x
+      ))) AS j
+      FROM json_each(settings.value) t ORDER BY t.key
+    ) team
+  ) WHERE key = 'teams';
+  `,
 ];

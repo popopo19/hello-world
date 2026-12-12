@@ -25,7 +25,7 @@ import { Teams } from './teams';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type ReadGrant, type Run,
-  type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
+  type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
 type Done = Extract<RuntimeEvent, { type: 'done' }>;
@@ -147,6 +147,22 @@ export class Orchestrator extends EventEmitter<Events> {
     }
   }
 
+  /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
+  private async addAgentFromConfig(projectId: string, member: TeamMember): Promise<AgentInstance> {
+    const project = this.store.getRealProject(projectId);
+    const { id: _id, ...config } = member;
+    const name = config.name;
+    if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
+    const tree = await this.workspaces.create(project, name);
+    try {
+      const template = this.store.createTemplate(config, true);
+      return this.store.createInstance({ projectId, templateId: template.id, name, ...tree });
+    } catch (e) {
+      await this.workspaces.remove(project, tree, { discardUncommitted: true });
+      throw e;
+    }
+  }
+
   /** Adds a team's agents, except any whose name the project already uses. */
   async addTeam(projectId: string, teamId: string): Promise<AgentInstance[]> {
     const team = this.teams.list().find((t) => t.id === teamId);
@@ -154,7 +170,7 @@ export class Orchestrator extends EventEmitter<Events> {
     const added: AgentInstance[] = [];
     for (const m of team.members) {
       const taken = this.store.listInstances().some((i) => i.projectId === projectId && i.name.toLowerCase() === m.name.toLowerCase());
-      if (!taken) added.push(await this.addAgent(projectId, m.templateId, m.name));
+      if (!taken) added.push(await this.addAgentFromConfig(projectId, m));
     }
     if (!added.length) throw new Error(`This project already has every agent in ${team.name}.`);
     return added;

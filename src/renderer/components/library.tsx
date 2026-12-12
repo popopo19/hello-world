@@ -2,11 +2,9 @@ import { useEffect, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentTemplate, RuntimeInfo, SettingsView, TemplateConfig, TemplateVersion } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, NumberInput, useAction, useOnce } from '../hooks';
-import { PermissionEditor } from './permissions';
+import { Dialog, useAction, useOnce } from '../hooks';
 import { TeamForm } from './team';
-import { MODELS, providersFor, warnings } from './runtime';
-import { ModelField, isLocalOllama, useToolSupport } from './model-field';
+import { ConfigFields, useConfigFields } from './config-fields';
 
 export interface Setup { runtimes: RuntimeInfo[]; view: SettingsView }
 export const loadSetup = async (): Promise<Setup> => ({ runtimes: await api.runtimes(), view: await api.getSettings() });
@@ -50,7 +48,7 @@ export function Library({ state }: { state: AppState }) {
       </section>
       {/* Keyed by version too, so saving reloads the form from what was stored. */}
       {teamId !== undefined
-        ? <TeamForm key={team ? JSON.stringify(team) : 'new'} team={team} state={state} onSaved={setTeamId} onDeleted={() => setTeamId(undefined)} />
+        ? setup && <TeamForm key={team ? JSON.stringify(team) : 'new'} team={team} state={state} setup={setup} onSaved={setTeamId} onDeleted={() => setTeamId(undefined)} />
         : setup && <TemplateForm key={template ? `${template.id}:${template.version}` : 'new'} template={template} setup={setup} onSaved={pick} onDelete={setDeleting} />}
       {deleting && <DeleteTemplate template={deleting} state={state} onClose={() => setDeleting(null)} />}
     </main>
@@ -83,7 +81,7 @@ function DeleteTemplate({ template, state, onClose }: { template: AgentTemplate;
 function TemplateForm({ template, setup, onSaved, onDelete }: {
   template?: AgentTemplate; setup: Setup; onSaved: (id: string) => void; onDelete: (t: AgentTemplate) => void;
 }) {
-  const { runtimes, view } = setup;
+  const { view } = setup;
   const initial = template ? configOf(template) : { ...blank, expectedDurationMs: view.settings.expectedDurationMin * 60_000 };
   const [form, setForm] = useState(initial);
   const [versions, setVersions] = useState<TemplateVersion[]>([]);
@@ -92,19 +90,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
   const set = (patch: Partial<TemplateConfig>) => setForm((f) => ({ ...f, ...patch }));
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
-  const runtime = runtimes.find((r) => r.id === form.runtime);
-  const providers = providersFor(runtime, view.settings);
-  const setProvider = (provider: string) => set({ provider, model: MODELS[provider]?.[1] ?? '' });
-  const setRuntime = (id: string) => {
-    set({ runtime: id });
-    const allowed = providersFor(runtimes.find((r) => r.id === id), view.settings);
-    if (!allowed.some((p) => p.id === form.provider) && allowed[0]) setProvider(allowed[0].id);
-  };
-  const local = isLocalOllama(form.provider, view.settings.servers);
-  const supportsTools = useToolSupport(local, form.model);
-  const noTools = form.runtime === 'builtin' && supportsTools === false;
-  const checking = form.runtime === 'builtin' && supportsTools === 'pending';
-  const problems = warnings(runtime, form.runtime, form.provider, form.permissions.modes, view);
+  const { noTools, checking } = useConfigFields(form, setup);
 
   useEffect(() => { if (template) void api.templateVersions(template.id).then(setVersions, () => {}); }, [template?.id]);
 
@@ -125,47 +111,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
           </select>
         )}
       </header>
-      <div className="columns">
-        <div>
-          <label className="field"><span>Name</span><input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-          <label className="field"><span>Description</span><input value={form.description} onChange={(e) => set({ description: e.target.value })} /></label>
-          <div className="pair">
-            <label className="field"><span>Runtime</span>
-              <select value={form.runtime} onChange={(e) => setRuntime(e.target.value)}>
-                {!runtime && <option value={form.runtime}>{form.runtime}</option>}
-                {runtimes.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-              </select>
-            </label>
-            <label className="field"><span>Provider</span>
-              <select value={form.provider} onChange={(e) => setProvider(e.target.value)}>
-                {!providers.some((p) => p.id === form.provider) && <option value={form.provider}>{form.provider}</option>}
-                {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-          </div>
-          <ModelField provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} supportsTools={supportsTools} />
-          {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-          <div className="pair" key={loaded}>
-            <label className="field"><span>Expected minutes</span>
-              <NumberInput required value={form.expectedDurationMs / 60_000} onChange={(n) => { if (n) set({ expectedDurationMs: n * 60_000 }); }} />
-              <small>You are told if a task takes longer.</small>
-            </label>
-            <label className="field"><span>Task budget, in dollars</span>
-              <NumberInput placeholder={view.settings.taskBudgetUsd === null ? 'No limit' : String(view.settings.taskBudgetUsd)} value={form.budget.perTaskUsd ?? null}
-                onChange={(n) => { const { perTaskUsd: _, ...rest } = form.budget; set({ budget: n ? { ...rest, perTaskUsd: n } : rest }); }} />
-              <small>It pauses and asks you at this point.</small>
-            </label>
-          </div>
-          <label className="field"><span>Instructions</span>
-            <textarea rows={14} value={form.systemPrompt} onChange={(e) => set({ systemPrompt: e.target.value })} />
-          </label>
-        </div>
-        <div>
-          <h3>Permissions</h3>
-          <p className="hint">Nothing is allowed until you allow it.</p>
-          <PermissionEditor key={loaded} value={form.permissions} onChange={(permissions) => set({ permissions })} />
-        </div>
-      </div>
+      <ConfigFields form={form} set={set} setup={setup} resetKey={loaded} />
       <footer className="row">
         <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
         <span className="links">

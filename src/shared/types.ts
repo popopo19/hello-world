@@ -38,8 +38,10 @@ export interface AgentTemplate extends TemplateConfig { id: string; version: num
 
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
 
+/** A team member is its own full copy of an agent's config (`name` is the member name). Not linked to the library. */
+export interface TeamMember extends TemplateConfig { id: string }
 /** Agents to add to a project together. */
-export interface Team { id: string; name: string; members: { templateId: string; name: string }[] }
+export interface Team { id: string; name: string; members: TeamMember[] }
 
 export interface Project {
   budgetUsd: number | null;
@@ -54,6 +56,10 @@ export interface AgentInstance {
   status: InstanceStatus;
   worktreePath: string; gitDir: string; branch: string;
   overrides: PermissionSet;
+  /** The agent's own template config (a team member's hidden copy, or the library template), for the window. Not editable here. */
+  templateConfig: TemplateConfig;
+  /** Same as templateConfig.permissions. */
+  templatePermissions: PermissionSet;
   /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
   folderKind?: FolderKind;
 }

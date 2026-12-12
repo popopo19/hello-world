@@ -122,14 +122,14 @@ export class Store {
   }
 
   // Instances
-  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides'>): AgentInstance {
+  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides' | 'templateConfig' | 'templatePermissions'>): AgentInstance {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
     this.exec(
       `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position)
        VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL))`,
       id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId);
-    return { ...i, id, status: 'idle', overrides };
+    return this.getInstance(id);
   }
   /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
   reorderInstances(projectId: string, ids: string[]): void {
@@ -144,10 +144,12 @@ export class Store {
   getInstance(id: string): AgentInstance {
     const r = this.one('SELECT * FROM agent_instances WHERE id = ? AND deleted_at IS NULL', id);
     if (!r) throw new Error(`No such agent: ${id}`);
+    const { id: _tid, version: _v, ...templateConfig } = this.getTemplate(r.template_id);
     return {
       id, projectId: r.project_id, templateId: r.template_id, name: r.name, status: r.status,
       worktreePath: r.worktree_path, gitDir: r.git_dir, branch: r.branch,
       overrides: parsePermissions(JSON.parse(r.overrides)),
+      templateConfig, templatePermissions: templateConfig.permissions,
       ...(r.folder_kind ? { folderKind: r.folder_kind } : {}),
     };
   }

@@ -5,7 +5,9 @@ import { localDay, overview } from '../src/renderer/overview';
 
 const project = (id: string, budgetUsd: number | null = null): Project => ({ id, name: id.toUpperCase(), slug: id, repoPath: '/r', defaultBranch: 'main', budgetUsd });
 const agent = (id: string, projectId: string, status: InstanceStatus): AgentInstance =>
-  ({ id, projectId, templateId: 't', name: id, status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] } });
+  ({ id, projectId, templateId: 't', name: id, status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] },
+    templatePermissions: { modes: {}, commands: [] },
+    templateConfig: { name: id, description: '', systemPrompt: '', runtime: 'fake', provider: 'x', model: 'm', permissions: { modes: {}, commands: [] }, budget: {} as never, expectedDurationMs: 0 } });
 const solo = (id: string, status: InstanceStatus): StandaloneAgent =>
   ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0, overrides: { modes: {}, commands: [] }, templatePermissions: { modes: {}, commands: [] } });
 const row = (projectId: string, day: string, costUsd: number, standalone?: true): UsageRow =>
