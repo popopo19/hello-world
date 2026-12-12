@@ -327,3 +327,8 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 ## Agent rows drag as a whole (2026-12-12)
 
 - **Choice.** The six-dot handle is gone from project agent rows. The whole row is draggable; a plain click still opens it (the browser only starts a drag after the pointer moves). A 3px accent line shows where it will drop. Alt+Up/Down on the focused row, the right-click / ContextMenu / Shift+F10 menu and the saved order are unchanged. Still no hint line under the list. To-do rows keep their handle (shared `ReorderRow`, `wholeRow` is opt-in). The window test uses a real mouse drag.
+
+## To-do drag leftovers (2026-12-12)
+- **A half-finished cross-column move says so.** If the column change worked but the reorder failed, the message says the card is now in the new column but not at the chosen place; if nothing changed, it says it was not moved. The list is always reloaded from the store afterwards, so the columns show the truth.
+- **No tooltip on the whole card.** Only the Move menu has one.
+- **Drag state resets** on window blur, drag end, drop and the mouse leaving the document; the details-text press (which turns dragging off for text selection) is restored on mouseup, blur, leaving the document, or entering the card again.

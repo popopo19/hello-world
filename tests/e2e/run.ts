@@ -1427,6 +1427,15 @@ async function todoDragTest() {
   await button('To-do').click();
   await page.getByTestId('todo-doing-row').first().waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx', 'Dy']);
+  // No tooltip over the whole card; a lost window focus mid-drag clears the drag, and the card can be dragged again.
+  assert.equal(await card('Dz').getAttribute('title'), null);
+  await mouseDrag(card('Dz'), card('Dx'), { x: 60, y: 3 }, async () => {
+    assert.equal(await page.locator('.todo-card.dragging').count(), 1);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  });
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  assert.equal(await card('Dz').getAttribute('draggable'), 'true');
   // A press on a button or the menu does not start a drag; the buttons still work.
   await card('Dx').getByRole('combobox').focus();
   await button('Done: Dx').click();
