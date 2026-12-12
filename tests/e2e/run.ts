@@ -215,7 +215,7 @@ try {
     await addAgent('Helper');
     const tree = path.join(dir, 'data/worktrees/sample/helper');
     assert.equal(await page.getByLabel('Actions for Helper').count(), 0);
-    await page.getByText('Right-click an agent (or press Shift+F10) for more.').waitFor();
+    assert.equal(await page.getByText('Right-click an agent').count(), 0);
     const row = page.locator('.agent-row .item', { hasText: 'Helper' });
     await row.focus();
     await page.keyboard.press('ContextMenu');

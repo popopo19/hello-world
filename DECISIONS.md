@@ -300,7 +300,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Add standalone agent flow matches New project (2026-12-12).** The sidebar has a "+ New standalone agent" button under the list (like "+ New project"); the dialog is "New standalone agent" with plain field hints and Cancel / "Create agent". Template-or-Blank and app-made-or-existing folder stay; "existing" opens the native picker after Create agent. All folder refusals are unchanged (main process).
 
-- **Agent row menu (2026-12-12, user to-do).** The "⋯" button is gone from project agent rows. The Delete menu opens by right-click, or by the ContextMenu key or Shift+F10 on the focused row (which shows an accent focus outline). The menu sits under the row, never wider than it. Drag and Alt+Up/Down reorder are unchanged.
+- **Agent row menu (2026-12-12, user to-do).** The "⋯" button is gone from project agent rows. The Delete menu opens by right-click, or by the ContextMenu key or Shift+F10 on the focused row (which shows an accent focus outline). The menu sits under the row, never wider than it. Drag and Alt+Up/Down reorder are unchanged. The user declined a visible hint line under the list ("Right-click an agent…"); there is none, and no text or CSS for it.
 
 ## To-do: In progress column, and agents editing to-dos (2026-12-12)
 
