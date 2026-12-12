@@ -15,6 +15,7 @@ export function Todos({ project }: { project: Project }) {
   const { busy, act } = useAction();
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
+  const [newStatus, setNewStatus] = useState<TodoStatus>('open');
   const [editing, setEditing] = useState<Todo | null>(null);
   const [deleting, setDeleting] = useState<Todo | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -83,11 +84,23 @@ export function Todos({ project }: { project: Project }) {
         <p className="hint">Things to do in this project, highest priority first. Move them between Open, In progress and Completed by dragging or with the Move menu. Agents with the “Read to-dos” permission can read this list, and with “Edit to-dos” they can change it (never delete).</p>
         <form className="todo-add" onSubmit={(e) => {
           e.preventDefault();
-          void run(async () => { await api.todoAdd({ projectId: project.id, title: title.trim(), details }); setTitle(''); setDetails(''); });
+          setError('');
+          void run(async () => {
+            const t = await api.todoAdd({ projectId: project.id, title: title.trim(), details });
+            setTitle(''); setDetails('');
+            if (newStatus !== 'open') {
+              try { await api.todoMove({ id: t.id, status: newStatus }); }
+              catch { setError(`“${t.title}” was added to Open, but could not be moved to ${newStatus === 'done' ? 'Completed' : 'In progress'}.`); }
+            }
+            setNewStatus('open');
+          });
         }}>
           <input aria-label="To-do title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea aria-label="To-do details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
-          <div className="actions"><button className="primary" disabled={busy || !title.trim()}>Add to-do</button></div>
+          <div className="actions">
+            <select aria-label="To-do status" value={newStatus} onChange={(e) => setNewStatus(e.target.value as TodoStatus)}><StatusOptions /></select>
+            <button className="primary" disabled={busy || !title.trim()}>Add to-do</button>
+          </div>
         </form>
         <div className="todo-cols">
           <TodoColumn status="open" heading="Open" label="Open to-dos" items={col('open')} empty="Nothing to do. Add something above." emptyId="todo-empty-open" rowId="todo-row" {...actions} />
@@ -115,11 +128,17 @@ export function Todos({ project }: { project: Project }) {
 function MoveSelect({ todo, busy, move }: { todo: Todo; busy: boolean; move: (id: string, s: TodoStatus) => unknown }) {
   return (
     <select className="todo-move" title="Move to another column" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value as TodoStatus)}>
-      <option value="open">Open</option>
-      <option value="in_progress">In progress</option>
-      <option value="done">Completed</option>
+      <StatusOptions />
     </select>
   );
+}
+
+function StatusOptions() {
+  return (<>
+    <option value="open">Open</option>
+    <option value="in_progress">In progress</option>
+    <option value="done">Completed</option>
+  </>);
 }
 
 interface Dnd {
@@ -213,10 +232,8 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
         <div className="todo-actions">
           {status === 'done'
             ? <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
-            : <>
-                <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>
-                <button disabled={busy} aria-label={`Edit ${t.title}`} onClick={() => onEdit(t)}>Edit</button>
-              </>}
+            : <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>}
+          <button disabled={busy} aria-label={`Edit ${t.title}`} onClick={() => onEdit(t)}>Edit</button>
           <MoveSelect todo={t} busy={busy} move={move} />
           <button disabled={busy} aria-label={`Delete ${status === 'done' ? 'completed' : status === 'open' ? 'open' : 'in-progress'} to-do ${t.title}`} onClick={() => onDelete(t)}>Delete</button>
         </div>
@@ -228,12 +245,25 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
 function EditTodo({ todo, onClose, onSaved }: { todo: Todo; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(todo.title);
   const [details, setDetails] = useState(todo.details);
+  const [status, setStatus] = useState<TodoStatus>(todo.status);
+  const [error, setError] = useState('');
   const { busy, act } = useAction();
   return (
     <Dialog title="Edit to-do" onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); void act(async () => { await api.todoEdit({ id: todo.id, title: title.trim(), details }); onSaved(); }); }}>
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        setError('');
+        void act(async () => {
+          try { await api.todoEdit({ id: todo.id, title: title.trim(), details }); }
+          catch (err) { setError((err as Error).message); return; } // keep the dialog open so nothing typed is lost
+          try { if (status !== todo.status) await api.todoMove({ id: todo.id, status }); }
+          finally { onSaved(); } // text is saved; the list reloads, so it shows what was really saved
+        });
+      }}>
         <label className="field"><span>Title</span><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={5} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
+        <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as TodoStatus)}><StatusOptions /></select></label>
+        {error && <div className="reorder-error" role="alert">{error}</div>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Save</button></div>
       </form>
     </Dialog>

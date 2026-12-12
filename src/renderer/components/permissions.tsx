@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { AccessMode, PermissionSet } from '../../shared/types';
 import { AVAILABLE, MODE } from '../labels';
 
@@ -15,15 +15,16 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
     onChange({ ...value, modes });
   };
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
   const shown = AVAILABLE.filter((c) => !q || c.label.toLowerCase().includes(q) || c.help.toLowerCase().includes(q));
   return (
     <div className="perms">
       <div className="perm-search">
-        <input type="search" aria-label="Search permissions" placeholder="Search permissions" value={query}
+        <input ref={searchRef} type="search" aria-label="Search permissions" placeholder="Search permissions" value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } }} />
-        {query && <button type="button" className="ghost" aria-label="Clear permission search" onClick={() => setQuery('')}>Clear</button>}
+        {query && <button type="button" className="ghost" aria-label="Clear permission search" onClick={() => { setQuery(''); searchRef.current?.focus(); }}>Clear</button>}
       </div>
       {q && shown.length === 0 && <p className="perm-none" role="status">No matching permissions</p>}
       {shown.map((c, i) => [
