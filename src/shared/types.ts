@@ -230,6 +230,8 @@ export interface OllamaInstallState {
   error?: string;
 }
 
+export interface OllamaCuratedModel { name: string; label: string; downloadBytes: number; approxMemoryGb: number; note: string }
+export interface OllamaFit { freeDiskBytes: number | null; totalRamBytes: number; gpu: 'gpu' | 'cpu' | 'unknown'; diskOk: boolean | null; ramOk: boolean }
 export interface OllamaModelInfo { name: string; sizeBytes: number; modifiedAt: string; digest: string }
 export interface OllamaModelDetails { name: string; sizeBytes: number; family?: string; parameterSize?: string; quantization?: string; format?: string; contextLength?: number; capabilities: string[]; license?: string }
 export interface OllamaPullState { phase: 'idle'|'pulling'|'done'|'error'|'cancelled'; model: string|null; status: string; completedBytes: number; totalBytes: number; error?: string }

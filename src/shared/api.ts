@@ -2,7 +2,7 @@ import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, BoardPost, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
-  OllamaModelInfo, OllamaModelDetails, OllamaPullState,
+  OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
 } from './types';
 
 export interface AppState {
@@ -115,6 +115,10 @@ export interface Api {
   ollamaModelPullCancel(): void;
   /** Removes a model. Needs confirm === true. */
   ollamaModelDelete(arg: { confirm: true; name: string }): { freedBytes: number };
+  /** Recommended tool-calling models, with a per-model fit check (disk, memory, GPU) for this computer. */
+  ollamaCurated(): { models: OllamaCuratedModel[]; fits: Record<string, OllamaFit> };
+  /** Whether an installed model supports tool calling; null if unknown or the server is down. */
+  ollamaCapabilities(arg: string): { supportsTools: boolean | null };
 }
 
 export interface LocalServerStatus {
