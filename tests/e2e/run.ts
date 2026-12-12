@@ -436,6 +436,39 @@ try {
     await button(/^Helper copy/).waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
   });
+  await step('permissions can be searched; hidden ones keep their values and are saved', async () => {
+    const search = page.getByLabel('Search permissions');
+    const rows = page.locator('.perms .perm');
+    const total = await rows.count();
+    const todos = page.getByLabel('Read to-dos');
+    const todosBefore = await todos.inputValue();
+    await search.fill('REMEMBER');
+    await page.locator('.perms .perm', { hasText: 'Remember' }).first().waitFor();
+    const n = await rows.count();
+    assert.ok(n >= 1 && n < total, `search should narrow the list (${n} of ${total})`);
+    for (const t of await rows.allInnerTexts()) assert.ok(/remember/i.test(t), `unexpected row: ${t}`);
+    await page.getByLabel('Remember').selectOption('deny');
+    // Description text matches too.
+    await search.fill("this project's to-do");
+    await page.getByLabel('Read to-dos').waitFor();
+    await search.fill('zzzz-nothing');
+    await page.getByText('No matching permissions').waitFor();
+    assert.equal(await rows.count(), 0);
+    await search.press('Escape');
+    assert.equal(await search.inputValue(), '');
+    await page.getByText('No matching permissions').waitFor({ state: 'detached' });
+    assert.equal(await rows.count(), total);
+    await search.fill('remember');
+    await button('Clear permission search').click();
+    assert.equal(await rows.count(), total);
+    // Save while a filter hides most rows: everything is still saved.
+    await search.fill('remember');
+    await button(/^Save as v/).click();
+    await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
+    assert.equal(await page.getByLabel('Remember').inputValue(), 'deny');
+    assert.equal(await page.getByLabel('Read to-dos').inputValue(), todosBefore);
+    assert.equal(await page.getByLabel('Search permissions').inputValue(), '');
+  });
   await step('duplicate warns before dropping unsaved edits; copying over team members asks first', async () => {
     const desc = page.getByLabel('Description');
     const old = await desc.inputValue();
