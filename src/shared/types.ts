@@ -250,4 +250,10 @@ export interface OllamaCuratedModel { name: string; label: string; downloadBytes
 export interface OllamaFit { freeDiskBytes: number | null; totalRamBytes: number; gpu: 'gpu' | 'cpu' | 'unknown'; diskOk: boolean | null; ramOk: boolean }
 export interface OllamaModelInfo { name: string; sizeBytes: number; modifiedAt: string; digest: string }
 export interface OllamaModelDetails { name: string; sizeBytes: number; family?: string; parameterSize?: string; quantization?: string; format?: string; contextLength?: number; capabilities: string[]; license?: string }
+/** A .gguf file the user picked, held by the main process under `token`. The path never reaches the window. */
+export interface OllamaImportCandidate { token: string; fileName: string; sizeBytes: number; freeBytes: number; suggestedName: string; ownServer: boolean }
+export interface OllamaImportResult { name: string; capabilities: string[]; toolsSupported: boolean; /** Set when the model may lack a chat template or tool support. */ note?: string }
+/** Errors from ollamaImportPick/Start have messages that begin with one of these codes, then ": ". */
+export type OllamaImportErrorCode = 'REFUSED' | 'NOT_GGUF' | 'TOO_LARGE' | 'NAME_EXISTS' | 'BAD_NAME' | 'SERVER_NOT_RUNNING' | 'IMPORT_FAILED' | 'CANCELLED';
+export interface OllamaImportProgress { kind: 'import'; name: string; completed: number; total: number; status: string }
 export interface OllamaPullState { phase: 'idle'|'pulling'|'done'|'error'|'cancelled'; model: string|null; status: string; completedBytes: number; totalBytes: number; error?: string }
