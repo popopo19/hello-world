@@ -3,6 +3,7 @@ import type { OllamaCuratedModel, OllamaFit, OllamaModelDetails, OllamaModelInfo
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { formatBytes } from './local-server';
+import { OllamaImport } from './ollama-import';
 
 const pulling = (s: OllamaPullState | null) => s !== null && s.phase === 'pulling';
 
@@ -135,6 +136,8 @@ export function OllamaModels() {
     {pull?.phase === 'error' && <p className="warn" role="alert">Downloading {pull.model} failed: {pull.error}</p>}
     {pull?.phase === 'cancelled' && <p className="hint">Downloading {pull.model} was cancelled.</p>}
     {pull?.phase === 'done' && <p className="hint">Downloaded {pull.model}.</p>}
+
+    <OllamaImport disabled={active} onChanged={() => load(true)} />
 
     {details && <Dialog title={`Model ${details.name}`} onClose={() => setDetails(null)}>
       <dl className="facts">

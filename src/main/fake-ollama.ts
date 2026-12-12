@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OllamaInstaller } from '../core/ollama-install';
 import { validateModelName, type OllamaModelManager } from '../core/ollama-models';
-import type { OllamaInstallPlan, OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
+import type { OllamaImporter } from '../core/ollama-import';
+import type { OllamaImportProgress, OllamaInstallPlan,OllamaInstallState, OllamaModelInfo as ModelInfo, OllamaPullState as PullState } from '../shared/types';
 type ModelManager = OllamaModelManager;
 
 const GB = 1024 ** 3;
@@ -13,7 +14,7 @@ const PULL_STEPS = 10, PULL_STEP_MS = 200;       // about 2 s
 const PULL_BYTES = 2 * GB;
 const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 100 * 1024 * 1024 };
 
-export function createFakeOllama() {
+export function createFakeOllama(onProgress?: (p: OllamaImportProgress) => void) {
   // ----- installer -----
   // "Installed" means the fake binary file exists in <data dir>/ollama, so the real remover can delete it.
   const dataDir = process.env.FRIENDSHIP_DATA_DIR ?? '';
@@ -124,6 +125,38 @@ export function createFakeOllama() {
     close() { stopPull(); },
   };
 
+  // Import of the user's own .gguf (window tests only). The picker always "chooses" the same fake file.
+  // A name containing "notools" gets a model without tools; importing over an existing name needs overwrite.
+  // Backend wiring (main/app.ts) should hand these to the import handlers when the fake is on.
+  // Same shape as OllamaImporter; progress goes out as 'ollama:import-progress' events through onProgress.
+  let importing = false, importCancelled = false;
+  const importer: OllamaImporter = {
+    async pick() {
+      return { token: 'fake-token', fileName: 'my-model.gguf', sizeBytes: 1 * GB, freeBytes: 100 * GB, suggestedName: 'my-model', ownServer: false };
+    },
+    async start(arg) {
+      if (importing) throw new Error('IMPORT_FAILED: An import is already running.');
+      let full: string;
+      try { full = key(arg.name); } catch { throw new Error('BAD_NAME: That model name is not allowed.'); }
+      if (store.has(full) && !arg.overwrite) throw new Error(`NAME_EXISTS: A model called "${full}" already exists.`);
+      importing = true; importCancelled = false;
+      try {
+        for (let n = 1; n <= PULL_STEPS; n++) {
+          await new Promise((r) => setTimeout(r, PULL_STEP_MS));
+          if (importCancelled) throw new Error('CANCELLED: The import was cancelled.');
+          onProgress?.({ kind: 'import', name: full, completed: Math.round(GB * n / PULL_STEPS), total: GB, status: 'uploading' });
+        }
+        store.set(full, { name: full, sizeBytes: GB, modifiedAt: new Date().toISOString(), digest: `sha256:${full}` });
+        const toolsSupported = !full.includes('notools');
+        return {
+          name: full, capabilities: toolsSupported ? ['completion', 'tools'] : ['completion'], toolsSupported,
+          ...(toolsSupported ? {} : { note: 'This model has no tool support.' }),
+        };
+      } finally { importing = false; }
+    },
+    cancel() { if (importing) importCancelled = true; },
+  };
+
   // ----- local server: not installed until the fake install finishes, and up only after "Start Ollama" -----
   let up = false;
   const server = {
@@ -139,5 +172,5 @@ export function createFakeOllama() {
     },
   };
 
-  return { installer, models, server };
+  return { installer, models, server, importer };
 }

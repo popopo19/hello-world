@@ -90,7 +90,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   });
 
   // Window tests set both variables to use in-memory fakes: no download, no real server. One alone does nothing.
-  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' && process.env.FRIENDSHIP_E2E === '1' ? (await import('./fake-ollama')).createFakeOllama() : null;
+  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' && process.env.FRIENDSHIP_E2E === '1' ? (await import('./fake-ollama')).createFakeOllama((progress) => send({ type: 'ollama:import-progress', progress })) : null;
   const localServer = new LocalServer({
     dataDir, settings: core.settings,
     ...(fake ? { fetch: fake.server.fetch, spawn: fake.server.spawn, findBinary: fake.server.findBinary } : {}),
@@ -98,7 +98,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   const ollamaInstaller = fake?.installer ?? createOllamaInstaller({ dataDir, findBinary });
   const ollamaModels = fake?.models ?? createOllamaModelManager();
   const ollamaRemover = createOllamaRemover({ dataDir, installer: ollamaInstaller, models: ollamaModels, localServer });
-  const ollamaImporter = createOllamaImporter({
+  const ollamaImporter = fake?.importer ?? createOllamaImporter({
     dataDir, models: ollamaModels,
     // The user's own Ollama keeps its models in its own folder; one the app started or installed uses <data dir>/ollama/models.
     ownServer: async () => {
