@@ -435,6 +435,27 @@ try {
     await button(/^Helper copy/).waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
   });
+  await step('duplicate warns before dropping unsaved edits; copying over team members asks first', async () => {
+    const desc = page.getByLabel('Description');
+    const old = await desc.inputValue();
+    await desc.fill(old + ' edited');
+    await button('Duplicate Helper').click();
+    await page.getByRole('dialog').getByText('Your unsaved changes will be lost.').waitFor();
+    await button('Cancel').click();
+    if ((await desc.inputValue()) !== old + ' edited') throw new Error('Cancel lost the edit');
+    await desc.fill(old);
+    await button('+ New team').click();
+    await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
+    await button('Add an agent').click();
+    await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
+    await page.getByRole('dialog').getByText(/Nothing is saved until you save the team/).waitFor();
+    await button('Cancel').click();
+    await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
+    await button('Replace agents').click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await button(/^Helper v/).click(); // leave the unsaved team behind
+    await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
+  });
   await step('a team is made from a project, then added to a new one all at once', async () => {
     await button('+ New team').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });

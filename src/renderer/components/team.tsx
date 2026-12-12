@@ -64,6 +64,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
     setOpen(null);
     if (!name) setName(state.projects.find((p) => p.id === projectId)?.name ?? '');
   };
+  const [replacing, setReplacing] = useState<string | null>(null);
   const projects = state.projects.filter((p) => state.agents.some((a) => a.projectId === p.id));
   return <>
     <form className="pane form" onSubmit={(e) => { e.preventDefault(); void act(async () => onSaved((await api.saveTeam(team?.id ?? null, name, members)).id)); }}>
@@ -73,7 +74,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
         <label className="field"><span>Team title</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
         {projects.length > 0 && (
           <label className="field"><span>Copy the agents from a project</span>
-            <select value="" onChange={(e) => copy(e.target.value)}>
+            <select value="" onChange={(e) => { const id = e.target.value; if (!id) return; if (rows.length) setReplacing(id); else copy(id); }}>
               <option value="">Choose a project</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
@@ -92,7 +93,9 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
                 <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.key)}>{isOpen ? 'Done' : 'Edit'}</button>
                 <button type="button" className="danger" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>Remove</button>
               </div>
-              {isOpen && <MemberFields form={r.member} set={set} setup={setup} onNoTools={(v) => setNoToolIds((m) => (!!m[r.key] === v ? m : { ...m, [r.key]: v }))} />}
+              <ToolCheck form={r.member} setup={setup} onNoTools={(v) => setNoToolIds((m) => (!!m[r.key] === v ? m : { ...m, [r.key]: v }))} />
+              {!isOpen && noToolIds[r.key] && <p className="hint" role="alert">This model does not support tools, so it cannot run on the Built-in runtime. Edit the agent to change it.</p>}
+              {isOpen && <MemberFields form={r.member} set={set} setup={setup} />}
             </div>
           );
         })}
@@ -114,6 +117,15 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
         </span>
       </footer>
     </form>
+    {replacing && (
+      <Dialog title="Replace the agents in this team?" onClose={() => setReplacing(null)}>
+        <p>This removes the {rows.length === 1 ? 'agent' : `${rows.length} agents`} listed here, including any changes to them, and copies the agents from {state.projects.find((p) => p.id === replacing)?.name}. Nothing is saved until you save the team.</p>
+        <div className="actions">
+          <button onClick={() => setReplacing(null)}>Cancel</button>
+          <button className="danger" onClick={() => { copy(replacing); setReplacing(null); }}>Replace agents</button>
+        </div>
+      </Dialog>
+    )}
     {deleting && team && (
       <Dialog title={`Delete ${team.name}?`} onClose={() => setDeleting(false)}>
         <p>The agents in your library and projects stay.</p>
@@ -126,10 +138,16 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   </>;
 }
 
-function MemberFields({ form, set, setup, onNoTools }: { form: Member; set: (patch: Partial<TemplateConfig>) => void; setup: Setup; onNoTools: (v: boolean) => void }) {
+// Runs the same tool-support check as the agent editor for every member, open or not.
+function ToolCheck({ form, setup, onNoTools }: { form: Member; setup: Setup; onNoTools: (v: boolean) => void }) {
   const { noTools, checking } = useConfigFields(form, setup);
   const block = !!noTools || !!checking;
   useEffect(() => { onNoTools(block); }, [block]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+function MemberFields({ form, set, setup }: { form: Member; set: (patch: Partial<TemplateConfig>) => void; setup: Setup }) {
+  const { noTools } = useConfigFields(form, setup);
   return <>
     <ConfigFields form={form} set={set} setup={setup} />
     {noTools && <p className="hint" role="alert">This model does not support tools, so it cannot run on the Built-in runtime.</p>}
