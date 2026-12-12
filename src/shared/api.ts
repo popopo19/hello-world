@@ -109,6 +109,8 @@ export interface Api {
   /** Models installed in the local Ollama server. */
   ollamaModelList(): OllamaModelInfo[];
   ollamaModelShow(arg: { name: string }): OllamaModelDetails;
+  /** Whether an installed model supports tools (the Built-in runtime needs them). */
+  ollamaCapabilities(name: string): { supportsTools: boolean };
   /** Starts downloading a model. Needs confirm === true. Progress: ollamaModelPullStatus. */
   ollamaModelPull(arg: { confirm: true; name: string }): void;
   ollamaModelPullStatus(): OllamaPullState;

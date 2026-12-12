@@ -61,6 +61,7 @@ export function createFakeOllama() {
   const mtime = '2026-01-01T00:00:00.000Z';
   const store = new Map<string, ModelInfo>([
     ['tinyllama:latest', { name: 'tinyllama:latest', sizeBytes: 1 * GB, modifiedAt: mtime, digest: 'sha256:tinyllama0000' }],
+    ['notools-model:latest', { name: 'notools-model:latest', sizeBytes: 1 * GB, modifiedAt: mtime, digest: 'sha256:notools0000' }],
   ]);
   let pull: PullState = { phase: 'idle', model: null, status: '', completedBytes: 0, totalBytes: 0 };
   let pullTimer: NodeJS.Timeout | null = null;
@@ -76,7 +77,7 @@ export function createFakeOllama() {
       if (!m) throw new Error(`No model named ${name}.`);
       return {
         name: m.name, sizeBytes: m.sizeBytes, family: 'llama', parameterSize: '1.1B', quantization: 'Q4_0', format: 'gguf',
-        contextLength: 2048, capabilities: ['completion'], license: 'Fake license for tests.',
+        contextLength: 2048, capabilities: m.name.includes('notools') ? ['completion'] : ['completion', 'tools'], license: 'Fake license for tests.',
       };
     },
     pull(name) {
