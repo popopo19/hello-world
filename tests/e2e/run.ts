@@ -276,6 +276,7 @@ try {
     assert.deepEqual(await page.locator('tbody tr').evaluateAll((rows) => rows.map((r) => (r as any).cells[1].textContent)), ['1 of 30', '1 of 30', '1']);
     await shot('calls');
   });
+  await step('agent chat and project calls fill the window width (1600px and 760px)', chatCallsWidthTest);
   await step('memory can be read, edited and deleted', async () => {
     await page.locator('.item', { hasText: 'Implementer' }).click();
     await page.getByRole('tab', { name: 'Memory' }).click();
@@ -1541,6 +1542,33 @@ async function docScaleTest() {
   assert.ok(editSizes[1600]!.w > editSizes[760]!.w + 500 && editSizes[1600]!.h > editSizes[760]!.h,'doc editor does not follow the window');
   await box.waitFor();
   await button('Cancel').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+async function chatCallsWidthTest() {
+  const measure =(sel: string, inner: string) => page.evaluate(([s, i]) => {
+    const sc = document.querySelector(s!)!; const c = sc.querySelector(i!)!.getBoundingClientRect();
+    const cs = getComputedStyle(sc); const avail = sc.clientWidth - parseFloat(cs.paddingLeft!) - parseFloat(cs.paddingRight!);
+    const comp = document.querySelector('.composer')?.getBoundingClientRect();
+    return { w: c.width, avail, page: document.documentElement.scrollWidth - window.innerWidth, comp: comp ? comp.width : null };
+  }, [sel, inner]);
+  for (const view of ['chat', 'calls'] as const) {
+    if (view === 'chat') { await page.locator('.item', { hasText: 'Implementer' }).click(); await page.locator('.run').first().waitFor(); }
+    else { await button('Calls').click(); await page.locator('.call').first().waitFor(); }
+    const widths: number[] = [];
+    for (const [width, height] of [[1600, 900], [760, 700]] as const) {
+      await page.setViewportSize({ width, height });
+      const m = await measure('.pane .scroll', view === 'chat' ? '.run' : '.call');
+      const wide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 6).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`));
+      assert.ok(m.page <= 0, `${view} page overflows at ${width}px: ${JSON.stringify(m)} ${wide}`);
+      assert.ok(m.w >= m.avail - 2, `${view} content is ${m.w}px of ${m.avail}px at ${width}px`);
+      if (view === 'chat') {
+        assert.ok(m.comp !== null && m.comp > 200, `message input too narrow at ${width}px: ${m.comp}`);
+      }
+      widths.push(m.w);
+    }
+    assert.ok(widths[0]! > widths[1]! + 500, `${view} width does not follow the window: ${widths}`);
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
