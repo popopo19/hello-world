@@ -32,9 +32,19 @@ export function OllamaModels() {
   useEffect(() => {
     void load();
     void api.ollamaModelPullStatus().then(setPull, () => {});
-    // The recommended list is optional: if it cannot load, the free-text box still works.
-    void api.ollamaCurated().then(setCurated, () => {});
   }, []);
+
+  // The recommended list is optional: if it cannot load, the free-text box still works.
+  // Fits depend on free disk space, so reload whenever the installed list changes (after a download or delete).
+  const installedKey = models ? models.map((m) => m.name).sort().join('\n') : null;
+  useEffect(() => {
+    if (installedKey === null) return;
+    let live = true;
+    void api.ollamaCurated().then((c) => { if (live) setCurated(c); }, () => {});
+    return () => { live = false; };
+  }, [installedKey]);
+  const base = (n: string) => (n.endsWith(':latest') ? n.slice(0, -7) : n);
+  const installed = new Set((models ?? []).map((m) => base(m.name)));
 
   const active = pulling(pull);
   // While downloading, ask how far it got about twice a second.
@@ -89,13 +99,15 @@ export function OllamaModels() {
     {curated && curated.models.length > 0 && <ul className="plain curated" role="radiogroup" aria-label="Recommended models">
       {curated.models.map((m) => {
         const fit = curated.fits[m.name];
+        const have = installed.has(base(m.name));
         return <li key={m.name} className="curated-row">
           <label>
-            <input type="radio" name="curated-model" checked={choice === m.name} disabled={active}
+            <input type="radio" name="curated-model" checked={choice === m.name} disabled={active || have}
               onChange={() => { setChoice(m.name); setName(''); }} />
             {' '}<strong>{m.label}</strong> <span className="hint">{m.name}</span>
+            {have && <> <span className="hint curated-installed">Installed</span></>}
           </label>
-          <div className="hint">
+          {have ? <div className="hint">{m.note}</div> : <><div className="hint">
             Download {formatBytes(m.downloadBytes)} · needs about {m.approxMemoryGb} GB of memory · {m.note}
           </div>
           {fit && <div className="hint">
@@ -104,7 +116,7 @@ export function OllamaModels() {
             <span className={fit.ramOk ? '' : 'fit-warn'}>{fit.ramOk ? 'RAM: fits' : 'RAM: may be too small'}</span>
             {' · '}
             {fit.gpu === 'gpu' ? 'Runs on GPU' : fit.gpu === 'cpu' ? 'Runs on CPU (slower)' : 'GPU not detected'}
-          </div>}
+          </div>}</>}
         </li>;
       })}
     </ul>}
