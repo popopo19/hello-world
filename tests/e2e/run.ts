@@ -107,7 +107,7 @@ try {
     await shot('new-project');
     await button('Create project').click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
-    await button('Add agent').click();
+    await button('Add agent/s').click();
     await page.locator('dialog select').selectOption({ label: 'Implementer' });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByText('agents/sample/implementer').waitFor();
@@ -206,7 +206,7 @@ try {
     assert.match(git('branch', '--list', 'agents/*'), /implementer/);
   });
   const addAgent = async (name: string) => {
-    await button(/^(\+ )?Add agent$/).first().click();
+    await button(/^(\+ )?Add agent\/s$/).first().click();
     await page.locator('dialog select').selectOption({ label: name });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
@@ -479,13 +479,15 @@ try {
   });
   await step('a team is added to a project that already has some of its agents', async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    await button('+ Add team').click();
+    await button('+ Add agent/s').click();
     const dialog = page.getByRole('dialog');
+    await dialog.getByRole('tab', { name: 'Team' }).click();
     await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
     await shot('add-team');
     await dialog.getByRole('button', { name: 'Add team' }).click();
     await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
-    await button('+ Add team').click();
+    await button('+ Add agent/s').click();
+    await dialog.getByRole('tab', { name: 'Team' }).click();
     await dialog.getByText('already has every agent').waitFor();
     assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
     await button('Cancel').click();
@@ -683,7 +685,7 @@ try {
     // Only the tabs that apply; the project-only parts are absent, not disabled.
     assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
-    for (const gone of ['Project doc', 'Calls', '+ Add agent', '+ Add team']) assert.equal(await button(gone).count(), 0);
+    for (const gone of ['Project doc', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
@@ -1374,6 +1376,24 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
+  // Status in the add form (Completed) and in the edit dialog.
+  await page.getByLabel('To-do title').fill('Born done');
+  await page.getByLabel('To-do status').selectOption('done');
+  await button('Add to-do').click();
+  await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Born done' }).waitFor();
+  assert.equal(await page.getByLabel('To-do status').inputValue(), 'open'); // the form goes back to Open
+  await button('Edit Born done').click();
+  const ed = page.getByRole('dialog', { name: 'Edit to-do' });
+  assert.equal(await ed.getByLabel('Status').inputValue(), 'done'); // starts at the current status
+  await ed.getByLabel('Status').selectOption('in_progress');
+  await ed.getByLabel('Title').fill('Born done, now doing');
+  await ed.getByRole('button', { name: 'Save' }).click();
+  await ed.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done, now doing' }).waitFor();
+  await button('Delete in-progress to-do Born done, now doing').click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done' }).waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
@@ -1505,7 +1525,7 @@ async function chatCallsWidthTest() {
     const widths: number[] = [];
     for (const [width, height] of [[1600, 900], [760, 700]] as const) {
       await page.setViewportSize({ width, height });
-      const m = await measure('.scroll', view === 'chat' ? '.run' : '.call');
+      const m = await measure('.pane .scroll', view === 'chat' ? '.run' : '.call');
       const wide = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).slice(0, 6).map((e) => `${e.tagName}.${e.className}:${Math.round(e.getBoundingClientRect().right)}`));
       assert.ok(m.page <= 0, `${view} page overflows at ${width}px: ${JSON.stringify(m)} ${wide}`);
       assert.ok(m.w >= m.avail - 2, `${view} content is ${m.w}px of ${m.avail}px at ${width}px`);
