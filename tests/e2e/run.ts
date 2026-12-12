@@ -29,7 +29,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -804,6 +804,8 @@ try {
     await side('Lasting').waitFor({ state: 'detached' });
   });
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
+  await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
+  await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -832,6 +834,75 @@ try {
 } finally {
   await app!.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- Ollama (scripted fake: FRIENDSHIP_FAKE_OLLAMA=1, no network, no processes) ----
+async function ollamaInstallTest() {
+  await button('Settings').click();
+  await button('Install Ollama').click();
+  let dialog = page.getByRole('dialog', { name: 'Install Ollama' });
+  await dialog.getByText('Version', { exact: true }).waitFor();
+  await dialog.getByText('v0.0.0-fake').waitFor();
+  await dialog.getByText('checksum', { exact: false }).first().waitFor();
+  // Backing out starts nothing.
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.getByLabel('Ollama install progress').count(), 0);
+  // Confirming starts it; Cancel install stops it.
+  await button('Install Ollama').click();
+  dialog = page.getByRole('dialog', { name: 'Install Ollama' });
+  await dialog.getByRole('button', { name: 'Download and install' }).click();
+  await page.getByLabel('Ollama install progress').waitFor();
+  await button('Cancel install').click();
+  await page.getByText('Installing Ollama was cancelled.').waitFor();
+  // Again, to the end.
+  await button('Install Ollama').click();
+  dialog = page.getByRole('dialog', { name: 'Install Ollama' });
+  await dialog.getByRole('button', { name: 'Download and install' }).click();
+  await page.getByLabel('Ollama install progress').waitFor();
+  await page.getByLabel('Ollama install progress').waitFor({ state: 'detached', timeout: 15_000 });
+  assert.equal(await button('Install Ollama').count(), 0);
+  await page.getByText(/Installed, not running|Running/).first().waitFor();
+  assert.equal(await page.getByText(/Installing Ollama failed/).count(), 0);
+}
+
+async function ollamaModelsTest() {
+  await button('Settings').click();
+  await page.getByRole('heading', { name: 'Installed models' }).waitFor();
+  await page.getByLabel('Details tinyllama:latest').waitFor();
+  // Details.
+  await page.getByLabel('Details tinyllama:latest').click();
+  await page.getByText('Q4_0').first().waitFor();
+  await page.keyboard.press('Escape');
+  // Download one; it appears when done.
+  const input = page.getByLabel('Model name');
+  await input.fill('smollm:latest');
+  await button('Download model').click();
+  await button('Cancel download').waitFor();
+  await page.getByLabel('Details smollm:latest').waitFor({ timeout: 15_000 });
+  await button('Cancel download').waitFor({ state: 'detached' });
+  // Download and cancel: nothing is added.
+  await input.fill('phi:latest');
+  await button('Download model').click();
+  await button('Cancel download').click();
+  await button('Cancel download').waitFor({ state: 'detached' });
+  await page.waitForTimeout(2500);
+  assert.equal(await page.getByLabel('Details phi:latest').count(), 0);
+  // A bad name ends in an error, and adds nothing.
+  await input.fill('bogus-model');
+  await button('Download model').click();
+  await page.getByRole('alert').filter({ hasText: /bogus|does not exist|fail|error/i }).first().waitFor({ timeout: 10_000 });
+  assert.equal(await page.getByLabel('Details bogus-model:latest').count(), 0);
+  // Delete asks first, says what it frees, and removes the row.
+  await page.getByLabel('Delete smollm:latest').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Frees ', { exact: false }).waitFor();
+  await dialog.getByRole('button', { name: 'Delete model' }).click();
+  await page.getByLabel('Details smollm:latest').waitFor({ state: 'detached' });
+  await page.getByLabel('Delete tinyllama:latest').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete model' }).click();
+  await page.getByLabel('Details tinyllama:latest').waitFor({ state: 'detached' });
+  await page.getByText('No models installed').waitFor();
 }
 
 // ---- Reorder agents (milestone 13) ----
