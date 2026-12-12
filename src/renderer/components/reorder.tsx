@@ -22,7 +22,11 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
 
   // New data from the app replaces the optimistic order, unless a drag is in progress.
   // Only when the data changes: ending a drag must not drop the order just chosen before the app confirms it.
-  useEffect(() => { if (!dragging.current) setOverride(null); }, [key]);
+  // While a save is still in flight, keep the order too: the reply to an older save must not show its older order.
+  const latestSave = useRef(0);
+  const settledSave = useRef(0);
+  const [settled, setSettled] = useState(0);
+  useEffect(() => { if (!dragging.current && settledSave.current === latestSave.current) setOverride(null); }, [key, settled]);
 
   const source = frozen ?? incoming;
   const byId = new Map(source.map((a) => [a.id, a]));
@@ -44,7 +48,12 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
     setOverride(ids);
     setError('');
     setLive(`${name} moved to position ${ids.indexOf(movedId) + 1} of ${ids.length}`);
-    save(ids).catch(() => {
+    const mine = ++latestSave.current;
+    save(ids).then(() => {
+      if (mine === latestSave.current) { settledSave.current = mine; setSettled(mine); }
+    }, () => {
+      if (mine !== latestSave.current) return; // an older save failed; the newer move stands
+      settledSave.current = mine;
       setOverride(null);
       setError(`Could not save the new order for ${name}. It is back where it was.`);
       setLive(`Could not save the new order. ${name} is back at position ${prev.indexOf(movedId) + 1} of ${prev.length}`);
@@ -98,6 +107,7 @@ export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agen
     return (
       <div ref={rowRef} className={`${cls} whole-row`} data-testid={testId} data-handle-for={agent.id} draggable
         onDragStart={(e) => {
+          if ((e.target as HTMLElement).closest?.('.agent-menu')) { e.preventDefault(); return; }
           e.dataTransfer.effectAllowed = 'move';
           e.dataTransfer.setData('text/plain', agent.id);
           r.start(agent.id);
