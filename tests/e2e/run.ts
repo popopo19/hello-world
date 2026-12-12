@@ -209,15 +209,23 @@ try {
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
   };
-  await step('an agent can be deleted from its row menu: right-click or the ⋯ button, Escape closes, the dialog names the agent', async () => {
+  await step('an agent can be deleted from its row menu: right-click, ContextMenu key or Shift+F10; no ⋯ button; Escape closes; the dialog names the agent', async () => {
     await addAgent('Helper');
     const tree = path.join(dir, 'data/worktrees/sample/helper');
-    await button('Actions for Helper').focus();
-    await page.keyboard.press('Enter');
+    assert.equal(await page.getByLabel('Actions for Helper').count(), 0);
+    const row = page.locator('.agent-row .item', { hasText: 'Helper' });
+    await row.focus();
+    await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: 'Delete' }).waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('menuitem', { name: 'Delete' }).waitFor({ state: 'detached' });
-    assert.ok(await button('Actions for Helper').evaluate((el) => el === document.activeElement));
+    assert.ok(await row.evaluate((el) => el === document.activeElement));
+    await page.keyboard.press('Shift+F10');
+    const pop = page.locator('.menu-pop');
+    await pop.waitFor();
+    const rb = (await page.locator('.agent-row', { hasText: 'Helper' }).boundingBox())!, pb = (await pop.boundingBox())!;
+    assert.ok(pb.x >= rb.x && pb.x + pb.width <= rb.x + rb.width + 1, 'menu stays within the row width');
+    await page.keyboard.press('Escape');
     await page.locator('.agent-row .item', { hasText: 'Helper' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     const dialog = page.getByRole('dialog');
@@ -225,7 +233,8 @@ try {
     await dialog.getByText(/working copy/).waitFor();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     assert.ok(fs.existsSync(tree));
-    await button('Actions for Helper').click();
+    await row.focus();
+    await page.keyboard.press('ContextMenu');
     await page.getByRole('menuitem', { name: 'Delete' }).click();
     await dialog.getByRole('button', { name: 'Remove agent' }).click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
