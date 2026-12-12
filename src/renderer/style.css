@@ -143,6 +143,9 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .perm select[data-mode=allow] { color: var(--accent); font-weight: 500; }
 .perm select[data-mode=deny] { color: var(--bad); font-weight: 500; }
 .perms > .field { margin-top: 20px; }
+.perm-search { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.perm-search input { flex: 1; }
+.perm-none { color: var(--muted, inherit); padding: 12px 0; margin: 0; }
 /* Extra read access: one agent's read-only folders and files */
 .read-access { margin: 8px 0 20px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .read-access h3 { margin-top: 12px; }

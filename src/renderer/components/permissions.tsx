@@ -14,10 +14,20 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
     if (mode) modes[id] = mode as AccessMode; else delete modes[id];
     onChange({ ...value, modes });
   };
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const shown = AVAILABLE.filter((c) => !q || c.label.toLowerCase().includes(q) || c.help.toLowerCase().includes(q));
   return (
     <div className="perms">
-      {AVAILABLE.map((c, i) => [
-        c.group !== AVAILABLE[i - 1]?.group && <h4 key={c.group}>{c.group}</h4>,
+      <div className="perm-search">
+        <input type="search" aria-label="Search permissions" placeholder="Search permissions" value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); e.stopPropagation(); setQuery(''); } }} />
+        {query && <button type="button" className="ghost" aria-label="Clear permission search" onClick={() => setQuery('')}>Clear</button>}
+      </div>
+      {q && shown.length === 0 && <p className="perm-none" role="status">No matching permissions</p>}
+      {shown.map((c, i) => [
+        c.group !== shown[i - 1]?.group && <h4 key={c.group}>{c.group}</h4>,
         <label key={c.id} className="perm">
           <span><b>{c.label}</b><small>{c.help}</small></span>
           <select value={value.modes[c.id] ?? (base ? '' : 'ask')} data-mode={value.modes[c.id] ?? base?.modes[c.id] ?? 'ask'}
