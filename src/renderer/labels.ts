@@ -18,6 +18,7 @@ export const AVAILABLE: { group: string; id: Capability; label: string; help: st
   { group: 'Memory', id: 'recall', label: 'Recall', help: 'Search its own memory' },
   { group: 'Memory', id: 'edit_memory', label: 'Edit memory', help: 'Change and delete its own' },
   { group: 'Project', id: 'read_todos', label: 'Read to-dos', help: "This project's to-do list" },
+  { group: 'Project', id: 'edit_todos', label: 'Edit to-dos', help: 'Add, edit, move and reorder to-dos (not delete)' },
   { group: 'Project', id: 'read_project_files', label: 'Read project files', help: "List and read the files on this project's Files tab" },
   { group: 'Project', id: 'write_project_files', label: 'Write project files', help: 'Add or replace files on the Files tab (text only)' },
   { group: 'Project', id: 'update_project_doc', label: 'Edit the project doc', help: 'Every agent is given it' },
