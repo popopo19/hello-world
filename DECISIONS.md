@@ -266,3 +266,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Order.** Open items sort by `position`; new and reopened ones go to the bottom; `todoReorder` must list exactly the open items. Completed items follow, newest completed first.
 - **Limits.** Title 1..200 characters after trimming, details up to 5000.
 - **Database.** New table `todos` (last migration), deleted with its project (`ON DELETE CASCADE`).
+
+## Remove an agent from the project list (2026-12-12)
+- **Same delete as before.** The project's agent list has a "⋯" button on each row (and right-click opens the same menu) with one item, "Delete". Escape or a click elsewhere closes it. It opens the existing "Remove <name>?" dialog and calls `deleteAgent`; no new backend or file deletion. The dialog says the working copy goes, the branch is kept, and lists uncommitted changes that will be lost.
+- **Running agents are refused, not stopped.** As `Orchestrator.deleteAgent` already does ("Stop this agent before deleting it."), the menu item is disabled with that message while the agent is not idle.

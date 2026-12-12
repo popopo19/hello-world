@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, Project } from '../../shared/types';
 import { api } from '../client';
@@ -27,6 +27,8 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const reorder = useReorder(project.id, agents);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState<'agent' | 'team' | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<AgentInstance | null>(null);
   const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
   return (
     <main className="split">
@@ -37,13 +39,16 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <div className="side-head">Agents</div>
         {reorder.items.map((a) => (
           <ReorderRow key={a.id} r={reorder} agent={a}>
-            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}>
+            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
+              onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
               <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
               <small className="clip">{a.templateConfig.name}</small>
             </button>
+            <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
           </ReorderRow>
         ))}
         <ReorderStatus r={reorder} />
+        {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         <button className="nav quiet" onClick={() => setAdding('agent')}>+ Add agent</button>
         <button className="nav quiet" onClick={() => setAdding('team')}>+ Add team</button>
         <div className="side-head">Project</div>
@@ -64,6 +69,33 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       {adding === 'team' && <AddTeam project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(null)}
         onAdded={(a) => { setSelected(a.id); setAdding(null); }} />}
     </main>
+  );
+}
+
+/** A "⋯" button (also opened by right-clicking the row) with one item, Delete. Escape or a click elsewhere closes it. */
+function AgentMenu({ agent, open, setOpen, onDelete }: { agent: AgentInstance; open: boolean; setOpen: (o: boolean) => void; onDelete: () => void }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const idle = agent.status === 'idle';
+  useEffect(() => {
+    if (!open) return;
+    wrap.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  return (
+    <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); trigger.current?.focus(); } }}>
+      <button ref={trigger} type="button" className="agent-menu-btn" aria-label={`Actions for ${agent.name}`} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen(!open)}>⋯</button>
+      {open && (
+        <div role="menu" aria-label={`${agent.name} actions`} className="menu-pop">
+          <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
+            onClick={() => { if (idle) onDelete(); }}>Delete</button>
+          {!idle && <small>Stop this agent before deleting it.</small>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -233,7 +265,7 @@ function RemoveAgent({ agent, onClose }: { agent: AgentInstance; onClose: () => 
   useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(agent.id)).uncommitted)); }, []);
   return (
     <Dialog title={`Remove ${agent.name}?`} onClose={onClose}>
-      <p>Its branch <code>{agent.branch}</code> is kept.</p>
+      <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>
       {uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
