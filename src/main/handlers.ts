@@ -7,6 +7,7 @@ import type { OllamaModelManager } from '../core/ollama-models';
 import type { OllamaRemover } from '../core/ollama-remove';
 import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
+import { todoSchemas } from '../core/todos';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult } from '../shared/api';
@@ -109,6 +110,16 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
     },
     deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
+    todoList: (...a) => store.listTodos(real(todoSchemas.list.parse(a)[0])),
+    todoAdd: (...a) => {
+      const [r] = todoSchemas.add.parse(a);
+      return thenChanged(store.addTodo(real(r.projectId), r.title, r.details ?? ''));
+    },
+    todoEdit: (...a) => { const [r] = todoSchemas.edit.parse(a); return thenChanged(store.editTodo(r.id, r.title, r.details)); },
+    todoDelete: (...a) => { const [r] = todoSchemas.delete.parse(a); store.deleteTodo(r.id); opts.changed(); },
+    todoReorder: (...a) => { const [r] = todoSchemas.reorder.parse(a); return thenChanged(store.reorderTodos(real(r.projectId), r.ids)); },
+    todoComplete: (...a) => thenChanged(store.completeTodo(todoSchemas.one.parse(a)[0])),
+    todoReopen: (...a) => thenChanged(store.reopenTodo(todoSchemas.one.parse(a)[0])),
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');

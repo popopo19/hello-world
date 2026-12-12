@@ -8,7 +8,7 @@ interface Named { id: string; name: string }
  * Order of a project's agents with drag-and-drop and keyboard reordering.
  * The list arrives already sorted by saved order; changes show at once and are saved in the background.
  */
-export function useReorder<T extends Named>(projectId: string, incoming: T[]) {
+export function useReorder<T extends Named>(projectId: string, incoming: T[], save: (ids: string[]) => Promise<unknown> = (ids) => api.reorderAgents(projectId, ids)) {
   const [override, setOverride] = useState<string[] | null>(null); // optimistic order
   const [frozen, setFrozen] = useState<T[] | null>(null); // list held while dragging, so live updates do not shift rows under the pointer
   const [dragId, setDragId] = useState<string | null>(null);
@@ -43,7 +43,7 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[]) {
     setOverride(ids);
     setError('');
     setLive(`${name} moved to position ${ids.indexOf(movedId) + 1} of ${ids.length}`);
-    api.reorderAgents(projectId, ids).catch(() => {
+    save(ids).catch(() => {
       setOverride(null);
       setError(`Could not save the new order for ${name}. It is back where it was.`);
       setLive(`Could not save the new order. ${name} is back at position ${prev.indexOf(movedId) + 1} of ${prev.length}`);
@@ -83,12 +83,12 @@ const Grip = () => (
 );
 
 /** One row: a drag handle next to the row's own content (which stays exactly as it was). */
-export function ReorderRow<T extends Named>({ r, agent, children }: { r: Reorder<T>; agent: T; children: ReactNode }) {
+export function ReorderRow<T extends Named>({ r, agent, children, testId = 'agent-row' }: { r: Reorder<T>; agent: T; children: ReactNode; testId?: string }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const pos = r.items.findIndex((a) => a.id === agent.id);
   const cls = ['agent-row', r.dragId === agent.id && 'dragging', r.over?.id === agent.id && r.dragId !== agent.id && (r.over.after ? 'drop-after' : 'drop-before')].filter(Boolean).join(' ');
   return (
-    <div ref={rowRef} className={cls} data-testid="agent-row"
+    <div ref={rowRef} className={cls} data-testid={testId}
       onDragOver={(e) => {
         if (!r.dragId) return;
         e.preventDefault();

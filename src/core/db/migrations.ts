@@ -188,4 +188,13 @@ export const MIGRATIONS: string[] = [
     ) team
   ) WHERE key = 'teams';
   `,
+  // A project's to-do list: written by the user in the window, read-only for agents.
+  `
+  CREATE TABLE todos (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL, completed_at INTEGER
+  );
+  CREATE INDEX todos_project ON todos(project_id);
+  `,
 ];
