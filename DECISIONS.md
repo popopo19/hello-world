@@ -7,6 +7,9 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Committing is a grant** (`git_commit`). Without it, the agent's request to commit asks you.
 - **Arch Linux only** for now.
 
+## Duplicate an agent in the library (2026-12-12)
+- **A copy is a new, unlinked library agent.** It has the same settings and permissions, its own first version, and the name "<name> copy" (then "copy 2", "copy 3"). No agents, runs or usage are copied, and nothing new is granted. Window-only; hidden (blank-agent) templates cannot be duplicated.
+
 ## Ollama install (settled with you, 2026-12-12)
 - **Same-release checksums are acceptable.** The checksum comes from the same release as the archive, and the dialog says so.
 - **The latest release is installed, with its exact version pinned in the dialog.** The installer refuses if the fresh plan differs from the version and checksum you approved.

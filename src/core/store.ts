@@ -43,6 +43,17 @@ export class Store {
       return { ...parsed, id, version: version + 1 };
     })();
   }
+  /** An independent library copy of the template's current config: its own first version, name "<name> copy", "<name> copy 2", ... */
+  duplicateTemplate(id: string): AgentTemplate {
+    return this.db.transaction(() => {
+      this.requireTemplate(id);
+      const { id: _id, version: _v, ...config } = this.getTemplate(id);
+      const taken = new Set(this.listTemplates().map((t) => t.name));
+      let name = `${config.name} copy`;
+      for (let n = 2; taken.has(name); n++) name = `${config.name} copy ${n}`;
+      return this.createTemplate(structuredClone({ ...config, name }));
+    })();
+  }
   private insertVersion(id: string, version: number, config: TemplateConfig): void {
     this.exec('INSERT INTO template_versions VALUES (?, ?, ?, ?)', id, version, JSON.stringify(config), Date.now());
   }

@@ -115,6 +115,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
       <footer className="row">
         <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
         <span className="links">
+        {template && <button type="button" aria-label={`Duplicate ${template.name}`} disabled={busy} onClick={() => void act(async () => onSaved((await api.duplicateTemplate(template.id)).id))}>Duplicate</button>}
         {template && <button type="button" className="danger" onClick={() => onDelete(template)}>Delete agent…</button>}
         <button className="primary" disabled={busy || !dirty || !form.name.trim() || noTools || checking} title={noTools ? 'This model does not support tools' : checking ? 'Checking tool support…' : undefined}>{template ? `Save as v${versions[0] ? versions[0].version + 1 : template.version + 1}` : 'Create agent'}</button>
         </span>

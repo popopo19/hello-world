@@ -20,6 +20,8 @@ export interface Api {
   getState(): AppState;
   createTemplate(config: TemplateConfig): AgentTemplate;
   updateTemplate(id: string, config: TemplateConfig): AgentTemplate;
+  /** A new, independent library agent with the same settings and a fresh version history. Named "<name> copy". */
+  duplicateTemplate(id: string): AgentTemplate;
   /** Refused while a project uses it. */
   deleteTemplate(id: string): void;
   templateVersions(id: string): TemplateVersion[];
