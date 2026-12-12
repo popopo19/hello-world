@@ -137,7 +137,7 @@ export function OllamaModels() {
     {pull?.phase === 'cancelled' && <p className="hint">Downloading {pull.model} was cancelled.</p>}
     {pull?.phase === 'done' && <p className="hint">Downloaded {pull.model}.</p>}
 
-    <OllamaImport onChanged={() => load(true)} />
+    <OllamaImport disabled={active} onChanged={() => load(true)} />
 
     {details && <Dialog title={`Model ${details.name}`} onClose={() => setDetails(null)}>
       <dl className="facts">

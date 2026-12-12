@@ -6,7 +6,12 @@ import { formatBytes } from './local-server';
 
 const importApi = api;
 
-const NAME_OK = /^[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9._-]{1,32})?$/;
+// Copy of the rule in src/core/ollama-import.ts (validateImportName): keep in sync.
+const MAX_NAME = 64;
+const NAME_RE = /^[a-z0-9][a-z0-9._-]*(:[a-z0-9][a-z0-9._-]*)?$/;
+const nameOk = (n: string) => n.length > 0 && n.length <= MAX_NAME && !n.includes('..') && NAME_RE.test(n);
+/** Same headroom as DISK_MARGIN in src/core/ollama-import.ts. */
+const DISK_MARGIN = 64 * 1024 * 1024;
 
 const MESSAGES: Record<string, string> = {
   NOT_GGUF: 'That file is not a .gguf model file, so it was not imported.',
@@ -31,7 +36,7 @@ function describe(e: unknown): string {
 }
 
 /** "Add your own model (.gguf)": pick a file, confirm the copy, import with progress. */
-export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) {
+export function OllamaImport({ onChanged, disabled = false }: { onChanged: () => Promise<void>; disabled?: boolean }) {
   const [cand, setCand] = useState<Candidate | null>(null);
   const [name, setName] = useState('');
   const [working, setWorking] = useState<string | null>(null); // model name while importing
@@ -75,15 +80,15 @@ export function OllamaImport({ onChanged }: { onChanged: () => Promise<void> }) 
     } finally { setWorking(null); }
   };
 
-  const nameValid = NAME_OK.test(name.trim());
-  const fits = cand ? cand.sizeBytes <= cand.freeBytes : false;
+  const nameValid = nameOk(name.trim());
+  const fits = cand ? cand.sizeBytes + DISK_MARGIN <= cand.freeBytes : false;
   const dialogOpen = cand !== null && working === null;
 
   return <>
     <h4>Add your own model</h4>
     <p className="hint">Use a model file (.gguf) you already have. It is copied into the local model store.</p>
     <div className="key">
-      <button type="button" disabled={picking || working !== null} onClick={pick}>Add your own model (.gguf)</button>
+      <button type="button" disabled={disabled || picking || working !== null} onClick={pick}>Add your own model (.gguf)</button>
     </div>
     {error && <p className="warn" role="alert">{error}</p>}
     {working && <div className="install-progress">

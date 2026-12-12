@@ -64,7 +64,7 @@ try {
   });
   await step('example agents ship with nothing allowed', async () => {
     await button('Agent library').click();
-    await button(/Implementer/).waitFor();
+    await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
     assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(19).fill('ask'));
   });
