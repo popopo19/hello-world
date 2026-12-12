@@ -104,7 +104,8 @@ describe('teams: migration', () => {
   it('turns linked members into copies, with the same permissions, and drops missing templates', () => {
     const raw = new Database(path.join(tempDir(), 'old.db'));
     raw.pragma('foreign_keys = ON');
-    migrate(raw, MIGRATIONS.slice(0, MIGRATIONS.length - 1));
+    const at = MIGRATIONS.findIndex((m) => m.includes("WHERE key = 'teams'"));
+    migrate(raw, MIGRATIONS.slice(0, at));
     const cfg = (name: string, permissions: unknown) => ({ name, description: 'd', systemPrompt: 'p', runtime: 'fake', provider: 'x', model: 'm', permissions, budget: { perTaskUsd: 2 }, expectedDurationMs: 5000 });
     const p1 = { modes: { run_commands: 'ask', network: 'deny', write_files: 'allow' }, commands: ['npm test'] };
     const ins = raw.prepare('INSERT INTO template_versions VALUES (?, ?, ?, 1)');
@@ -128,7 +129,7 @@ describe('teams: migration', () => {
     expect(out[1]!.members).toEqual([]);
     // running it again over migrated data changes nothing
     const before = raw.prepare("SELECT value FROM settings WHERE key = 'teams'").get();
-    raw.exec(MIGRATIONS[MIGRATIONS.length - 1]!);
+    raw.exec(MIGRATIONS[at]!);
     expect(raw.prepare("SELECT value FROM settings WHERE key = 'teams'").get()).toEqual(before);
   });
   it('does nothing when there are no teams', () => {

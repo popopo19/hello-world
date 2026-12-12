@@ -1,5 +1,5 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project,
+  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
   RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
@@ -55,6 +55,17 @@ export interface Api {
   saveDoc(projectId: string, startedFrom: string, content: string, reason: string): void;
   /** Commits the doc to the default branch as PROJECT.md. Returns the commit id. */
   publishDoc(projectId: string): string;
+  /** A project's to-do list (window only; agents can only read it). Open ones by position, then done ones, newest completed first. */
+  todoList(projectId: string): Todo[];
+  /** Goes to the bottom of the open list. title 1..200 characters (trimmed), details up to 5000. */
+  todoAdd(req: { projectId: string; title: string; details?: string }): Todo;
+  todoEdit(req: { id: string; title: string; details: string }): Todo;
+  todoDelete(req: { id: string; confirm: true }): void;
+  /** ids must be exactly the project's open to-dos, each once. Returns the whole list. */
+  todoReorder(req: { projectId: string; ids: string[] }): Todo[];
+  todoComplete(id: string): Todo;
+  /** Goes to the bottom of the open list. */
+  todoReopen(id: string): Todo;
   usage(): UsageRow[];
   setProjectBudget(projectId: string, usd: number | null): void;
   runtimes(): RuntimeInfo[];
