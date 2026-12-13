@@ -8,6 +8,7 @@ import type { OllamaRemover } from '../core/ollama-remove';
 import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
 import { todoSchemas } from '../core/todos';
+import { answersSchema } from '../core/questions';
 import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { PROVIDERS } from '../shared/types';
@@ -149,6 +150,11 @@ export function createHandlers(app: Orchestrator, opts: {
     listRuns: (id) => store.listRuns(str.parse(id)),
     runEvents: (id) => store.listRunEvents(str.parse(id)),
     resolveApproval: (id, decision) => app.approvals.resolve(str.parse(id), decisionSchema.parse(decision)),
+    answerQuestion: (id, answers) => {
+      const request = app.approvals.list().find((r) => r.id === str.parse(id));
+      if (request && request.kind !== 'question') throw new Error('That request is not a question.');
+      app.approvals.resolve(id, answers === null ? { approved: false, message: 'The user declined to answer.' } : { approved: true, scope: 'once', answers: answersSchema.parse(answers) });
+    },
     callTimeline: (projectId) => app.calls.timeline(real(projectId)),
     listMemory: (id) => store.listMemory(str.parse(id)),
     updateMemory: (agent, id, text) => {

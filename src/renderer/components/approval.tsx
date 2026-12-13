@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AppState } from '../../shared/api';
-import type { AgentInstance, ApprovalDecision, ApprovalRequest, StandaloneAgent } from '../../shared/types';
+import { QUESTION_LIMITS, type AgentInstance, type AgentQuestion, type ApprovalDecision, type ApprovalRequest, type QuestionAnswer, type StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
@@ -45,7 +45,45 @@ function newCommand(r: ApprovalRequest): string | null {
   return action?.kind === 'command' && (r.payload.missing as string[]).includes('run_commands') ? action.command!.trim() : null;
 }
 
+/** An agent's ask_user question(s). Everything it wrote is shown as plain text, never as Markdown or HTML. */
+function QuestionCard({ request, agent }: { request: ApprovalRequest; agent?: AgentInstance }) {
+  const questions = request.payload.questions as AgentQuestion[];
+  const [picks, setPicks] = useState<(number | null)[]>(() => questions.map(() => null));
+  const [others, setOthers] = useState<string[]>(() => questions.map(() => ''));
+  const { busy, act } = useAction();
+  const set = <T,>(list: T[], i: number, v: T) => list.map((x, j) => (j === i ? v : x));
+  const answers: QuestionAnswer[] = questions.map((_, i) => (others[i]!.trim() ? { other: others[i]!.trim() } : picks[i] !== null ? { option: picks[i]! } : { skip: true }));
+  const answered = answers.some((a) => !('skip' in a));
+  return (
+    <section className="approval question" aria-label="Question">
+      <b>{agent?.name ?? 'An agent'} has {questions.length === 1 ? 'a question' : `${questions.length} questions`} for you</b>
+      {questions.map((q, i) => (
+        <fieldset key={i} className="ask" disabled={busy}>
+          <legend>{questions.length > 1 && `${i + 1}. `}{q.question}</legend>
+          <div className="row ask-options" role="group" aria-label={`Answers to: ${q.question}`}>
+            {q.options.map((o, j) => (
+              <button key={j} type="button" aria-pressed={picks[i] === j && !others[i]!.trim()} className={picks[i] === j && !others[i]!.trim() ? 'primary' : undefined}
+                onClick={() => { setPicks(set(picks, i, picks[i] === j ? null : j)); setOthers(set(others, i, '')); }}>{o}</button>
+            ))}
+          </div>
+          <input aria-label={`Other answer to: ${q.question}`} placeholder="Other: write your own answer" maxLength={QUESTION_LIMITS.otherChars} value={others[i]}
+            onChange={(e) => { setOthers(set(others, i, e.target.value)); if (e.target.value) setPicks(set(picks, i, null)); }} />
+        </fieldset>
+      ))}
+      <p className="hint">Questions you leave empty are sent as skipped. What the agent wrote is shown as plain text.</p>
+      <div className="row">
+        <button disabled={busy} onClick={() => act(() => api.answerQuestion(request.id, null))}>Decline to answer</button>
+        <button className="primary" disabled={busy || !answered} onClick={() => act(() => api.answerQuestion(request.id, answers))}>Send answers</button>
+      </div>
+    </section>
+  );
+}
+
 export function ApprovalCard({ request, agent }: { request: ApprovalRequest; agent?: AgentInstance }) {
+  return request.kind === 'question' ? <QuestionCard request={request} agent={agent} /> : <RequestCard request={request} agent={agent} />;
+}
+
+function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: AgentInstance }) {
   const [note, setNote] = useState('');
   const { busy, act } = useAction();
   const answer = (d: ApprovalDecision) => act(() => api.resolveApproval(request.id, d));
