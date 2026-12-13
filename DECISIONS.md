@@ -232,6 +232,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## User answers (2026-12-12)
 - **YOLO and merges.** Under YOLO an agent's merge into main is auto-allowed with no prompt; with YOLO off it asks. Kept as is. The YOLO confirm dialog lists "merging an agent's branch into main".
+- **Merges into other branches (target merges).** A target on the project's pre-approved list (Branches page) is allowed without a prompt even when the agent's Merge permission is ungranted; a Merge permission set to Never still blocks. A target merge that does ask shows only "Allow once" and "Deny": "Always allow" is not offered, because it would grant the whole merge permission, including merging into main. The prompt says to add the branch to the pre-approved list instead. The window detects these by the summary pattern "merge X into <target>".
 - **Landing page.** The Dashboard is the landing page; the window opens on it every launch.
 - **Dashboard activity.** Agent rows show status only, no activity text.
 - **Budget warning.** Shown from 80% of a budget (`NEAR = 0.8` in `src/renderer/overview.ts`, tested in `tests/overview.test.ts`).
