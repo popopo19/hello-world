@@ -74,7 +74,7 @@ function IdentityForm({ view, setup, onView, result, setResult, footer }: { view
           <ul className="identity-changes" aria-label="What will change">
             {changes.map((c) => <li key={c.field}><b>{c.field}</b>: {c.before} → {c.after}</li>)}
           </ul>
-          {view.running && <p className="warn">This agent is running now; the change applies from its next run.</p>}
+          {view.running && <p className="warn">This agent is running now; permission changes apply at once; other changes apply from its next run.</p>}
           <div className="actions">
             <button type="button" onClick={() => setChanges(null)}>Cancel</button>
             <button type="button" className="danger" disabled={busy}

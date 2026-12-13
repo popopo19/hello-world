@@ -102,7 +102,7 @@ describe('agent identity: edit', () => {
     const { run } = w.app.startRun(w.agent.id, 'go');
     expect(w.ids.get(w.agent.id).running).toBe(true);
     w.ids.save(w.agent.id, { ...v0(w), model: 'later' });
-    expect(w.audit()[0]!.detail).toMatch(/was running; this applies from its next run/);
+    expect(w.audit()[0]!.detail).toMatch(/was running; permission changes apply at once, other settings from its next run/);
     expect(w.app.store.getRun(run.id).templateVersion).toBe(1);
     expect(w.app.store.getRun(run.id).templateId).toBe(w.t.id);
     await w.app.cancelRun(w.agent.id);
