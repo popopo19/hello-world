@@ -15,6 +15,7 @@ const PATHS = {
   changes: <path d="M8 3.5v5M5.5 6h5M5.5 12h5" />,
   memory: <><ellipse cx="8" cy="4" rx="5" ry="2" /><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></>,
   permissions: <path d="M8 1.8l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6v-4z" />,
+  identity: <path d="M2.5 3.5h11v9h-11zM4.8 10.5c.3-1.6 3.1-1.6 3.4 0M6.5 5.8h.01M9.5 6h2M9.5 8.5h2" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

@@ -278,6 +278,7 @@ try {
     await shot('calls');
   });
   await step('agent chat and project calls fill the window width (1600px and 760px)', chatCallsWidthTest);
+  await step('Identity tab: view, edit on this agent only, origin notes, reset to template, template deleted, 760px', identityTest);
   await step('memory can be read, edited and deleted', async () => {
     await page.locator('.item', { hasText: 'Implementer' }).click();
     await page.getByRole('tab', { name: 'Memory' }).click();
@@ -717,7 +718,7 @@ try {
     await page.getByRole('heading', { name: 'Solo' }).waitFor();
     await shot('standalone');
     // Only the tabs that apply; the project-only parts are absent, not disabled.
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions', 'Identity']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
     for (const gone of ['Project doc', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
@@ -853,7 +854,7 @@ try {
     await side('Plain').waitFor();
     await page.getByRole('heading', { name: 'Plain' }).waitFor();
     await page.getByText('Blank agent', { exact: false }).first().waitFor();
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions', 'Identity']);
     // It is not in the library.
     await button('Agent library').click();
     assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
@@ -1815,4 +1816,104 @@ async function reorderMenuDragTest() {
   assert.deepEqual(await names(), before);
   assert.equal(await page.locator('.agent-row.dragging').count(), 0);
   await page.keyboard.press('Escape');
+}
+
+// The Identity tab. Makes its own library agent and project agent, and removes both at the end.
+async function identityTest() {
+  const invoke = (m: string, a: unknown[]) => page.evaluate(async ([m, a]) => {
+    const r = await (globalThis as any).friendship.invoke(m, a);
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  }, [m, a] as [string, unknown[]]);
+  const state = () => invoke('getState', []) as Promise<{ projects: { id: string; name: string }[]; templates: { id: string; name: string; version: number; description: string }[] }>;
+  const longPrompt = '# Rules\n\nBe **careful**.\n\n' + Array.from({ length: 80 }, (_, i) => `Line ${i} of the long instructions.`).join('\n\n');
+  const cfg = { name: 'IdTemplate', description: '', systemPrompt: longPrompt, runtime: 'claude-code', provider: 'anthropic', model: 'sonnet', permissions: { modes: {}, commands: [] }, budget: {}, expectedDurationMs: 600_000 };
+  const tpl = await invoke('createTemplate', [cfg]) as { id: string };
+  const sample = (await state()).projects.find((p) => p.name === 'sample')!;
+  const agent = await invoke('addAgent', [sample.id, tpl.id, 'IdAgent']) as { id: string };
+  const libraryNow = async () => (await state()).templates.find((t) => t.id === tpl.id);
+  const form = () => page.locator('form.identity');
+  const openTab = async () => {
+    await page.getByRole('tab', { name: 'Activity' }).click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
+    await form().waitFor();
+  };
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await page.locator('.item', { hasText: 'IdAgent' }).click();
+  await openTab();
+
+  // View: origin, rendered instructions in a scroll box, fields, permissions search.
+  await form().getByText('Uses the library agent “IdTemplate” v1 directly').waitFor();
+  const box = form().getByLabel('Instructions, rendered');
+  await box.locator('strong', { hasText: 'careful' }).waitFor();
+  assert.ok(await box.evaluate((e) => e.scrollHeight > e.clientHeight + 50 && getComputedStyle(e).overflowY === 'auto'), 'instructions are in a scroll box');
+  assert.equal(await form().getByLabel('Name', { exact: true }).inputValue(), 'IdTemplate');
+  await form().getByLabel('Search permissions').fill('network');
+  await form().getByText('Network').first().waitFor();
+  await form().getByLabel('Search permissions').fill('');
+  assert.equal(await button('Reset to template…').isDisabled(), true);
+  await form().getByTestId('reset-blocked').getByText(/already uses the library agent/).waitFor();
+  assert.equal(await button('Save').isDisabled(), true);
+  await shot('identity');
+
+  // Edit: saved on this agent only.
+  await form().getByLabel('Description').fill('my own description');
+  await form().getByText('Unsaved changes.').waitFor();
+  await button('Save').click();
+  await form().getByText('Saved on this agent. It takes effect on the next run.').waitFor();
+  assert.equal((await libraryNow())!.description, '', 'the library template is not changed');
+  assert.equal((await libraryNow())!.version, 1);
+  await openTab();
+  await form().getByText('Made from the library agent “IdTemplate” v1.').waitFor();
+  await form().getByText('The library agent has not changed since.').waitFor();
+  assert.equal(await form().getByLabel('Description').inputValue(), 'my own description');
+  assert.equal(await button('Reset to template…').isEnabled(), true);
+
+  // The library agent is renamed and changed; the note says so.
+  await invoke('updateTemplate', [tpl.id, { ...cfg, name: 'IdTemplate2', systemPrompt: 'New rules.' }]);
+  await openTab();
+  await form().getByText('has since been renamed to “IdTemplate2”').waitFor();
+  await form().getByText('it was v1 when this agent was made and is v2 now').waitFor();
+
+  // Reset: Cancel changes nothing; confirm lists what changes, then applies it.
+  await button('Reset to template…').click();
+  const dialog = page.getByRole('dialog', { name: 'Reset to template?' });
+  await dialog.getByLabel('What will change').getByText(/Description: my own description → \(empty\)/).waitFor();
+  await dialog.getByLabel('What will change').getByText(/Name: IdTemplate → IdTemplate2/).waitFor();
+  await dialog.getByLabel('What will change').getByText(/Instructions: \d+ characters → 10 characters/).waitFor();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await form().getByLabel('Description').inputValue(), 'my own description');
+  await button('Reset to template…').click();
+  await dialog.getByRole('button', { name: 'Reset this agent' }).click();
+  await form().getByText('Reset to the template. It takes effect on the next run.').waitFor();
+  assert.equal(await form().getByLabel('Description').inputValue(), '');
+  assert.equal(await form().getByLabel('Name', { exact: true }).inputValue(), 'IdTemplate2');
+  assert.equal(await button('Reset to template…').isDisabled(), true);
+  assert.equal((await libraryNow())!.version, 2, 'reset does not write the library template');
+
+  // A bad edit fails with a clear message and changes nothing.
+  await form().getByLabel('Name', { exact: true }).fill('   ');
+  assert.equal(await button('Save').isDisabled(), true);
+  await form().getByLabel('Name', { exact: true }).fill('IdTemplate2');
+
+  // Template deleted: the agent has its own copy, so the library agent can go; Reset says why it is off.
+  await form().getByLabel('Description').fill('kept after delete');
+  await button('Save').click();
+  await form().getByText('Saved on this agent.').waitFor();
+  await invoke('deleteTemplate', [tpl.id]);
+  await openTab();
+  await form().getByText(/which is no longer in the library/).waitFor();
+  assert.equal(await button('Reset to template…').isDisabled(), true);
+  await form().getByTestId('reset-blocked').getByText(/has been deleted/).waitFor();
+  assert.equal(await form().getByLabel('Description').inputValue(), 'kept after delete');
+
+  // 760px: no sideways overflow.
+  await page.setViewportSize({ width: 760, height: 700 });
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const formWide = await form().evaluate((e) => e.scrollWidth - e.clientWidth);
+  assert.ok(over <= 0 && formWide <= 1, `Identity overflows at 760px: page ${over}, form ${formWide}`);
+  await button('Save').waitFor();
+  await shot('identity-760');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await invoke('deleteAgent', [agent.id, true]);
 }

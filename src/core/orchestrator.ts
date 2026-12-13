@@ -22,6 +22,7 @@ import type { RuntimeAdapter, RuntimeFactory } from './runtime/types';
 import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
+import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
@@ -83,6 +84,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
+  /** An agent's own settings and where they came from. Window only: no agent tool reaches it. */
+  readonly identities: AgentIdentities;
   /** Per-project Files: the user's copies, reached by agents only through gated tools. */
   readonly projectFiles: ProjectFiles;
   private runtimes: Record<string, RuntimeFactory>;
@@ -98,6 +101,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
+    this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id));
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
@@ -160,7 +164,7 @@ export class Orchestrator extends EventEmitter<Events> {
     const tree = await this.workspaces.create(project, name);
     try {
       const template = this.store.createTemplate(config, true);
-      return this.store.createInstance({ projectId, templateId: template.id, name, ...tree });
+      return this.store.createInstance({ projectId, templateId: template.id, name, ...tree }, { kind: 'team' });
     } catch (e) {
       await this.workspaces.remove(project, tree, { discardUncommitted: true });
       throw e;
@@ -230,7 +234,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   listStandalone(): StandaloneAgent[] {
     return this.store.listStandalone().map((i) => ({
-      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.isHiddenTemplate(i.templateId), status: i.status, folderKind: i.folderKind!,
+      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.getOrigin(i.id).kind === 'blank', status: i.status, folderKind: i.folderKind!,
       folderLabel: i.folderKind === 'private' ? 'App-managed private folder' : i.worktreePath, createdAt: this.store.createdAt(i.id),
       overrides: i.overrides, templatePermissions: this.store.getTemplate(i.templateId).permissions,
     }));

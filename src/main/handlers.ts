@@ -8,6 +8,7 @@ import type { OllamaRemover } from '../core/ollama-remove';
 import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
 import { todoSchemas } from '../core/todos';
+import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
@@ -103,6 +104,13 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
     },
     setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),
+    agentIdentity: (...a) => app.identities.get(identitySchemas.id.parse(a)[0].agentId),
+    agentIdentitySave: (...a) => {
+      const [r] = identitySchemas.save.parse(a);
+      return thenChanged(app.identities.save(r.agentId, r.config));
+    },
+    agentIdentityResetPreview: (...a) => app.identities.previewReset(identitySchemas.id.parse(a)[0].agentId),
+    agentIdentityReset: (...a) => thenChanged(app.identities.reset(identitySchemas.reset.parse(a)[0].agentId)),
     startRun: (id, input, resume, minutes) => {
       const expected = z.number().positive().optional().parse(minutes);
       return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000).run;
