@@ -27,10 +27,16 @@ function wording(r: ApprovalRequest, agent?: AgentInstance): Wording {
       return {
         title: `${agent?.name ?? 'An agent'} is asking to ${names.join(' and ') || 'continue'}`, deny: 'Deny', note: true,
         // A command has its own buttons.
-        other: newCommand(r) === null ? ['Always allow', 'always', 'For this agent'] : undefined, approve: 'Allow once',
+        other: newCommand(r) === null && !targetMerge(r) ? ['Always allow', 'always', 'For this agent'] : undefined, approve: 'Allow once',
       };
     }
   }
+}
+
+/** A merge into a branch other than the default (the action carries a `target`): "Always allow" would grant every merge, so it is not offered. */
+function targetMerge(r: ApprovalRequest): boolean {
+  const target = (r.payload.action as { target?: string } | undefined)?.target;
+  return typeof target === 'string' && target !== '';
 }
 
 /** What it wants, if this asks for access to a place outside the agent's own folder. */
@@ -100,6 +106,7 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
       {agent && missing.includes('network') && <NetworkReadWarning agentId={agent.id} />}
       {request.reason && <p>{request.kind === 'budget' ? 'Task' : 'Why'}: {request.reason}</p>}
       {accessWanted(request) && <p className="hint">If you allow it, it is not asked again: it covers everything in that place, commands included, until you remove it in the agent's Identity tab. Secrets and git data stay hidden. The first "Always allow" on an agent that still follows a library template moves it onto its own copy, so it stops following library edits.</p>}
+      {targetMerge(request) && <p className="hint">Always allow is not offered for merges into other branches; add the branch to the pre-approved list in the project's Branches page instead.</p>}
       {programs && <p className="hint">Always allow means every use of {programs.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)} by {agent?.name ?? 'this agent'} runs without asking, in its sandbox.{missing.includes('network') && ' Using the network still asks each time.'} The first "Always allow" on an agent that still follows a library template moves it onto its own copy, so it stops following library edits.</p>}
       <div className="row">
         {w.note && <input aria-label="Note if you deny" placeholder="Note if you deny (optional)" value={note} onChange={(e) => setNote(e.target.value)} />}

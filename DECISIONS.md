@@ -45,6 +45,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Nested git repos are refused** at commit time; their config could run programs.
 - **Agents review each other through `read_agent_work`,** which shows committed work only and needs `read_default_branch`, but not permission to run commands.
 - **`read_default_branch` exposes all history,** including other agents' branches and `.git/config`. If a remote URL contains a token, do not grant it.
+- **`merge_branch` can merge into an existing branch other than main (user request, 2026-12-13).** It has an optional `target`. Before any prompt it rejects main, master, the project's default branch and the project's protected list, whatever the permission and even under YOLO. The branch moves only through the platform's own git calls: fast-forward only, never creating a branch, never rewriting history. It asks each time unless the target is in the project's pre-approved list; a squash is allowed only when it can be a fast-forward. Both lists are edited only in the window (project page, Branches). YOLO auto-allows what would ask but never overrides protection. Merging into main is unchanged.
 - **Deleting an agent keeps its branch.** Reusing the name creates `name-2`.
 
 ## Data
@@ -231,6 +232,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## User answers (2026-12-12)
 - **YOLO and merges.** Under YOLO an agent's merge into main is auto-allowed with no prompt; with YOLO off it asks. Kept as is. The YOLO confirm dialog lists "merging an agent's branch into main".
+- **Merges into other branches (target merges).** A target on the project's pre-approved list (Branches page) is allowed without a prompt even when the agent's Merge permission is ungranted; a Merge permission set to Never still blocks. A target merge that does ask shows only "Allow once" and "Deny": "Always allow" is not offered, because it would grant the whole merge permission, including merging into main. The prompt says to add the branch to the pre-approved list instead. The window detects these by the summary pattern "merge X into <target>".
 - **Landing page.** The Dashboard is the landing page; the window opens on it every launch.
 - **Dashboard activity.** Agent rows show status only, no activity text.
 - **Budget warning.** Shown from 80% of a budget (`NEAR = 0.8` in `src/renderer/overview.ts`, tested in `tests/overview.test.ts`).

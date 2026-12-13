@@ -212,7 +212,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
 <li>One "Add agent/s" button, with an Agents tab and a Team tab. A team member is an independent copy of a template.</li>
 <li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
-<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
+<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Branches</b> (protected branches and pre-approved merge targets), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
 <li>The chat, calls and project doc use the full window width.</li>
 </ul>
@@ -591,6 +591,13 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Not committed</b>: the diff, a commit message box and <b>Commit changes</b> (only when the agent is idle).</li>
 <li><b>Committed, not yet in main</b>: the diff, <b>Update from main</b> (replays the agent's work on top of the latest main; idle only) and <b>Merge into main</b>.</li>
 </ul>
+<h3>Branches (project page)</h3>
+<ul>
+<li>Built-in protected branches (main, master and the project's default branch) are locked and cannot be removed. You can add more protected branches and remove the ones you added.</li>
+<li><b>Pre-approved merge targets</b>: existing branches an agent with Merge may merge into without asking. For any other existing branch it asks you each time. A protected branch cannot be a target.</li>
+<li>Merges into a target are fast-forward only (a squash only when it can be one); no branch is created and no history is rewritten. Merging into main is unchanged.</li>
+<li>YOLO auto-allows what would ask, but never overrides protection. Only the window edits these lists; agents cannot.</li>
+</ul>
 </section>
 
 <section id="ha-runs">
@@ -844,6 +851,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Commit to its own branch (<code>git_commit</code>).</li>
 <li>Bring main (or another agent's branch) into its own branch (<code>update_branch</code>), resolving conflicts itself.</li>
 <li>Merge committed work into main (<code>merge_branch</code>, its own or another agent's), if you allow Merge.</li>
+<li>Merge committed work into another <b>existing</b> branch with <code>merge_branch</code> and its optional <code>target</code>: it asks you each time unless you listed the branch as a pre-approved merge target (project page, <b>Branches</b>). Fast-forward only; it never creates a branch or rewrites history, and main, master, the default branch and your protected branches are always refused.</li>
 <li>Read another agent's committed work and diff (<code>read_agent_work</code>), without opening its worktree.</li>
 <li>Read your project folder, read-only, if allowed.</li>
 <li>Read granted extra folders and files, read-only; ask for more with <code>request_access</code>.</li>
@@ -985,7 +993,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Inside a project</h3>
 <ul>
 <li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete), then <b>+ Add agent/s</b>.</li>
-<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project doc</b>.</li>
+<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Branches</b>, <b>Project doc</b>.</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
 <li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
 </ul>
@@ -1579,7 +1587,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>write_file</code>, <code>edit_file</code></td><td><code>write_files</code></td></tr>
 <tr><td><code>request_access</code></td><td>asks for extra read (or write) access to a path</td></tr>
 <tr><td><code>git_commit</code> P, <code>update_branch</code> P</td><td><code>git_commit</code></td></tr>
-<tr><td><code>merge_branch</code> P</td><td><code>merge</code></td></tr>
+<tr><td><code>merge_branch</code> P</td><td><code>merge</code> (with <code>target</code>: also the project's Branches lists; protected targets are refused first)</td></tr>
 <tr><td><code>read_agent_work</code> P</td><td><code>read_default_branch</code></td></tr>
 <tr><td><code>list_agents</code> P, <code>ask_agent</code> P, <code>assign_task</code> P, <code>get_task_status</code> P</td><td>capabilities of the same names</td></tr>
 <tr><td><code>remember</code>, <code>recall</code>, <code>edit_memory</code>, <code>delete_memory</code></td><td><code>remember</code>, <code>recall</code>, <code>edit_memory</code></td></tr>

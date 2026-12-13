@@ -1063,6 +1063,7 @@ try {
     await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
+  await step('project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload', projectBranchesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
   assert.deepEqual(problems, []);
@@ -2515,6 +2516,50 @@ async function projectFilesTest() {
   await page.getByRole('tab', { name: 'Activity' }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'Files' }).count(), 0);
   assert.equal(await button('Files').count(), 0);
+}
+
+// ---- Project Branches settings (protected branches and pre-approved merge targets) ----
+async function projectBranchesTest() {
+  const open = async () => {
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
+    await button('Branches').click();
+    await page.getByRole('heading', { name: 'Branches', level: 2 }).waitFor();
+  };
+  const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();
+  await open();
+  // Built-in protected branches are locked: shown, with no remove button.
+  await page.getByTestId('builtin-branch').first().waitFor();
+  const builtIn = await texts('builtin-branch');
+  assert.ok(builtIn.includes('main'), `built-in: ${builtIn}`);
+  assert.equal(await page.locator('[data-testid=builtin-branch] button').count(), 0);
+  assert.equal(await button('Remove protected branch main').count(), 0);
+  // Add one protected branch and one merge target.
+  await page.getByLabel('Protected branch name').fill('release');
+  await button('Add protected branch').click();
+  await page.locator('[data-testid=protected-branch] b', { hasText: /^release$/ }).waitFor();
+  await page.getByLabel('Merge target branch').fill('staging');
+  await button('Add merge target').click();
+  await page.locator('[data-testid=merge-target] b', { hasText: /^staging$/ }).waitFor();
+  // A protected name cannot be a merge target: the error from the app is shown.
+  for (const bad of ['release', 'main']) {
+    await page.getByLabel('Merge target branch').fill(bad);
+    await button('Add merge target').click();
+    await page.getByTestId('branches-error').waitFor();
+    assert.deepEqual(await texts('merge-target'), ['staging'], `merge targets after adding ${bad}`);
+    await page.getByLabel('Merge target branch').fill('');
+  }
+  // Values persist across a reload.
+  await page.reload();
+  await open();
+  await page.locator('[data-testid=merge-target] b', { hasText: /^staging$/ }).waitFor();
+  assert.deepEqual(await texts('protected-branch'), ['release']);
+  assert.deepEqual(await texts('merge-target'), ['staging']);
+  // Remove both again.
+  await button('Remove merge target staging').click();
+  await page.getByTestId('no-targets').waitFor();
+  await button('Remove protected branch release').click();
+  await page.locator('[data-testid=protected-branch]').waitFor({ state: 'detached' });
+  assert.ok((await texts('builtin-branch')).includes('main'));
 }
 
 // ---- Light/dark preference ----

@@ -401,6 +401,11 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .pfile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
 .pfile-actions { display: flex; gap: 4px; flex: none; }
 .pfile .icon-btn { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pbranches { max-width: 840px; }
+.pbranches .chips { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pbranches .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 4px 8px; }
+.pbranches .chip .icon-btn { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.pbranches form.actions { align-items: flex-end; flex-wrap: wrap; }
 .pfiles-preview { max-width: 840px; min-width: 0; margin-top: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .pfiles-preview h3 { margin: 0; }
 .pfiles-text { align-self: stretch; margin: 0; min-width: 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; background: var(--surface); font-size: var(--fs-small); }
