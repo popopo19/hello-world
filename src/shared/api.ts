@@ -79,6 +79,8 @@ export interface Api {
   projectFilesRemove(req: { projectId: string; name: string; confirm: true }): void;
   /** For the preview: at most 200 KB of text. `binary` files give no text. */
   projectFilesRead(req: { projectId: string; name: string }): { text: string; truncated: boolean; binary: boolean; size: number };
+  /** Opens a safe copy of an .html/.htm file in the default browser. Window only. */
+  projectFilesOpenInBrowser(req: { projectId: string; name: string; confirm: true }): void;
   usage(): UsageRow[];
   setProjectBudget(projectId: string, usd: number | null): void;
   runtimes(): RuntimeInfo[];

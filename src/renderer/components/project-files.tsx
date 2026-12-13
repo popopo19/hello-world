@@ -19,6 +19,8 @@ export function ProjectFiles({ project }: { project: Project }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [renaming, setRenaming] = useState<ProjectFileInfo | null>(null);
   const [removing, setRemoving] = useState<ProjectFileInfo | null>(null);
+  const [opening, setOpening] = useState<ProjectFileInfo | null>(null);
+  const [openError, setOpenError] = useState('');
   const reload = () => setTick((n) => n + 1);
   const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
   const files = data?.files ?? [];
@@ -57,6 +59,7 @@ export function ProjectFiles({ project }: { project: Project }) {
               <button className="pfile-name" aria-label={`Preview ${f.name}`} onClick={() => open(f)}><b>{f.name}</b></button>
               <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy)} · last changed by {who(f.lastChangedBy)} · {when(f.updatedAt)}</small>
               <div className="todo-actions">
+                {/\.html?$/i.test(f.name) && <button disabled={busy} aria-label={`Open ${f.name} in browser`} onClick={() => { setOpenError(''); setOpening(f); }}>Open in browser</button>}
                 <button disabled={busy} aria-label={`Rename ${f.name}`} onClick={() => setRenaming(f)}>Rename</button>
                 <button disabled={busy} aria-label={`Remove ${f.name}`} onClick={() => setRemoving(f)}>Remove</button>
               </div>
@@ -76,6 +79,28 @@ export function ProjectFiles({ project }: { project: Project }) {
         )}
       </div>
       {renaming && <Rename project={project} file={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); setPreview(null); reload(); }} />}
+      {opening && (
+        <Dialog title="Open in browser" onClose={() => setOpening(null)}>
+          <p className="wrap">This opens a copy of the file in your web browser, outside friendship. Scripts and outside links in it are blocked by a security rule added to the copy, but only open pages you trust.</p>
+          <p className="wrap"><b>{opening.name}</b></p>
+          <div className="actions">
+            <button onClick={() => setOpening(null)}>Cancel</button>
+            <button className="primary" disabled={busy} onClick={() => {
+              const f = opening; setOpening(null);
+              void act(async () => {
+                try { await api.projectFilesOpenInBrowser({ projectId: project.id, name: f.name, confirm: true }); }
+                catch (err) { setOpenError(`Could not open ${f.name}: ${(err as Error).message}`); }
+              });
+            }}>Open</button>
+          </div>
+        </Dialog>
+      )}
+      {openError && (
+        <Dialog title="Could not open file" onClose={() => setOpenError('')}>
+          <p role="alert" className="wrap error-text" data-testid="open-error">{openError}</p>
+          <div className="actions"><button className="primary" onClick={() => setOpenError('')}>Close</button></div>
+        </Dialog>
+      )}
       {removing && (
         <Dialog title="Remove file" onClose={() => setRemoving(null)}>
           <p className="wrap">Remove “{removing.name}” from this project? This cannot be undone.</p>

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import { z } from 'zod';
 import path from 'node:path';
@@ -58,6 +59,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   const core: Orchestrator = new Orchestrator({ dataDir, runtimes: opts.runtimes, complete: opts.complete, apiKey: async (provider) => keys.get(provider) });
   const keys = new ApiKeys(core.store, opts.cipher ?? systemCipher);
   seedTemplates(core.store);
+  core.projectFiles.cleanOpenCopies(0); // copies made last time for the browser
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
   const win = new BrowserWindow({
@@ -113,6 +115,14 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     onProgress: (progress) => send({ type: 'ollama:import-progress', progress }),
   });
   const handlers = createHandlers(core, {
+    // Window tests (FRIENDSHIP_E2E=1 only): record the path in <data dir>/e2e-opened.log instead of opening a browser; fail if <data dir>/e2e-open-fail exists.
+    openPath: process.env.FRIENDSHIP_E2E === '1'
+      ? async (p) => {
+        if (fs.existsSync(path.join(dataDir, 'e2e-open-fail'))) return 'No application is set to open this file.';
+        fs.appendFileSync(path.join(dataDir, 'e2e-opened.log'), p + '\n');
+        return '';
+      }
+      : (p) => shell.openPath(p),
     keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover, ollamaImporter,
     // Window tests: FRIENDSHIP_FAKE_PROJECT_FILES is a JSON array of absolute paths the "picker" returns (only with FRIENDSHIP_E2E=1).
     pickFiles: opts.pickFiles ?? (process.env.FRIENDSHIP_E2E === '1' && process.env.FRIENDSHIP_FAKE_PROJECT_FILES

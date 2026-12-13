@@ -28,6 +28,8 @@ export function createHandlers(app: Orchestrator, opts: {
   ollamaImporter?: OllamaImporter;
   /** Native multi-select file picker. [] = cancelled. */
   pickFiles?: (title?: string) => Promise<string[]>;
+  /** Opens a path with the system's default app (Electron shell.openPath). Returns '' on success, else an error text. */
+  openPath?: (path: string) => Promise<string>;
   localServer?: LocalServer;
   ollamaInstaller?: OllamaInstaller;
   ollamaModels?: OllamaModelManager;
@@ -138,6 +140,13 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     projectFilesRename: (...a) => { const [r] = projectFileSchemas.rename.parse(a); app.projectFiles.rename(real(r.projectId), r.name, r.newName); opts.changed(); },
     projectFilesRemove: (...a) => { const [r] = projectFileSchemas.remove.parse(a); app.projectFiles.remove(real(r.projectId), r.name); opts.changed(); },
+    projectFilesOpenInBrowser: async (...a) => {
+      const [r] = projectFileSchemas.openInBrowser.parse(a);
+      if (!opts.openPath) throw new Error('Opening a file in the browser is not available here.');
+      const copy = app.projectFiles.prepareBrowserCopy(real(r.projectId), r.name);
+      const problem = await opts.openPath(copy);
+      if (problem) throw new Error(`The browser could not be opened: ${problem}`);
+    },
     projectFilesRead: (...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {

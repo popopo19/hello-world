@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { access, parsePermissions } from '../src/core/permissions/capabilities';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
-import { AGENT_READ_BYTES, PROJECT_FILE_LIMITS, sanitiseFileName } from '../src/core/project-files';
+import { AGENT_READ_BYTES, BROWSER_CSP_LINE, PROJECT_FILE_LIMITS, sanitiseFileName, withBrowserCsp } from '../src/core/project-files';
 import { createHandlers } from '../src/main/handlers';
 import { CAPABILITIES } from '../src/shared/types';
 import { perms, setup, tempDir, withTools } from './helpers';
@@ -50,6 +50,66 @@ describe('project files: names', () => {
     const wide = sanitiseFileName('日'.repeat(200) + '.txt');
     expect(Buffer.byteLength(wide)).toBeLessThanOrEqual(200);
     expect(sanitiseFileName(wide)).toBe(wide);
+  });
+});
+
+describe('project files: open in browser', () => {
+  it('copies an html file into a fresh folder with the CSP line first, leaving the original', async () => {
+    const w = await world();
+    w.files.add(w.pid, [w.make('page.HTML', '<h1>hi</h1>'), w.make('sibling.txt', 'secret')]);
+    const orig = path.join(folder(w), 'page.HTML');
+    const copy = w.files.prepareBrowserCopy(w.pid, 'page.HTML');
+    expect(copy).not.toBe(orig);
+    expect(copy.startsWith(path.join(w.dir, 'data', 'tmp-open') + path.sep)).toBe(true);
+    expect(fs.readFileSync(copy, 'utf8')).toBe(BROWSER_CSP_LINE + '\n<h1>hi</h1>');
+    expect(fs.readFileSync(copy, 'utf8')).toContain("default-src 'none'");
+    expect(fs.readdirSync(path.dirname(copy))).toEqual(['page.HTML']);
+    expect(fs.readFileSync(orig, 'utf8')).toBe('<h1>hi</h1>');
+    const second = w.files.prepareBrowserCopy(w.pid, 'page.HTML');
+    expect(path.dirname(second)).not.toBe(path.dirname(copy));
+    w.files.cleanOpenCopies(0);
+    expect(fs.existsSync(path.dirname(copy))).toBe(false);
+  });
+  it('puts the CSP line after a leading doctype, and first otherwise', async () => {
+    const w = await world();
+    w.files.add(w.pid, [w.make('d.html', '<!DOCTYPE html>\n<p>x</p>')]);
+    expect(fs.readFileSync(w.files.prepareBrowserCopy(w.pid, 'd.html'), 'utf8')).toBe('<!DOCTYPE html>\n' + BROWSER_CSP_LINE + '\n\n<p>x</p>');
+    const csp = Buffer.from(BROWSER_CSP_LINE + '\n');
+    const bom = Buffer.from('\uFEFF');
+    const withBom = withBrowserCsp(Buffer.from('\uFEFF <!doctype html><p>é</p>'));
+    expect(withBom.subarray(0, 3).equals(bom.subarray(0, 3))).toBe(true);
+    expect(withBom.toString('utf8')).toBe('\uFEFF <!doctype html>\n' + BROWSER_CSP_LINE + '\n<p>é</p>');
+    expect(withBrowserCsp(Buffer.from('<!-- c --><!doctype html>')).equals(Buffer.concat([csp, Buffer.from('<!-- c --><!doctype html>')]))).toBe(true);
+    expect(withBrowserCsp(Buffer.from('<p>x</p>')).equals(Buffer.concat([csp, Buffer.from('<p>x</p>')]))).toBe(true);
+    for (const u16 of [Buffer.from('\uFEFF<!doctype html>', 'utf16le'), Buffer.from('<!doctype html>', 'utf16le'), Buffer.from([0xfe, 0xff, 0, 0x3c])]) {
+      expect(withBrowserCsp(u16).equals(Buffer.concat([csp, u16]))).toBe(true);
+    }
+  });
+  it('refuses non-html names, bad names, missing files and links', async () => {
+    const w = await world();
+    w.files.add(w.pid, [w.make('a.txt'), w.make('b.htm')]);
+    expect(() => w.files.prepareBrowserCopy(w.pid, 'a.txt')).toThrow(/Only .html/);
+    expect(() => w.files.prepareBrowserCopy(w.pid, '../a.html')).toThrow();
+    expect(() => w.files.prepareBrowserCopy(w.pid, 'nope.html')).toThrow();
+    fs.rmSync(path.join(folder(w), 'b.htm'));
+    fs.symlinkSync(w.make('real.html'), path.join(folder(w), 'b.htm'));
+    expect(() => w.files.prepareBrowserCopy(w.pid, 'b.htm')).toThrow();
+  });
+  it('the window call is strict, needs confirm, and uses the opener', async () => {
+    const opened: string[] = [];
+    const w = await world();
+    w.files.add(w.pid, [w.make('p.html', 'x')]);
+    const raw = createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {}, openPath: async (p) => { opened.push(p); return ''; } }) as any;
+    await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html' })).rejects.toThrow();
+    await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.txt', confirm: true })).rejects.toThrow();
+    await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html', confirm: true, path: '/etc/passwd' })).rejects.toThrow();
+    expect(opened).toEqual([]);
+    await raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html', confirm: true });
+    expect(opened).toHaveLength(1);
+    const bad = createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {}, openPath: async () => 'no app' }) as any;
+    await expect(bad.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html', confirm: true })).rejects.toThrow(/no app/);
+    const none = createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} }) as any;
+    await expect(none.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html', confirm: true })).rejects.toThrow(/not available/);
   });
 });
 

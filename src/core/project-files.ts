@@ -17,6 +17,26 @@ const MAX_PICKS = 500;
 const MAX_NAME_CHARS = 100;
 const MAX_NAME_BYTES = 200;
 
+const OPEN_DIR = 'tmp-open';
+const HTML_NAME = /\.html?$/i;
+/** Put first in the copy opened in the browser: no scripts, no outside loads (inline styles and data: images only). */
+export const BROWSER_CSP_LINE = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">`;
+
+/** Puts the CSP line right after a leading <!doctype> (so the page stays out of quirks mode); otherwise before everything. UTF-16 is always prepended. */
+export function withBrowserCsp(data: Buffer): Buffer {
+  const line = Buffer.from(BROWSER_CSP_LINE + '\n', 'utf8');
+  const head = data.subarray(0, 64);
+  const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff) || head.includes(0);
+  if (!utf16) {
+    const m = /^(\uFEFF)?\s*<!doctype[^>]*>/i.exec(data.toString('utf8'));
+    if (m) {
+      const end = Buffer.byteLength(m[0], 'utf8');
+      return Buffer.concat([data.subarray(0, end), Buffer.from('\n', 'utf8'), line, data.subarray(end)]);
+    }
+  }
+  return Buffer.concat([line, data]);
+}
+
 const projectIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 
 /** What the window may send. Strict, so an extra field is an error. */
@@ -28,6 +48,7 @@ export const projectFileSchemas = {
   rename: z.tuple([z.strictObject({ projectId: id, name: fileName, newName: fileName })]),
   remove: z.tuple([z.strictObject({ projectId: id, name: fileName, confirm: z.literal(true) })]),
   read: z.tuple([z.strictObject({ projectId: id, name: fileName })]),
+  openInBrowser: z.tuple([z.strictObject({ projectId: id, name: fileName.regex(/\.html?$/i), confirm: z.literal(true) })]),
 };
 
 const splitExt = (s: string): [string, string] => {
@@ -226,6 +247,52 @@ export class ProjectFiles {
       }
       return { text: '', truncated: false, binary: true, size: st.size };
     } finally { fs.closeSync(fd); }
+  }
+
+  /**
+   * For "Open in browser": a copy of one .html/.htm file in a fresh, empty folder under <data dir>/tmp-open/, with a rule prepended that
+   * blocks scripts and outside loads. The original and its sibling files are never exposed. Returns the copy's path.
+   */
+  prepareBrowserCopy(projectId: string, name: string): string {
+    const folder = this.folder(projectId);
+    const p = this.at(folder, name);
+    if (!HTML_NAME.test(name)) throw new Error('Only .html and .htm files can be opened in a browser.');
+    if (!this.store.getProjectFile(projectId, name)) throw new Error(`There is no file named "${name}" in this project.`);
+    let fd: number;
+    try { fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { throw new Error(`There is no file named "${name}" in this project.`); }
+    let data: Buffer;
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw new Error(`There is no file named "${name}" in this project.`);
+      if (st.size > PROJECT_FILE_LIMITS.maxFileBytes) throw new Error(`Too large: ${kb(st.size)}.`);
+      const buf = Buffer.alloc(st.size);
+      let n = 0;
+      for (let r = 1; r > 0 && n < buf.length;) { r = fs.readSync(fd, buf, n, buf.length - n, null); n += r; }
+      data = buf.subarray(0, n);
+    } finally { fs.closeSync(fd); }
+    const root = path.join(fs.realpathSync(this.dataDir), OPEN_DIR);
+    this.cleanOpenCopies(60 * 60 * 1000);
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    if (fs.realpathSync(root) !== root) throw new Error('The temporary folder is not where the app made it.');
+    const dir = path.join(root, randomUUID());
+    fs.mkdirSync(dir, { mode: 0o700 });
+    const copy = path.join(dir, name);
+    fs.writeFileSync(copy, withBrowserCsp(data), { flag: 'wx', mode: 0o600 });
+    return copy;
+  }
+
+  /** Best effort: removes copies made for the browser that are older than olderThanMs (0 = all). Touches only <data dir>/tmp-open/. */
+  cleanOpenCopies(olderThanMs: number): void {
+    try {
+      const root = path.join(fs.realpathSync(this.dataDir), OPEN_DIR);
+      for (const e of fs.readdirSync(root, { withFileTypes: true })) {
+        const full = path.join(root, e.name);
+        try {
+          const st = fs.lstatSync(full);
+          if (st.isDirectory() && Date.now() - st.mtimeMs >= olderThanMs) fs.rmSync(full, { recursive: true, force: true });
+        } catch { /* best effort */ }
+      }
+    } catch { /* nothing there */ }
   }
 
   /** What an agent's write would do, for the question put to the user. Throws if it could not be done. */

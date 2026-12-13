@@ -34,7 +34,8 @@ fs.writeFileSync(path.join(filesDir, longName), 'long\n');
 fs.writeFileSync(path.join(filesDir, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
 fs.writeFileSync(path.join(filesDir, '.env'), 'KEY=secret\n');
 fs.symlinkSync(path.join(filesDir, 'good.txt'), path.join(filesDir, 'link.txt'));
-const filesPicked = ['good.txt', 'notes.md', longName, 'bin.dat', '.env', 'link.txt'].map((n) => path.join(filesDir, n));
+fs.writeFileSync(path.join(filesDir, 'page.html'), '<p>page</p>\n');
+const filesPicked = ['good.txt', 'notes.md', longName, 'bin.dat', 'page.html', '.env', 'link.txt'].map((n) => path.join(filesDir, n));
 
 let app: ElectronApplication, page: Page;
 const problems: string[] = [];
@@ -1587,8 +1588,8 @@ async function projectFilesTest() {
   for (const n of ['good.txt', 'notes.md', 'bin.dat']) assert.ok(text.includes(`Added ${n}`), text);
   assert.ok(text.includes('Not added: .env'), text);
   assert.ok(text.includes('Not added: link.txt'), text);
-  assert.deepEqual((await names()).sort(), ['bin.dat', 'good.txt', longName, 'notes.md'].sort());
-  assert.ok((await page.getByTestId('files-limits').innerText()).includes('in 4 files'));
+  assert.deepEqual((await names()).sort(), ['bin.dat', 'good.txt', longName, 'notes.md', 'page.html'].sort());
+  assert.ok((await page.getByTestId('files-limits').innerText()).includes('in 5 files'));
   assert.ok((await rows().first().innerText()).includes('added by You'));
   // Text preview is plain: raw HTML is shown as text.
   await button('Preview good.txt').click();
@@ -1606,6 +1607,37 @@ async function projectFilesTest() {
   // Binary files are not shown.
   await button('Preview bin.dat').click();
   await page.getByTestId('files-binary').waitFor();
+  // Open in browser: only on .html/.htm; asks first; opens a copy (the stub records its path); a failure is shown.
+  assert.equal(await page.getByRole('button', { name: /^Open .* in browser$/ }).count(), 1);
+  assert.equal(await button('Open page.html in browser').count(), 1);
+  const openedLog = path.join(dir, 'data', 'e2e-opened.log');
+  const failFlag = path.join(dir, 'data', 'e2e-open-fail');
+  await button('Open page.html in browser').click();
+  const openDlg = page.getByRole('dialog', { name: 'Open in browser' });
+  assert.ok((await openDlg.innerText()).includes('only open pages you trust'));
+  await openDlg.getByRole('button', { name: 'Cancel' }).click();
+  await openDlg.waitFor({ state: 'detached' });
+  assert.equal(fs.existsSync(openedLog), false);
+  await button('Open page.html in browser').click();
+  await openDlg.getByRole('button', { name: 'Open', exact: true }).click();
+  await openDlg.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => true);
+  for (let i = 0; i < 50 && !fs.existsSync(openedLog); i++) await new Promise((r) => setTimeout(r, 100));
+  const opened = fs.readFileSync(openedLog, 'utf8').trim().split('\n');
+  assert.equal(opened.length, 1);
+  assert.ok(opened[0]!.startsWith(path.join(dir, 'data', 'tmp-open') + path.sep) && opened[0]!.endsWith('page.html'), opened[0]);
+  assert.ok(!opened[0]!.includes(`${path.sep}files${path.sep}`), opened[0]);
+  const copyText = fs.readFileSync(opened[0]!, 'utf8');
+  assert.ok(copyText.startsWith('<meta http-equiv="Content-Security-Policy" content="default-src \'none\''), copyText);
+  assert.ok(copyText.endsWith('<p>page</p>\n'), copyText);
+  fs.writeFileSync(failFlag, '');
+  await button('Open page.html in browser').click();
+  await openDlg.getByRole('button', { name: 'Open', exact: true }).click();
+  const err = page.getByTestId('open-error');
+  await err.waitFor();
+  assert.ok((await err.innerText()).includes('could not be opened'), await err.innerText());
+  await page.getByRole('dialog', { name: 'Could not open file' }).getByRole('button', { name: 'Close' }).click();
+  fs.rmSync(failFlag);
   // Narrow width: long names wrap.
   await page.setViewportSize({ width: 760, height: 800 });
   const overflow = await page.evaluate(() => { const s = document.querySelector('.pfiles')!; return s.scrollWidth - s.clientWidth; });
