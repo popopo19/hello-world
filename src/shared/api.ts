@@ -112,6 +112,9 @@ export interface Api {
   /** One agent's spend and tokens (latest run and in total) and budget use, for its header. Project and standalone agents. */
   agentUsage(agentId: string): AgentUsage;
   setProjectBudget(projectId: string, usd: number | null): void;
+  /** Window-only. builtIn = always protected (main, master, the default branch); branches = local branches to pick from (no agent branches, built-in or protected ones). */
+  projectBranchSettings(projectId: string): Promise<{ builtIn: string[]; protectedBranches: string[]; mergeTargets: string[]; branches: string[] }>;
+  setProjectBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): Promise<void>;
   runtimes(): RuntimeInfo[];
   getSettings(): SettingsView;
   saveSettings(settings: Settings): void;

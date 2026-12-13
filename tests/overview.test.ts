@@ -3,7 +3,7 @@ import type { AppState } from '../src/shared/api';
 import type { AgentInstance, InstanceStatus, Project, StandaloneAgent, UsageRow } from '../src/shared/types';
 import { localDay, overview } from '../src/renderer/overview';
 
-const project = (id: string, budgetUsd: number | null = null): Project => ({ id, name: id.toUpperCase(), slug: id, repoPath: '/r', defaultBranch: 'main', budgetUsd });
+const project = (id: string, budgetUsd: number | null = null): Project => ({ id, name: id.toUpperCase(), slug: id, repoPath: '/r', defaultBranch: 'main', budgetUsd, protectedBranches: [], mergeTargets: [] });
 const agent = (id: string, projectId: string, status: InstanceStatus): AgentInstance =>
   ({ id, projectId, templateId: 't', name: id, status, worktreePath: '', gitDir: '', branch: '', overrides: { modes: {}, commands: [] },
     templatePermissions: { modes: {}, commands: [] },
