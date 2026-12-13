@@ -94,7 +94,7 @@ export function App() {
               </button>
             );
           })}
-          <button className="nav quiet" {...rail('New project')} onClick={() => setCreating(true)}><span className="plus">+</span><span className="txt"> New project</span></button>
+          <button className="nav quiet" {...rail('New project')} onClick={() => setCreating(true)}><span className="lab"><Icon name="plus" /><span className="txt">New project</span></span></button>
           <div className="side-head">Standalone agents</div>
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
@@ -107,7 +107,7 @@ export function App() {
               </button>
             );
           })}
-          <button className="nav quiet" {...rail('New standalone agent')} onClick={() => setAddingStandalone(true)}><span className="plus">+</span><span className="txt"> New standalone agent</span></button>
+          <button className="nav quiet" {...rail('New standalone agent')} onClick={() => setAddingStandalone(true)}><span className="lab"><Icon name="plus" /><span className="txt">New standalone agent</span></span></button>
           <button className="nav quiet rail-toggle" aria-label={collapsed ? 'Expand side panel' : 'Collapse side panel'} aria-expanded={!collapsed} title={collapsed ? 'Expand side panel' : 'Collapse side panel'} onClick={toggleRail}>
             <span className="lab"><Icon name="panel" /><span className="txt">Collapse</span></span>
           </button>
