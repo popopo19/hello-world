@@ -371,6 +371,12 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .todo-head { display: flex; align-items: flex-start; gap: 8px; }
 .todo-head .todo-title { flex: 1; min-width: 0; padding-top: 2px; }
 .todo-menu-btn { flex: none; width: 28px; height: 24px; padding: 0; line-height: 1; margin: -2px 0 0 -4px; }
+/* Hidden until the card or column header is hovered or focused, or its menu is open. Still in layout, so nothing jumps. */
+.todo-menu-btn { opacity: 0; }
+.todo-card:hover .todo-menu-btn, .todo-col-head:hover .todo-menu-btn,
+.todo-card:focus-within .todo-menu-btn, .todo-col-head:focus-within .todo-menu-btn,
+.todo-menu-btn:focus-visible, .todo-menu-btn[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .todo-menu-btn { opacity: 1; } }
 .todo-menu-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 120px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 4px 16px rgba(0,0,0,.18); }
 .todo-menu-pop button { text-align: left; }
 .todo-menu-pop button[aria-disabled=true] { opacity: .6; cursor: not-allowed; }

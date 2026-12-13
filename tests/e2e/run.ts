@@ -1842,6 +1842,41 @@ async function todoMenuTest() {
   await page.mouse.up();
   await menu.waitFor({ state: 'detached' });
   assert.deepEqual(await order(), ['Mx', 'My']);
+  // The ⋯ buttons (card and column header) show only on hover, keyboard focus, or while their menu is open.
+  // The test window reports no hover support (matchMedia('(hover: none)') is true), so the touch rule applies as it is: the buttons are visible.
+  assert.equal(await page.evaluate(() => matchMedia('(hover: none)').matches), true);
+  assert.equal(await button('Actions for Mx').evaluate((el) => getComputedStyle(el).opacity), '1', 'visible without hover support');
+  // Then take that one rule out of the page's styles to check the hover behaviour of a real mouse.
+  const dropTouchRule = await page.evaluate(() => {
+    let n = 0;
+    for (const sheet of [...document.styleSheets]) for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+      const r = sheet.cssRules[i];
+      if (r instanceof CSSMediaRule && r.conditionText.replace(/\s/g, '') === '(hover:none)' && r.cssText.includes('todo-menu-btn')) { sheet.deleteRule(i); n++; }
+    }
+    return n;
+  });
+  assert.equal(dropTouchRule, 1);
+  const opacityOf = (label: string) => button(label).evaluate((el) => getComputedStyle(el).opacity);
+  for (const [label, host, menuName] of [['Actions for Mx', card('Mx'), 'Mx actions'], ['Actions for column Open', page.locator('.todo-col-head', { hasText: /^Open/ }).first(), 'Open column actions']] as const) {
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    assert.equal(await opacityOf(label), '0', `${label} is hidden when not hovered`);
+    await host.hover();
+    assert.equal(await opacityOf(label), '1', `${label} shows on hover`);
+    await page.mouse.move(2, 2);
+    assert.equal(await opacityOf(label), '0', `${label} hides again`);
+    await button(label).focus();
+    assert.equal(await opacityOf(label), '1', `${label} shows on keyboard focus`);
+    await page.keyboard.press('Enter');
+    const pop = page.getByRole('menu', { name: menuName });
+    await pop.waitFor();
+    await pop.hover(); // pointer leaves the card/header onto the menu
+    assert.equal(await opacityOf(label), '1', `${label} stays while the menu is open`);
+    await page.keyboard.press('Escape');
+    await pop.waitFor({ state: 'detached' });
+  }
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.move(2, 2);
   // The menu is not cut off, at a narrow width and at a short window.
   for (const [w, h] of [[760, 700], [1280, 420]] as [number, number][]) {
     await page.setViewportSize({ width: w, height: h });
