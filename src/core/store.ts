@@ -126,16 +126,21 @@ export class Store {
     });
   }
   createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
-  createProject(p: Omit<Project, 'id' | 'budgetUsd'>): Project {
+  createProject(p: Omit<Project, 'id' | 'budgetUsd' | 'protectedBranches' | 'mergeTargets'>): Project {
     const id = randomUUID();
     this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
       id, p.name, p.slug, p.repoPath, p.defaultBranch, Date.now());
-    return { ...p, id, budgetUsd: null };
+    return { ...p, id, budgetUsd: null, protectedBranches: [], mergeTargets: [] };
+  }
+  setBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): void {
+    this.exec('UPDATE projects SET protected_branches = ?, merge_targets = ? WHERE id = ?',
+      JSON.stringify(s.protectedBranches), JSON.stringify(s.mergeTargets), projectId);
   }
   getProject(id: string): Project {
     const r = this.one('SELECT * FROM projects WHERE id = ?', id);
     if (!r) throw new Error(`No such project: ${id}`);
-    return { id, name: r.name, slug: r.slug, repoPath: r.repo_path, defaultBranch: r.default_branch, budgetUsd: JSON.parse(r.budget).usd ?? null };
+    return { id, name: r.name, slug: r.slug, repoPath: r.repo_path, defaultBranch: r.default_branch, budgetUsd: JSON.parse(r.budget).usd ?? null,
+      protectedBranches: JSON.parse(r.protected_branches ?? '[]'), mergeTargets: JSON.parse(r.merge_targets ?? '[]') };
   }
   projectSlugs(): string[] {
     return this.all('SELECT slug FROM projects').map((r) => r.slug);
