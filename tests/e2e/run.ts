@@ -115,7 +115,7 @@ try {
     await button(/^Helper v1/).waitFor();
   });
   await step('creating a project from a folder, and adding an agent', async () => {
-    await button('+ New project').click();
+    await button('New project').click();
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     await page.getByLabel('Default branch').waitFor();
@@ -516,7 +516,7 @@ try {
     await shot('team');
     await button('Create team').click();
     await button('Delete team…').waitFor();
-    await button('+ New project').click();
+    await button('New project').click();
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
@@ -606,7 +606,7 @@ try {
     await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
     assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
     // And the team can still be added to a project.
-    await button('+ New project').click();
+    await button('New project').click();
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
@@ -723,7 +723,7 @@ try {
     const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
     await page.locator('.side-head', { hasText: 'Standalone agents' }).waitFor();
     // Add one with an app-managed folder.
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     assert.equal(await dialog.getByRole('radio', { name: 'App-managed private folder' }).isChecked(), true);
     await dialog.getByLabel('Name').fill('Solo');
@@ -760,7 +760,7 @@ try {
     await bar.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
     await bar.waitFor({ state: 'detached' });
     // One that uses a folder the user picked: the window sends no path.
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Use an existing folder' }).check();
     await dialog.getByLabel('Name').fill('Mine');
@@ -793,7 +793,7 @@ try {
     const up = page.getByRole('list', { name: 'Agents up' });
     const running = page.getByRole('list', { name: 'Running projects' });
     // A standalone agent that is working shows under "Agents up", and leaves when stopped.
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     const dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByLabel('Name').fill('Dash');
     await dialog.getByRole('button', { name: 'Create agent' }).click();
@@ -853,7 +853,7 @@ try {
   });
   await step('blank standalone agent: a clear choice in the dialog, no role, asks before acting', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     // The library has agents, so "From the library" is the default, and its own labels are unchanged.
     assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isChecked(), true);
@@ -897,7 +897,7 @@ try {
     const warning = page.getByRole('list', { name: 'Network warning' });
     const setting = (label: string) => page.locator('.perm', { hasText: label }).locator('select');
     const leaveAndReturn = async () => { await page.getByRole('tab', { name: 'Activity' }).click(); await page.getByRole('tab', { name: 'Identity' }).click(); };
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Reader');
@@ -965,7 +965,7 @@ try {
   await step('extra read access set to Never: an attempt to read a granted path is blocked with no prompt', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
     const panel = page.getByRole('region', { name: 'Extra read access' });
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Never');
@@ -992,7 +992,7 @@ try {
   });
   await step('Always allow on a standalone agent makes a lasting grant, and the repeat runs without asking', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     await dialog.getByLabel('Name').fill('Lasting');
@@ -1027,6 +1027,7 @@ try {
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Settings does not write back an old side panel state when the theme changes', settingsKeepsRailTest);
+  await step('sidebar "New project" / "New standalone agent": the plus sits next to its label (<= 10px like other nav items, 760px and wide, light and dark); in the rail only the plus shows', navPlusGapTest);
   await step('side panel collapses to a rail: icons, letter badges, click and keyboard navigation, kept after a restart, expands again (760px too)', navRailTest);
   await step('code blocks have a Copy button: exact text on the clipboard, "Copied" shown, no images or HTML loaded', copyCodeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
@@ -1046,7 +1047,7 @@ try {
       for (const a of state.agents) await f.invoke('deleteAgent', [a.id, true]);
       for (const t of state.templates) await f.invoke('deleteTemplate', [t.id]);
     });
-    await button('+ New standalone agent').click();
+    await button('New standalone agent').click();
     const dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     assert.equal(await dialog.getByRole('radio', { name: 'Blank agent' }).isChecked(), true);
     assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isDisabled(), true);
@@ -1083,7 +1084,7 @@ async function newProjectTest() {
   await button('Create agent').click();
   await button(/^Newcomer v1/).waitFor();
   // 1. A new folder.
-  await button('+ New project').click();
+  await button('New project').click();
   await dialog.getByRole('tab', { name: 'New folder' }).waitFor();
   assert.equal(await button('Create project').isDisabled(), true);
   await button('Choose location…').click();
@@ -1105,7 +1106,7 @@ async function newProjectTest() {
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
   // The same folder name again is refused, and nothing in it changes.
-  await button('+ New project').click();
+  await button('New project').click();
   await button('Choose location…').click();
   await dialog.getByLabel('Folder name').fill('fresh-start');
   await button('Create project').click();
@@ -1115,7 +1116,7 @@ async function newProjectTest() {
 
   // 2. An existing folder that is not a git repository: confirm first; secrets and ignored files stay out.
   fs.writeFileSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'), plainDir);
-  await button('+ New project').click();
+  await button('New project').click();
   await dialog.getByRole('tab', { name: 'Existing folder' }).click();
   await button('Choose folder…').click();
   await dialog.getByText('This folder is not a git repository.').waitFor();
@@ -1136,7 +1137,7 @@ async function newProjectTest() {
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
   // The same folder is now a project's, so it cannot be started again.
-  await button('+ New project').click();
+  await button('New project').click();
   await dialog.getByRole('tab', { name: 'Existing folder' }).click();
   await button('Choose folder…').click();
   await dialog.getByText('Default branch').waitFor(); // it is a repo now, so it is added like any repo
@@ -1144,7 +1145,7 @@ async function newProjectTest() {
   fs.rmSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'));
 
   // 3. An existing repository, as before.
-  await button('+ New project').click();
+  await button('New project').click();
   await dialog.getByRole('tab', { name: 'Existing folder' }).click();
   await button('Choose folder…').click();
   await dialog.getByLabel('Default branch').waitFor();
@@ -1324,7 +1325,7 @@ async function ollamaToolsTest() {
 // Needs the fake Ollama running (see ollamaToolsTest). Uses its own blank standalone agent and deletes it.
 async function standaloneIdentityTest() {
   const side = page.locator('.side .nav', { hasText: 'IdSolo' });
-  await button('+ New standalone agent').click();
+  await button('New standalone agent').click();
   let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
   await dialog.getByRole('radio', { name: 'Blank agent' }).check();
   await dialog.getByLabel('Name').fill('IdSolo');
@@ -1353,7 +1354,7 @@ async function standaloneIdentityTest() {
 /** The agent page header: status next to the name, and the agent's own cost, tokens and task-budget use on the right. */
 async function agentUsageTest() {
   const side = page.locator('.side .nav', { hasText: 'UsageSolo' });
-  await button('+ New standalone agent').click();
+  await button('New standalone agent').click();
   let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
   await dialog.getByRole('radio', { name: 'Blank agent' }).check();
   await dialog.getByLabel('Name').fill('UsageSolo');
@@ -2408,6 +2409,42 @@ async function settingsKeepsRailTest() {
   await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'system');
   await side.getByRole('button', { name: 'Expand side panel' }).click();
   await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === false);
+}
+
+// ---- Sidebar plus icon sits next to its label ----
+async function navPlusGapTest() {
+  const side = page.locator('nav.side');
+  await side.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  assert.equal(await side.getAttribute('data-rail'), 'false');
+  const gaps = async () => {
+    const out: number[] = [];
+    for (const name of ['New project', 'New standalone agent']) {
+      const b = side.getByRole('button', { name, exact: true });
+      const icon = (await b.locator('svg.ico').boundingBox())!;
+      const txt = (await b.locator('.txt').boundingBox())!;
+      out.push(txt.x - (icon.x + icon.width));
+    }
+    return out;
+  };
+  for (const width of [760, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => { if (t === 'dark') document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme; }, theme);
+      for (const g of await gaps()) assert.ok(g >= 0 && g <= 10, `plus-to-label gap is ${g}px at ${width}px (${theme})`);
+    }
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  await page.setViewportSize({ width: 760, height: 700 });
+  await side.getByRole('button', { name: 'Collapse side panel' }).click();
+  await page.waitForFunction(() => document.querySelector('nav.side')?.getAttribute('data-rail') === 'true');
+  for (const name of ['New project', 'New standalone agent']) {
+    const b = side.getByRole('button', { name, exact: true });
+    assert.equal(await b.locator('svg.ico').isVisible(), true, `${name} has no plus in the rail`);
+    assert.equal(await b.locator('.txt').isVisible(), false, `${name} label shows in the rail`);
+  }
+  await side.getByRole('button', { name: 'Expand side panel' }).click();
+  await page.waitForFunction(() => document.querySelector('nav.side')?.getAttribute('data-rail') === 'false');
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 // ---- Side panel rail ----
