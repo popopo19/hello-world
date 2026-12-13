@@ -268,4 +268,9 @@ export const MIGRATIONS: string[] = [
   INSERT INTO todo_columns (project_id, id, name, position, builtin) SELECT id, 'in_progress', 'In progress', 1, 1 FROM projects;
   INSERT INTO todo_columns (project_id, id, name, position, builtin) SELECT id, 'done', 'Completed', 2, 1 FROM projects;
   `,
+  // Per-project branch settings, set only from the window: extra protected branches and the allow-list of merge targets (JSON arrays of names).
+  `
+  ALTER TABLE projects ADD COLUMN protected_branches TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE projects ADD COLUMN merge_targets TEXT NOT NULL DEFAULT '[]';
+  `,
 ];

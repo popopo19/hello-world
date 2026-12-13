@@ -71,6 +71,10 @@ export interface Team { id: string; name: string; members: TeamMember[] }
 export interface Project {
   budgetUsd: number | null;
   id: string; name: string; slug: string; repoPath: string; defaultBranch: string;
+  /** Extra branches the user protects, besides main, master and the default branch. Window-only. */
+  protectedBranches: string[];
+  /** Branches the user pre-approved as merge targets. Window-only. */
+  mergeTargets: string[];
 }
 
 export interface RepoInfo { path: string; branches: string[]; current: string }

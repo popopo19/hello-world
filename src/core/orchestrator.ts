@@ -23,6 +23,7 @@ import type { RuntimeAdapter, RuntimeFactory } from './runtime/types';
 import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
+import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
@@ -143,6 +144,20 @@ export class Orchestrator extends EventEmitter<Events> {
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
     return project;
+  }
+
+  async projectBranchSettings(projectId: string) {
+    const p = this.store.getRealProject(projectId);
+    return { builtIn: builtInBranches(p), protectedBranches: p.protectedBranches, mergeTargets: p.mergeTargets, branches: await pickableBranches(p) };
+  }
+  setProjectBranchSettings(projectId: string, input: unknown): void {
+    const p = this.store.getRealProject(projectId);
+    const s = parseBranchSettings(p, input);
+    this.store.setBranchSettings(p.id, s);
+    const list = (l: string[]) => (l.length ? l.join(', ') : '(none)');
+    // A project-level change, so no agent: the audit log needs a non-null instance id.
+    this.store.audit({ instanceId: '', runId: null, action: 'branch settings changed', outcome: 'allowed',
+      detail: `By the user, in project ${p.name}. Protected branches: ${list(s.protectedBranches)}. Merge targets: ${list(s.mergeTargets)}.` });
   }
 
   /** Rules for choosing a project's folder. Existing projects only count when a folder must be new to them (not when the same repo is added again). */
