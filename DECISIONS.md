@@ -45,6 +45,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Nested git repos are refused** at commit time; their config could run programs.
 - **Agents review each other through `read_agent_work`,** which shows committed work only and needs `read_default_branch`, but not permission to run commands.
 - **`read_default_branch` exposes all history,** including other agents' branches and `.git/config`. If a remote URL contains a token, do not grant it.
+- **`merge_branch` can merge into an existing branch other than main (user request, 2026-12-13).** It has an optional `target`. Before any prompt it rejects main, master, the project's default branch and the project's protected list, whatever the permission and even under YOLO. The branch moves only through the platform's own git calls: fast-forward only, never creating a branch, never rewriting history. It asks each time unless the target is in the project's pre-approved list; a squash is allowed only when it can be a fast-forward. Both lists are edited only in the window (project page, Branches). YOLO auto-allows what would ask but never overrides protection. Merging into main is unchanged.
 - **Deleting an agent keeps its branch.** Reusing the name creates `name-2`.
 
 ## Data
