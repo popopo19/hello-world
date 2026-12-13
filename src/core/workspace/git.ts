@@ -62,7 +62,7 @@ const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL
 
 /** Branches nobody may merge into: main, master, the default branch, and the user's extras. */
 export function protectedBranches(project: Project): string[] {
-  return [...new Set(['main', 'master', project.defaultBranch, ...((project as { protectedBranches?: string[] }).protectedBranches ?? [])])];
+  return [...new Set(['main', 'master', project.defaultBranch, ...(project.protectedBranches ?? [])])];
 }
 
 /** Throws a clear error unless `target` is a plain, existing, unprotected local branch that is not an agent's. Run before any prompt. */
@@ -269,7 +269,7 @@ export class Workspaces {
     });
     if (!isAncestor) {
       throw new Error(`Nothing was changed: ${target} has commits that ${branch} does not have, so it cannot be fast-forwarded. ` +
-        `The agent on ${branch} can run update_branch with agent: ${target} (to bring ${target} in), resolve any marked files, git_commit, then ask again.`);
+        `Ask the user to bring ${target} into ${branch}, or to merge by hand.`);
     }
     let newHead = tip;
     if (squash) {
@@ -279,6 +279,9 @@ export class Workspaces {
       })).trim();
     }
     await this.advance(project, oldHead, newHead, targetRef);
+    if ((await inRepo(['rev-parse', '--verify', `${targetRef}^{commit}`])).trim() !== newHead) {
+      throw new Error(`${target} moved while merging, so nothing was reported as merged. Check ${target} and ask again if needed.`);
+    }
     const all = (await inRepo(['diff', '--name-only', '-z', oldHead, newHead, '--'])).split('\0').filter(Boolean);
     return { oldHead, newHead, files: all.slice(0, 50), totalFiles: all.length, mode: squash ? 'squash' : 'fast-forward' };
   }

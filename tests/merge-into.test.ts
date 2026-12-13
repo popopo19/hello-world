@@ -103,7 +103,8 @@ describe('mergeInto', () => {
     w.commitOn('release', 'r.txt', 'r');
     const rel = rev(w.repo, 'release'), wk = rev(w.repo, 'agents/demo/worker');
     for (const squash of [false, true]) {
-      await expect(w.ws.mergeInto(w.project, 'agents/demo/worker', 'release', author, squash)).rejects.toThrow(/update_branch with agent: release/);
+      await expect(w.ws.mergeInto(w.project, 'agents/demo/worker', 'release', author, squash)).rejects.toThrow(/Nothing was changed.*Ask the user/);
+      await expect(w.ws.mergeInto(w.project, 'agents/demo/worker', 'release', author, squash)).rejects.not.toThrow(/update_branch/);
     }
     expect(rev(w.repo, 'release')).toBe(rel);
     expect(rev(w.repo, 'agents/demo/worker')).toBe(wk);
@@ -146,6 +147,23 @@ describe('mergeInto', () => {
     const advance = (w.ws as unknown as { advance(p: Project, b: string, c: string, ref: string): Promise<void> }).advance.bind(w.ws);
     await expect(advance(w.project, stale, rev(w.repo, 'agents/demo/worker'), 'refs/heads/release')).rejects.toThrow();
     expect(rev(w.repo, 'release')).toBe(moved);
+  });
+  it('errors when a checked-out target moved past the branch between check and advance', async () => {
+    const w = world();
+    const wt = path.join(w.dir, 'rel-wt');
+    sh(w.repo, 'worktree', 'add', '-q', wt, 'release');
+    w.commitOn('agents/demo/worker', 'x.txt', '1');
+    const real = (w.ws as unknown as { advance(...a: unknown[]): Promise<void> }).advance.bind(w.ws);
+    (w.ws as unknown as { advance: unknown }).advance = async (...a: unknown[]) => {
+      sh(wt, 'merge', '--ff-only', '-q', 'agents/demo/worker');
+      fs.writeFileSync(path.join(wt, 'z.txt'), 'z');
+      sh(wt, 'add', '-A');
+      sh(wt, 'commit', '-qm', 'later');
+      return real(...a);
+    };
+    const moved = () => rev(w.repo, 'release');
+    await expect(w.ws.mergeInto(w.project, 'agents/demo/worker', 'release', author)).rejects.toThrow(/moved while merging.*nothing was reported/);
+    expect(moved()).not.toBe(rev(w.repo, 'agents/demo/worker'));
   });
   it('refuses a protected target before touching anything', async () => {
     const w = world();
