@@ -15,7 +15,7 @@ import { formatTodos, todoColumn, todoDetails, todoStatus, todoTitle } from '../
 import { AGENT_READ_BYTES } from '../project-files';
 import { runCommand } from '../sandbox/bwrap';
 import { agentIdentity, slugify } from '../workspace/git';
-import type { AgentInstance, Capability, Project } from '../../shared/types';
+import { QUESTION_LIMITS, type AgentInstance, type Capability, type Project } from '../../shared/types';
 
 export interface RunServices {
   app: Orchestrator;
@@ -375,6 +375,21 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       app.changed();
       return `${r.replaced ? 'Replaced' : 'Created'} ${JSON.stringify(r.name)} (${r.size} bytes).`;
     },
+  });
+
+  // ask_user: only asks the user, so it needs no permission (it is audited, the user can decline, and stopping the run cancels it).
+  // YOLO never answers it. Offered to every agent, standalone ones too.
+  mcp.registerTool('ask_user', {
+    description: `Ask the user up to ${QUESTION_LIMITS.questions} questions at once, each with ${QUESTION_LIMITS.minOptions} to ${QUESTION_LIMITS.maxOptions} suggested answers (labels up to ${QUESTION_LIMITS.optionChars} characters; question up to ${QUESTION_LIMITS.questionChars}). ` +
+      'The user can also write their own answer, skip a question or decline. Waits for the reply, so use it only when you need a decision you cannot make yourself. Plain text only.',
+    inputSchema: { questions: z.array(z.object({ question: z.string(), options: z.array(z.string()) })).describe('The questions to ask') },
+  }, async ({ questions }: { questions: unknown }, extra: any) => {
+    try {
+      const r = await app.questions.ask(s.runId, instance, questions, AbortSignal.any([s.signal, extra.signal]));
+      return text(r.text, r.isError);
+    } catch (e) {
+      return text((e as Error).message, true);
+    }
   });
 
   tool('request_access', {

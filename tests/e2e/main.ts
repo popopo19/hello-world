@@ -51,6 +51,17 @@ class ScriptedAgent implements RuntimeAdapter {
       }
       await client.close();
     }
+    if (task === 'askuser1' || task === 'askuser3' || task === 'askuserwait') {
+      // ask_user: needs no permission. Its text is untrusted, so one option carries markup that must show as plain text.
+      const client = new Client({ name: 'e2e', version: '1' });
+      await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
+      const first = { question: task === 'askuser1' ? 'Which database?' : 'Which **database**?', options: ['SQLite', 'Postgres', '<b>raw</b> ![x](https://example.com/x.png)'] };
+      const questions = task === 'askuser3' ? [first, { question: 'Add tests?', options: ['Yes', 'No'] }, { question: 'Name it?', options: ['Alpha', 'Beta'] }] : [first];
+      yield { type: 'tool_use', id: 'q1', tool: 'mcp__friendship__ask_user', input: { questions } };
+      const r: any = await client.callTool({ name: 'ask_user', arguments: { questions } }).catch((e) => ({ content: [{ text: String(e) }], isError: true }));
+      await client.close().catch(() => {});
+      yield { type: 'tool_result', id: 'q1', output: r.content[0].text, isError: !!r.isError };
+    }
     if (task === 'command' || task === 'netcommand' || task === 'commit' || task === 'ask' || task === 'assign' || task === 'access') {
       if (task === 'commit') fs.writeFileSync(path.join(c.worktree, 'hello.txt'), 'hello\n');
       const client = new Client({ name: 'e2e', version: '1' });

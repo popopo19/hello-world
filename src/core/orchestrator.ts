@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Approvals } from './approvals';
+import { Questions } from './questions';
 import { Calls } from './calls';
 import { emptyDoc } from './context/doc';
 import { type Completer, Memory } from './context/memory';
@@ -78,6 +79,7 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly store: Store;
   readonly settings: SettingsStore;
   readonly approvals: Approvals;
+  readonly questions: Questions;
   readonly workspaces: Workspaces;
   readonly gate: PermissionGate;
   /** Extra read access (read-only folders and files), per agent. Only the user changes them. */
@@ -105,6 +107,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id), () => this.settings.get().servers);
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
+    this.questions = new Questions(this.store, this.approvals);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
     this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);

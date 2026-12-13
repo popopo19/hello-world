@@ -249,6 +249,11 @@ button.link.danger { color: var(--bad); }
 .send { display: flex; gap: 10px; flex: none; }
 .send input { width: 150px !important; }
 .approval .row.between { justify-content: space-between; }
+.approval .ask { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; }
+.approval .ask legend { padding: 0; font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.approval .ask .row { justify-content: flex-start; margin-bottom: 8px; }
+.approval .ask .row button { overflow-wrap: anywhere; text-align: left; }
+.approval .ask > input { width: 100%; }
 select.inline { width: auto; }
 .numbers { width: 100%; }
 .numbers th:not(:first-child), .numbers td:not(:first-child) { text-align: right; padding: 10px 0 10px 24px; white-space: nowrap; }

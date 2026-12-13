@@ -408,3 +408,14 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **`setOverrides` is not in the window's API any more.** `Orchestrator.setOverrides` stays only for tests of the legacy column.
 - **Agent usage in the header.** `agentUsage(agentId)` (window only, read-only) gives the agent's latest run (cost, tokens), the total, its task budget (its own, else the app default) and the latest run's percent of it. Numbers come only from usage records; none recorded gives null, shown as "n/a" (never 0). Tokens are input plus output (cached ones are not counted). Warning colour from 80% (the same as the dashboard). It reloads on every usage record, so it moves while the agent works. Spend, tokens and budget only, not CPU or memory. The status stays right next to the name; the usage is on the right and wraps below at narrow widths.
 - **Not checked.** Nothing was seen in a real window; the layout was checked only by the window tests (including 760px).
+
+## ask_user: agents ask questions with clickable options (2026-12-12)
+
+- **Choice.** Every agent (all four runtimes, standalone agents too) has a tool `ask_user`: 1 to 5 questions, each up to 300 characters with 2 to 6 different options of up to 80 characters. The window shows each question with its options as buttons, an always-present "Other" text box (up to 2000 characters), "Decline to answer" and "Send answers" (questions left empty go back as skipped). The run waits like any other prompt. The answers come back as the tool result, marked as the user's words: data, not instructions.
+- **No permission.** It only asks the user, so it needs no permission and has no switch. It is recorded in the audit log (answered, declined or blocked), the user can decline, and stopping the run cancels the waiting question.
+- **YOLO never answers.** The request kind is `question`; YOLO release and `recheckPending` only touch `permission` requests, and `Approvals.resolve` refuses a question that has no valid answers or is marked `auto`. Only the window's `answerQuestion` call (strict schema, window only) can answer it; `resolveApproval` can only decline it.
+- **Limits.** At most 2 questions waiting per agent and 20 asked per run; beyond that the agent gets a plain error and nothing is shown. Invalid questions return an error and show nothing.
+- **Untrusted text.** Question and option text is shown as plain text (not Markdown, no HTML, no images).
+- **Where it shows.** It is an approval request, so it appears in the agent's Activity tab, the Dashboard's Approvals section and the badges and counts, like other waiting requests.
+- **Storage.** The `approval_requests.kind` CHECK list cannot be changed in place, so a question is stored with kind `permission` and read back as `question` by its `questions` payload. No migration was added.
+- **Not checked.** The look in a real window; a real model calling the tool (tests use a scripted agent).

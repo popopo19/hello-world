@@ -152,7 +152,13 @@ export interface Run {
   sessionId: string | null; startedAt: number; endedAt: number | null;
 }
 
-export type ApprovalKind = 'permission' | 'interrupt' | 'communication' | 'budget' | 'merge';
+export type ApprovalKind = 'permission' | 'interrupt' | 'communication' | 'budget' | 'merge' | 'question';
+/** ask_user limits. Everything an agent sends there is untrusted text. */
+export const QUESTION_LIMITS = { questions: 5, questionChars: 300, minOptions: 2, maxOptions: 6, optionChars: 80, otherChars: 2000, pendingPerAgent: 2, perRun: 20 } as const;
+/** ask_user: what an agent asks. payload.questions of a 'question' request. All text is untrusted. */
+export interface AgentQuestion { question: string; options: string[] }
+/** The user's answer to one question: a suggested option (by position), their own words, or none. */
+export type QuestionAnswer = { option: number } | { other: string } | { skip: true };
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'queued' | 'cancelled';
 export interface ApprovalRequest {
   id: string; kind: ApprovalKind; projectId: string; instanceId: string; runId: string | null;
@@ -164,7 +170,8 @@ export type ApprovalDecision =
   /** queue is only for interrupts: deliver when the other agent is free. */
   /** addCommand: for a command, also add this to the agent's approved commands. */
   /** auto: set only by the app itself when YOLO mode released the request. The window cannot set it. */
-  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true }
+  /** answers: only for a 'question' request, one per question. Never set by YOLO. */
+  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true; answers?: QuestionAnswer[] }
   | { approved: false; message?: string };
 
 /** What an agent reports while it works. */

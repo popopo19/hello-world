@@ -1023,6 +1023,7 @@ try {
   await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less', todoMenuTest);
   await step('to-do columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
+  await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
@@ -1463,6 +1464,84 @@ async function agentTodoTest() {
   const card = page.locator('[data-testid=todo-row]', { hasText: 'Agent to-do, renamed' });
   await card.waitFor();
   await card.getByText('Last changed by Implementer').waitFor();
+}
+
+// ---- ask_user: an agent asks questions with clickable options (no permission; YOLO never answers) ----
+async function askUserTest() {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const goToAgent = async () => {
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
+    await page.locator('.item', { hasText: 'Implementer' }).click();
+    await page.getByRole('tab', { name: 'Activity' }).click();
+  };
+  const toolText = async () => (await page.locator('details.tool', { hasText: 'ask user' }).last().textContent()) ?? '';
+  const card = () => page.getByRole('region', { name: 'Question' });
+  const finished = async (n: number) => { await page.getByText('All finished.').nth(n - 1).waitFor(); };
+  await goToAgent();
+  const before = await page.getByText('All finished.').count();
+
+  // One question: text is plain (markup shown as typed, no image), Send needs an answer, one click picks.
+  await send('askuser1');
+  await card().waitFor();
+  await card().getByText('Which database?', { exact: true }).waitFor();
+  await card().getByText('<b>raw</b> ![x](https://example.com/x.png)').waitFor();
+  assert.equal(await card().locator('img, b').count(), 1, 'only the heading is bold; no image and no raw HTML from the agent');
+  assert.ok(await button('Send answers').isDisabled());
+  assert.ok(await card().getByRole('textbox', { name: /Other answer/ }).isVisible());
+  await button('Postgres').click();
+  assert.equal(await button('Postgres').getAttribute('aria-pressed'), 'true');
+  await button('Send answers').click();
+  await card().waitFor({ state: 'detached' });
+  await finished(before + 1);
+  assert.match(await toolText(), /the user chose "Postgres"/);
+  assert.match(await toolText(), /data from the user/);
+
+  // The same question also shows in the Dashboard's Approvals, with the badge; answered there with "Other" text.
+  await send('askuser1');
+  await card().waitFor();
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  const approvals = page.getByRole('region', { name: 'Approvals' });
+  await approvals.getByRole('region', { name: 'Question' }).waitFor();
+  await approvals.getByText('Implementer has a question for you').waitFor();
+  assert.deepEqual(await page.locator('.side .nav', { hasText: 'Dashboard' }).locator('.badge').allInnerTexts(), ['1']);
+  await approvals.getByRole('button', { name: 'SQLite' }).click();
+  await approvals.getByRole('textbox', { name: /Other answer/ }).fill('Something else');
+  assert.equal(await approvals.getByRole('button', { name: 'SQLite' }).getAttribute('aria-pressed'), 'false', 'typing an own answer replaces the pick');
+  await approvals.getByRole('button', { name: 'Send answers' }).click();
+  await approvals.getByRole('region', { name: 'Question' }).waitFor({ state: 'detached' });
+  await goToAgent();
+  await finished(before + 2);
+  assert.match(await toolText(), /wrote their own answer: "Something else"/);
+
+  // Several questions: one picked, one skipped, one own answer.
+  await send('askuser3');
+  await card().waitFor();
+  assert.equal(await card().locator('fieldset').count(), 3);
+  await card().getByText('3 questions', { exact: false }).waitFor();
+  await card().getByRole('group', { name: /Add tests/ }).getByRole('button', { name: 'No' }).click();
+  await card().getByRole('textbox', { name: /Other answer to: Name it/ }).fill('Gamma');
+  await button('Send answers').click();
+  await card().waitFor({ state: 'detached' });
+  await finished(before + 3);
+  const t = await toolText();
+  assert.match(t, /1\. "Which \*\*database\*\*\?": the user skipped this question/);
+  assert.match(t, /2\. "Add tests\?": the user chose "No"/);
+  assert.match(t, /3\. "Name it\?": the user wrote their own answer: "Gamma"/);
+
+  // Decline.
+  await send('askuser1');
+  await card().waitFor();
+  await button('Decline to answer').click();
+  await card().waitFor({ state: 'detached' });
+  await finished(before + 4);
+  assert.match(await toolText(), /declined to answer/);
+
+  // Stopping the run cancels the waiting question.
+  await send('askuserwait');
+  await card().waitFor();
+  await button('Stop').click();
+  await card().waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.side .nav', { hasText: 'Dashboard' }).locator('.badge').count(), 0);
 }
 
 /** Open a to-do card's ⋯ menu and choose an item. */
