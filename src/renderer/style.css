@@ -370,7 +370,9 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .todo-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 .todo-head { display: flex; align-items: flex-start; gap: 8px; }
 .todo-head .todo-title { flex: 1; min-width: 0; padding-top: 2px; }
-.todo-menu-btn { flex: none; width: 28px; height: 24px; padding: 0; line-height: 1; margin: -2px 0 0 -4px; }
+.todo-menu-btn { flex: none; width: 28px; height: 24px; padding: 0; line-height: 1; margin: -2px -4px 0 0; border: 0; background: transparent; box-shadow: none; }
+.todo-menu-btn:hover, .todo-menu-btn[aria-expanded="true"] { background: var(--hover); }
+.todo-menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Hidden until the card or column header is hovered or focused, or its menu is open. Still in layout, so nothing jumps. */
 .todo-menu-btn { opacity: 0; }
 .todo-card:hover .todo-menu-btn, .todo-col-head:hover .todo-menu-btn,
