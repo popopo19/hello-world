@@ -11,7 +11,8 @@ import type { ReadGrants } from './read-grants';
 export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
   | { kind: 'command'; command: string; network: boolean; reason: string }
-  | { kind: 'capability'; capability: Capability; summary: string; reason: string }
+  /** preApproved: the user's own allow-list covers it, so "ask" passes without a prompt. "Never" still blocks. */
+  | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean }
   /** Asking to use a folder or file outside the sandbox. Approved once, it is remembered. */
   | { kind: 'access'; path: string; write: boolean; reason: string };
 
@@ -74,6 +75,11 @@ export class PermissionGate {
     const needs = this.missing(runId, action);
     const missing = needs.map((m) => m.capability);
     if (!missing.length) { log('allowed'); return { ok: true }; }
+
+    if (action.kind === 'capability' && action.preApproved && needs.every((n) => n.access === 'ask')) {
+      log('allowed', `pre-approved by the project's merge allow-list: ${missing.join(', ')}`); // no grant is saved
+      return { ok: true };
+    }
 
     if (this.yolo.has(instance.projectId) && yoloCovers(needs)) {
       const late = stop(); // decided; check again that nothing was revoked meanwhile
