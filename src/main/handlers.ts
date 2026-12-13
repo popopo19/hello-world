@@ -147,7 +147,7 @@ export function createHandlers(app: Orchestrator, opts: {
       const problem = await opts.openPath(copy);
       if (problem) throw new Error(`The browser could not be opened: ${problem}`);
     },
-    projectFilesRead:(...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
+    projectFilesRead: (...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
     saveDoc: (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');

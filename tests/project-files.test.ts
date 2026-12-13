@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { access, parsePermissions } from '../src/core/permissions/capabilities';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
-import { AGENT_READ_BYTES, BROWSER_CSP_LINE, PROJECT_FILE_LIMITS, sanitiseFileName } from '../src/core/project-files';
+import { AGENT_READ_BYTES, BROWSER_CSP_LINE, PROJECT_FILE_LIMITS, sanitiseFileName, withBrowserCsp } from '../src/core/project-files';
 import { createHandlers } from '../src/main/handlers';
 import { CAPABILITIES } from '../src/shared/types';
 import { perms, setup, tempDir, withTools } from './helpers';
@@ -70,6 +70,21 @@ describe('project files: open in browser', () => {
     w.files.cleanOpenCopies(0);
     expect(fs.existsSync(path.dirname(copy))).toBe(false);
   });
+  it('puts the CSP line after a leading doctype, and first otherwise', async () => {
+    const w = await world();
+    w.files.add(w.pid, [w.make('d.html', '<!DOCTYPE html>\n<p>x</p>')]);
+    expect(fs.readFileSync(w.files.prepareBrowserCopy(w.pid, 'd.html'), 'utf8')).toBe('<!DOCTYPE html>\n' + BROWSER_CSP_LINE + '\n\n<p>x</p>');
+    const csp = Buffer.from(BROWSER_CSP_LINE + '\n');
+    const bom = Buffer.from('\uFEFF');
+    const withBom = withBrowserCsp(Buffer.from('\uFEFF <!doctype html><p>é</p>'));
+    expect(withBom.subarray(0, 3).equals(bom.subarray(0, 3))).toBe(true);
+    expect(withBom.toString('utf8')).toBe('\uFEFF <!doctype html>\n' + BROWSER_CSP_LINE + '\n<p>é</p>');
+    expect(withBrowserCsp(Buffer.from('<!-- c --><!doctype html>')).equals(Buffer.concat([csp, Buffer.from('<!-- c --><!doctype html>')]))).toBe(true);
+    expect(withBrowserCsp(Buffer.from('<p>x</p>')).equals(Buffer.concat([csp, Buffer.from('<p>x</p>')]))).toBe(true);
+    for (const u16 of [Buffer.from('\uFEFF<!doctype html>', 'utf16le'), Buffer.from('<!doctype html>', 'utf16le'), Buffer.from([0xfe, 0xff, 0, 0x3c])]) {
+      expect(withBrowserCsp(u16).equals(Buffer.concat([csp, u16]))).toBe(true);
+    }
+  });
   it('refuses non-html names, bad names, missing files and links', async () => {
     const w = await world();
     w.files.add(w.pid, [w.make('a.txt'), w.make('b.htm')]);
@@ -84,7 +99,7 @@ describe('project files: open in browser', () => {
     const opened: string[] = [];
     const w = await world();
     w.files.add(w.pid, [w.make('p.html', 'x')]);
-    const raw = createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {}, openPath: async (p) => { opened.push(p); return p.includes('fail') ? '' : ''; } }) as any;
+    const raw = createHandlers(w.app, { keys: {} as never, pickFolder: async () => null, changed: () => {}, openPath: async (p) => { opened.push(p); return ''; } }) as any;
     await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html' })).rejects.toThrow();
     await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.txt', confirm: true })).rejects.toThrow();
     await expect(raw.projectFilesOpenInBrowser({ projectId: w.pid, name: 'p.html', confirm: true, path: '/etc/passwd' })).rejects.toThrow();

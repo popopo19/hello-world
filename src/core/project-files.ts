@@ -22,7 +22,22 @@ const HTML_NAME = /\.html?$/i;
 /** Put first in the copy opened in the browser: no scripts, no outside loads (inline styles and data: images only). */
 export const BROWSER_CSP_LINE = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">`;
 
-const projectIdSchema =z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
+/** Puts the CSP line right after a leading <!doctype> (so the page stays out of quirks mode); otherwise before everything. UTF-16 is always prepended. */
+export function withBrowserCsp(data: Buffer): Buffer {
+  const line = Buffer.from(BROWSER_CSP_LINE + '\n', 'utf8');
+  const head = data.subarray(0, 64);
+  const utf16 = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff) || head.includes(0);
+  if (!utf16) {
+    const m = /^(\uFEFF)?\s*<!doctype[^>]*>/i.exec(data.toString('utf8'));
+    if (m) {
+      const end = Buffer.byteLength(m[0], 'utf8');
+      return Buffer.concat([data.subarray(0, end), Buffer.from('\n', 'utf8'), line, data.subarray(end)]);
+    }
+  }
+  return Buffer.concat([line, data]);
+}
+
+const projectIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 
 /** What the window may send. Strict, so an extra field is an error. */
 const id = z.string().min(1).max(100);
@@ -262,7 +277,7 @@ export class ProjectFiles {
     const dir = path.join(root, randomUUID());
     fs.mkdirSync(dir, { mode: 0o700 });
     const copy = path.join(dir, name);
-    fs.writeFileSync(copy, Buffer.concat([Buffer.from(BROWSER_CSP_LINE + '\n', 'utf8'), data]), { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(copy, withBrowserCsp(data), { flag: 'wx', mode: 0o600 });
     return copy;
   }
 
