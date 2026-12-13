@@ -84,8 +84,220 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 <nav class="toc"><strong>On this page</strong>
 <ul>
 <!-- TOC:high -->
+<li><a href="#hi-what">What the app is</a></li>
+<li><a href="#hi-picture">The big picture</a></li>
+<li><a href="#hi-screens">Main screens</a></li>
+<li><a href="#hi-dashboard">Dashboard, library, usage, settings</a></li>
+<li><a href="#hi-projects">Project pages</a></li>
+<li><a href="#hi-standalone">Standalone agents</a></li>
+<li><a href="#hi-ideas">Main ideas</a></li>
+<li><a href="#hi-safety">What the app protects</a></li>
 </ul></nav>
 <!-- BEGIN high -->
+<section id="hi-what">
+<h2>What the app is</h2>
+<ul>
+<li>A desktop app (Electron, React, TypeScript, SQLite) for running several AI coding agents on your projects.</li>
+<li>You keep a <b>library</b> of agent templates, add them (or whole teams) to a project, give them tasks and approve what they ask to do.</li>
+<li>Each agent works on its <b>own git branch</b>, in its <b>own copy of the code</b> (a git worktree).</li>
+<li>Nothing is allowed until you grant it. An ungranted action asks you; a turned-off one is blocked without asking.</li>
+<li>Arch Linux only for now. Needs Node 24 or later. Commands run inside <code>bubblewrap</code>.</li>
+</ul>
+<h3>Who it is for</h3>
+<ul>
+<li>People who want several agents (Claude Code, Codex, Aider, or the app's built-in agent) on one codebase.</li>
+<li>People who want to stay in control: every file, command, network use and merge goes through one permission check.</li>
+<li>People who want to run models on their own computer (local Ollama) as well as hosted ones.</li>
+</ul>
+<h3>Ways an agent can run (runtimes)</h3>
+<ul>
+<li><code>claude-code</code>, <code>codex</code>, <code>aider</code>: the real programs, started in the sandbox.</li>
+<li><code>builtin</code>: the app's own agent loop for any model (hosted or a local server). It acts only through the run's tools.</li>
+</ul>
+</section>
+
+<section id="hi-picture">
+<h2>The big picture</h2>
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-label="You, the app, the permission gate, the sandbox and the agents' worktrees">
+<rect class="f-fill" x="10" y="110" width="110" height="70" rx="8"/>
+<text class="f-text" x="65" y="140" text-anchor="middle">You</text>
+<text class="f-small" x="65" y="158" text-anchor="middle">window</text>
+<rect class="f-box" x="170" y="110" width="140" height="70" rx="8"/>
+<text class="f-text" x="240" y="140" text-anchor="middle">App core</text>
+<text class="f-small" x="240" y="158" text-anchor="middle">orchestrator</text>
+<rect class="f-accent" x="360" y="40" width="150" height="70" rx="8"/>
+<text class="f-text" x="435" y="70" text-anchor="middle">Permission gate</text>
+<text class="f-small" x="435" y="88" text-anchor="middle">every action</text>
+<rect class="f-box" x="360" y="190" width="150" height="70" rx="8"/>
+<text class="f-text" x="435" y="220" text-anchor="middle">Agents</text>
+<text class="f-small" x="435" y="238" text-anchor="middle">one run each</text>
+<rect class="f-ok" x="560" y="40" width="150" height="70" rx="8"/>
+<text class="f-text" x="635" y="70" text-anchor="middle">Sandbox</text>
+<text class="f-small" x="635" y="88" text-anchor="middle">bubblewrap</text>
+<rect class="f-ok" x="560" y="190" width="150" height="70" rx="8"/>
+<text class="f-text" x="635" y="220" text-anchor="middle">Own worktree</text>
+<text class="f-small" x="635" y="238" text-anchor="middle">own branch</text>
+<path class="f-line" d="M120 145 H170"/><path class="f-arrow" d="M170 145 l-8 -4 v8z"/>
+<path class="f-line" d="M310 135 L360 85"/>
+<path class="f-line" d="M310 160 L360 215"/>
+<path class="f-line" d="M435 190 V110"/><path class="f-arrow" d="M435 110 l-4 8 h8z"/>
+<path class="f-line" d="M510 75 H560"/><path class="f-arrow" d="M560 75 l-8 -4 v8z"/>
+<path class="f-line" d="M510 225 H560"/><path class="f-arrow" d="M560 225 l-8 -4 v8z"/>
+<text class="f-small" x="10" y="290">Agents never write outside their own worktree. No permission can change that.</text>
+</svg>
+<figcaption>You act in the window. The core starts runs. Each agent asks the gate before it acts; commands run in the sandbox; files live in the agent's worktree.</figcaption>
+</figure>
+</section>
+
+<section id="hi-screens">
+<h2>Main screens</h2>
+<figure>
+<svg viewBox="0 0 720 330" role="img" aria-label="Map of the screens">
+<rect class="f-box" x="10" y="10" width="150" height="310" rx="8"/>
+<text class="f-text" x="85" y="34" text-anchor="middle">Side panel</text>
+<text class="f-small" x="22" y="62">Dashboard</text>
+<text class="f-small" x="22" y="84">Agent library</text>
+<text class="f-small" x="22" y="106">Usage</text>
+<text class="f-small" x="22" y="128">Settings</text>
+<text class="f-small" x="22" y="160">Projects</text>
+<text class="f-small" x="22" y="182">+ New project</text>
+<text class="f-small" x="22" y="214">Standalone agents</text>
+<text class="f-small" x="22" y="236">+ New standalone agent</text>
+<text class="f-small" x="22" y="300">Collapse to a rail</text>
+<rect class="f-fill" x="200" y="10" width="240" height="90" rx="8"/>
+<text class="f-text" x="320" y="34" text-anchor="middle">Dashboard (home)</text>
+<text class="f-small" x="212" y="56">Approvals, running projects</text>
+<text class="f-small" x="212" y="72">and agents, usage,</text>
+<text class="f-small" x="212" y="88">local models card</text>
+<rect class="f-box" x="470" y="10" width="240" height="90" rx="8"/>
+<text class="f-text" x="590" y="34" text-anchor="middle">Library, Usage, Settings</text>
+<text class="f-small" x="482" y="56">Templates and teams; spend and</text>
+<text class="f-small" x="482" y="72">budgets; Appearance, keys,</text>
+<text class="f-small" x="482" y="88">servers, prices, tool folders</text>
+<rect class="f-ok" x="200" y="130" width="510" height="110" rx="8"/>
+<text class="f-text" x="455" y="154" text-anchor="middle">Project page</text>
+<text class="f-small" x="212" y="178">Team and agents (Activity, Changes, Memory, Identity tabs)</text>
+<text class="f-small" x="212" y="198">Calls, To-do, Files, Project doc</text>
+<text class="f-small" x="212" y="218">YOLO switch, Add agent/s</text>
+<rect class="f-box" x="200" y="260" width="510" height="60" rx="8"/>
+<text class="f-text" x="455" y="284" text-anchor="middle">Standalone agent page</text>
+<text class="f-small" x="212" y="304">One agent in a plain folder: no branches, doc, to-dos, files or team</text>
+<path class="f-line" d="M160 160 H200"/>
+<path class="f-line" d="M160 230 H200"/>
+</svg>
+<figcaption>The side panel opens each screen. A project or standalone agent opens a page of its own.</figcaption>
+</figure>
+</section>
+
+<section id="hi-dashboard">
+<h2>Dashboard, library, usage, settings</h2>
+<ul>
+<li><b>Dashboard</b> is where the window opens. Sections: Approvals, Running (projects, agents up), Usage, and a read-only "Local models" card. There is no separate Approvals page.</li>
+<li>Agent activity on the Dashboard shows status only.</li>
+<li><b>Agent library</b>: templates (name, description, instructions, runtime, model, budget, permissions), earlier versions, Duplicate, and teams.</li>
+<li><b>Usage</b>: spend per project and agent, and project budgets. A budget warning comes at 80%.</li>
+<li><b>Settings</b>: Appearance (System, Light or Dark), API keys, local model servers, agents talking to each other, tasks, memory, prices, tool folders.</li>
+<li>The side panel shows a badge for each project with approvals waiting, and a coloured dot for working or waiting agents.</li>
+<li><b>Collapsible sidebar rail</b>: the "Collapse" button at the bottom turns the panel into a narrow rail (letters and dots). The choice is saved in settings (<code>navCollapsed</code>).</li>
+</ul>
+</section>
+
+<section id="hi-projects">
+<h2>Project pages</h2>
+<ul>
+<li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
+<li>One "Add agent/s" button, with an Agents tab and a Team tab. A team member is an independent copy of a template.</li>
+<li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
+<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>To-do</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
+<li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
+<li>The chat, calls and project doc use the full window width.</li>
+</ul>
+</section>
+
+<section id="hi-standalone">
+<h2>Standalone agents</h2>
+<ul>
+<li>Agents that belong to no project: no repo, no branches, no worktree.</li>
+<li>Each works in its own folder: an app-made one, or an existing folder you pick (never deleted, never shared).</li>
+<li>Refused folders: the home folder, a login folder, the app data folder, a project repo.</li>
+<li>No project doc, to-dos, files, Changes tab, team, or calls with other agents. A standalone agent cannot be granted those.</li>
+<li>"Blank agent": no template, no memory, nothing granted.</li>
+<li>Listed in the side panel under "Standalone agents".</li>
+</ul>
+</section>
+
+<section id="hi-ideas">
+<h2>Main ideas</h2>
+<figure>
+<svg viewBox="0 0 720 200" role="img" aria-label="The four main ideas">
+<rect class="f-accent" x="10" y="20" width="165" height="150" rx="8"/>
+<text class="f-text" x="92" y="48" text-anchor="middle">Permissions</text>
+<text class="f-small" x="20" y="74">Never assumed.</text>
+<text class="f-small" x="20" y="92">Ungranted: asks you.</text>
+<text class="f-small" x="20" y="110">Turned off: blocked.</text>
+<text class="f-small" x="20" y="128">Always / Ask / Never.</text>
+<rect class="f-ok" x="190" y="20" width="165" height="150" rx="8"/>
+<text class="f-text" x="272" y="48" text-anchor="middle">Own branch</text>
+<text class="f-small" x="200" y="74">One worktree per agent.</text>
+<text class="f-small" x="200" y="92">Branch agents/&lt;project&gt;/..</text>
+<text class="f-small" x="200" y="110">You decide on merging.</text>
+<text class="f-small" x="200" y="128">No writes outside it.</text>
+<rect class="f-bad" x="370" y="20" width="165" height="150" rx="8"/>
+<text class="f-text" x="452" y="48" text-anchor="middle">YOLO</text>
+<text class="f-small" x="380" y="74">Per project, in memory.</text>
+<text class="f-small" x="380" y="92">Off after a restart.</text>
+<text class="f-small" x="380" y="110">Red bar while on.</text>
+<text class="f-small" x="380" y="128">Hard rules still hold.</text>
+<rect class="f-fill" x="550" y="20" width="160" height="150" rx="8"/>
+<text class="f-text" x="630" y="48" text-anchor="middle">Local models</text>
+<text class="f-small" x="560" y="74">Ollama on 127.0.0.1.</text>
+<text class="f-small" x="560" y="92">Install, pull, import.</text>
+<text class="f-small" x="560" y="110">Window only.</text>
+<text class="f-small" x="560" y="128">Tool-calling models.</text>
+</svg>
+<figcaption>The four ideas the rest of the app is built on.</figcaption>
+</figure>
+<h3>Permissions are never assumed</h3>
+<ul>
+<li>Each capability is Always (allow), Ask or Never (deny). One not mentioned counts as Ask.</li>
+<li>Approving can be once, or "always" (saved on that agent).</li>
+<li>Agents cannot change their own permissions or identity; only the window can.</li>
+<li>Hard rules (worktree boundary, symlinks, home and login folders) cannot be granted by anyone.</li>
+</ul>
+<h3>Own branch, own worktree</h3>
+<ul>
+<li>Branch names look like <code>agents/&lt;project&gt;/&lt;agent&gt;</code>.</li>
+<li>Deleting an agent keeps its branch.</li>
+<li>Merging into the default branch is a permission ("merge").</li>
+<li>Files in a worktree are untrusted: the app's own git commands run with hooks and your git settings off.</li>
+</ul>
+<h3>YOLO mode</h3>
+<ul>
+<li>A per-project (and per-standalone-agent) switch. While on, the gate allows what would only have asked.</li>
+<li>It never overrides a turned-off permission, the hard rules, network, or Extra read access. Budget, interrupt and communication-limit prompts still ask.</li>
+<li>Turning it on needs your confirmation. Agents cannot see or change it.</li>
+<li>Merging into main under YOLO is auto-allowed (your decision, 2026-12-12).</li>
+</ul>
+<h3>Local models</h3>
+<ul>
+<li>Ollama server on <code>127.0.0.1:11434</code> only; the app can install its own copy or use yours (never touched).</li>
+<li>A Models panel lists, pulls (with progress and Cancel) and deletes models, and imports a <code>.gguf</code> file you pick.</li>
+<li>The Built-in runtime needs a tool-calling model; Save is blocked for others.</li>
+<li>All of it is window-only; agents have no path to it.</li>
+</ul>
+</section>
+
+<section id="hi-safety">
+<h2>What the app protects</h2>
+<ul>
+<li>The window has no access to Node. API keys never leave the main process.</li>
+<li>What agents write is shown as Markdown, with no images loaded and no raw HTML.</li>
+<li>Extra read access: read-only folders or files you pick for one agent; secret-looking files and <code>.git</code> are hidden inside.</li>
+<li>An audit log records each decision (the "auto-allowed" mark is in the database only).</li>
+<li>Removed features: the activity graph and checkpoints, and the message board.</li>
+</ul>
+</section>
 <!-- END high -->
 </main>
 
@@ -110,8 +322,318 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 <nav class="toc"><strong>On this page</strong>
 <ul>
 <!-- TOC:tech -->
+<li><a href="#te-layers">Code layers</a></li>
+<li><a href="#te-folders">Folders and key files</a></li>
+<li><a href="#te-db">Database</a></li>
+<li><a href="#te-tools">Agent tools (MCP)</a></li>
+<li><a href="#te-gate">Gate and capabilities</a></li>
+<li><a href="#te-sandbox">Sandbox (bubblewrap)</a></li>
+<li><a href="#te-git">Git: branches and worktrees</a></li>
+<li><a href="#te-tests">Tests</a></li>
+<li><a href="#te-build">Build and run commands</a></li>
+<li><a href="#te-data">Data folder layout</a></li>
 </ul></nav>
 <!-- BEGIN tech -->
+<section id="te-layers">
+<h2>Code layers</h2>
+<figure>
+<svg viewBox="0 0 720 260" role="img" aria-label="Code layers: renderer, preload, main, core">
+<rect class="f-fill" x="10" y="20" width="150" height="90" rx="8"/>
+<text class="f-text" x="85" y="50" text-anchor="middle">src/renderer</text>
+<text class="f-small" x="85" y="70" text-anchor="middle">React window</text>
+<text class="f-small" x="85" y="86" text-anchor="middle">no Node access</text>
+<rect class="f-box" x="200" y="20" width="150" height="90" rx="8"/>
+<text class="f-text" x="275" y="50" text-anchor="middle">preload + api.ts</text>
+<text class="f-small" x="275" y="70" text-anchor="middle">the only calls</text>
+<text class="f-small" x="275" y="86" text-anchor="middle">src/shared/api.ts</text>
+<rect class="f-box" x="390" y="20" width="150" height="90" rx="8"/>
+<text class="f-text" x="465" y="50" text-anchor="middle">src/main</text>
+<text class="f-small" x="465" y="70" text-anchor="middle">handlers.ts checks</text>
+<text class="f-small" x="465" y="86" text-anchor="middle">every argument</text>
+<rect class="f-ok" x="580" y="20" width="130" height="90" rx="8"/>
+<text class="f-text" x="645" y="50" text-anchor="middle">src/core</text>
+<text class="f-small" x="645" y="70" text-anchor="middle">all the logic</text>
+<text class="f-small" x="645" y="86" text-anchor="middle">no Electron</text>
+<path class="f-line" d="M160 65 H200"/><path class="f-arrow" d="M200 65 l-8 -4 v8z"/>
+<path class="f-line" d="M350 65 H390"/><path class="f-arrow" d="M390 65 l-8 -4 v8z"/>
+<path class="f-line" d="M540 65 H580"/><path class="f-arrow" d="M580 65 l-8 -4 v8z"/>
+<rect class="f-box" x="10" y="150" width="700" height="90" rx="8"/>
+<text class="f-text" x="360" y="174" text-anchor="middle">src/core, inside</text>
+<text class="f-small" x="25" y="198">orchestrator.ts (centre)  |  permissions/ (gate)  |  sandbox/ (bwrap)  |  mcp/ (agent tools)  |  runtime/ (adapters)</text>
+<text class="f-small" x="25" y="218">workspace/ (git)  |  context/ (doc, memory)  |  store.ts + db/  |  calls.ts  |  todos.ts  |  project-files.ts</text>
+</svg>
+<figcaption>The window reaches the app only through the calls in <code>src/shared/api.ts</code>. Core is tested without a window.</figcaption>
+</figure>
+<p>To add something the window can do: add it to <code>src/shared/api.ts</code>, handle it in <code>src/main/handlers.ts</code>, put the logic in <code>src/core</code>.</p>
+</section>
+
+<section id="te-folders">
+<h2>Folders and key files</h2>
+<table>
+<tr><th>Path</th><th>What is in it</th></tr>
+<tr><td><code>src/core/orchestrator.ts</code></td><td>The centre: starts runs, connects everything else.</td></tr>
+<tr><td><code>src/core/permissions/</code></td><td><code>gate.ts</code> (the one decision point), <code>capabilities.ts</code> (schemas, modes), <code>paths.ts</code>, <code>commands.ts</code>, <code>read-grants.ts</code>, <code>secrets.ts</code>, <code>yolo.ts</code></td></tr>
+<tr><td><code>src/core/sandbox/bwrap.ts</code></td><td>Builds <code>bwrap</code> arguments; runs commands and agent programs.</td></tr>
+<tr><td><code>src/core/mcp/</code></td><td><code>server.ts</code> (tools), <code>tools.ts</code>, <code>bridge.mjs</code>, <code>bridge-path.ts</code></td></tr>
+<tr><td><code>src/core/runtime/</code></td><td>Adapters: <code>claude-code.ts</code>, <code>codex.ts</code>, <code>aider.ts</code>, <code>builtin.ts</code>; also <code>models.ts</code>, <code>process.ts</code>, <code>install.ts</code>, <code>running-total.ts</code>, <code>types.ts</code></td></tr>
+<tr><td><code>src/core/workspace/</code></td><td><code>git.ts</code> (branches, worktrees, merging), <code>new-project.ts</code></td></tr>
+<tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>memory.ts</code></td></tr>
+<tr><td><code>src/core/db/</code></td><td><code>index.ts</code> (open, migrate), <code>migrations.ts</code></td></tr>
+<tr><td><code>src/core/*.ts</code></td><td><code>store.ts</code>, <code>calls.ts</code>, <code>approvals.ts</code>, <code>questions.ts</code>, <code>teams.ts</code>, <code>todos.ts</code>, <code>project-files.ts</code>, <code>identity.ts</code>, <code>settings.ts</code>, <code>localserver.ts</code>, <code>ollama-*.ts</code> (install, models, curated, import, remove)</td></tr>
+<tr><td><code>src/main/</code></td><td><code>index.ts</code>, <code>app.ts</code> (starts the app), <code>handlers.ts</code>, <code>preload.ts</code>, <code>keys.ts</code>, <code>seed.ts</code>, <code>fake-ollama.ts</code></td></tr>
+<tr><td><code>src/renderer/</code></td><td><code>app.tsx</code> (side panel, pages), <code>client.ts</code>, <code>style.css</code> (design tokens at the top), <code>theme.ts</code>, <code>labels.ts</code>, <code>components/*.tsx</code></td></tr>
+<tr><td><code>src/shared/</code></td><td><code>api.ts</code>, <code>types.ts</code> (capability list), <code>read-grants.ts</code>, <code>local-ollama.ts</code></td></tr>
+<tr><td><code>tests/</code></td><td>Unit tests (<code>*.test.ts</code>, <code>helpers.ts</code>); window tests in <code>tests/e2e/</code> (<code>run.ts</code>, <code>main.ts</code>)</td></tr>
+<tr><td><code>scripts/</code></td><td><code>build.mjs</code>, <code>install-app.mjs</code>, <code>milestone1.ts</code>, <code>screenshots.ts</code>, <code>contrast.mjs</code>, <code>icon.svg</code></td></tr>
+<tr><td><code>DECISIONS.md</code>, <code>PROJECT.md</code></td><td>Read DECISIONS.md before changing permissions, sandbox or agent calls.</td></tr>
+</table>
+<ul>
+<li>Main dependencies: <code>better-sqlite3</code>, <code>@modelcontextprotocol/sdk</code>, <code>@anthropic-ai/sdk</code>, <code>zod</code>, <code>react-markdown</code>. Built with esbuild and vite.</li>
+</ul>
+</section>
+
+<section id="te-db">
+<h2>Database</h2>
+<figure>
+<svg viewBox="0 0 720 280" role="img" aria-label="Main database tables and links">
+<rect class="f-fill" x="10" y="20" width="130" height="44" rx="6"/><text class="f-text" x="75" y="47" text-anchor="middle">agent_templates</text>
+<rect class="f-box" x="10" y="90" width="130" height="44" rx="6"/><text class="f-text" x="75" y="117" text-anchor="middle">template_versions</text>
+<rect class="f-fill" x="190" y="20" width="130" height="44" rx="6"/><text class="f-text" x="255" y="47" text-anchor="middle">projects</text>
+<rect class="f-box" x="190" y="90" width="130" height="44" rx="6"/><text class="f-text" x="255" y="117" text-anchor="middle">project_doc_revisions</text>
+<rect class="f-fill" x="370" y="20" width="140" height="44" rx="6"/><text class="f-text" x="440" y="47" text-anchor="middle">agent_instances</text>
+<rect class="f-box" x="370" y="90" width="140" height="44" rx="6"/><text class="f-text" x="440" y="117" text-anchor="middle">agent_read_paths</text>
+<rect class="f-fill" x="560" y="20" width="140" height="44" rx="6"/><text class="f-text" x="630" y="47" text-anchor="middle">runs</text>
+<rect class="f-box" x="560" y="90" width="140" height="44" rx="6"/><text class="f-text" x="630" y="117" text-anchor="middle">run_events</text>
+<rect class="f-box" x="10" y="180" width="100" height="44" rx="6"/><text class="f-text" x="60" y="207" text-anchor="middle">calls</text>
+<rect class="f-box" x="125" y="180" width="110" height="44" rx="6"/><text class="f-text" x="180" y="207" text-anchor="middle">memory_entries</text>
+<rect class="f-box" x="250" y="180" width="130" height="44" rx="6"/><text class="f-text" x="315" y="207" text-anchor="middle">approval_requests</text>
+<rect class="f-box" x="395" y="180" width="100" height="44" rx="6"/><text class="f-text" x="445" y="207" text-anchor="middle">audit_log</text>
+<rect class="f-box" x="510" y="180" width="110" height="44" rx="6"/><text class="f-text" x="565" y="207" text-anchor="middle">usage_records</text>
+<rect class="f-box" x="635" y="180" width="75" height="44" rx="6"/><text class="f-text" x="672" y="207" text-anchor="middle">settings</text>
+<rect class="f-box" x="10" y="240" width="90" height="34" rx="6"/><text class="f-text" x="55" y="262" text-anchor="middle">todos</text>
+<rect class="f-box" x="115" y="240" width="110" height="34" rx="6"/><text class="f-text" x="170" y="262" text-anchor="middle">todo_columns</text>
+<rect class="f-box" x="240" y="240" width="110" height="34" rx="6"/><text class="f-text" x="295" y="262" text-anchor="middle">project_files</text>
+<rect class="f-box" x="365" y="240" width="110" height="34" rx="6"/><text class="f-text" x="420" y="262" text-anchor="middle">agent_notices</text>
+<path class="f-line" d="M75 64 V90"/>
+<path class="f-line" d="M320 42 H370"/>
+<path class="f-line" d="M510 42 H560"/>
+<path class="f-line" d="M630 64 V90"/>
+<path class="f-line" d="M440 64 V90"/>
+<path class="f-line" d="M255 64 V90"/>
+<text class="f-small" x="490" y="262">Unused: board_posts, graph_*, checkpoints</text>
+</svg>
+<figcaption>Main tables (project to agents to runs to events). Lines show the main links. Other tables hang off a project, an agent or a run.</figcaption>
+</figure>
+<ul>
+<li>SQLite file <code>friendship.db</code> in the data folder, opened by <code>src/core/db/index.ts</code> with <code>journal_mode = WAL</code> and <code>foreign_keys = ON</code>.</li>
+<li><b>Migrations rule:</b> <code>src/core/db/migrations.ts</code> is an append-only list. To change the structure, add a new entry at the end. Never edit an earlier entry.</li>
+<li>The schema version is <code>PRAGMA user_version</code>; each migration runs once, in order, and then bumps it.</li>
+<li>Tables from migrations: <code>agent_templates</code>, <code>template_versions</code>, <code>projects</code>, <code>project_doc_revisions</code>, <code>agent_instances</code>, <code>runs</code>, <code>run_events</code>, <code>calls</code>, <code>memory_entries</code>, <code>approval_requests</code>, <code>usage_records</code>, <code>audit_log</code>, <code>settings</code>, <code>agent_notices</code>, <code>agent_read_paths</code>, <code>todos</code>, <code>todo_columns</code>, <code>project_files</code>.</li>
+<li>Left unused after removed features: <code>board_posts</code>, <code>graph_groups</code>, <code>graph_events</code>, <code>checkpoints</code>. No migration drops them.</li>
+<li>Standalone agents are rows too: <code>projects.standalone</code> and <code>agent_instances.folder_kind</code> ('private' or 'existing').</li>
+<li>Agent instances keep the template they came from: <code>origin_kind</code>, <code>source_template_id</code>, <code>_version</code>, <code>_name</code>.</li>
+<li>Access to the database goes through <code>store.ts</code>.</li>
+</ul>
+</section>
+
+<section id="te-tools">
+<h2>Agent tools (MCP)</h2>
+<ul>
+<li>Defined in <code>src/core/mcp/server.ts</code>. Each run gets its own server on a unix socket that only that run's sandbox can see; the socket is the run's identity, so agents never say who they are.</li>
+<li>Inside the sandbox, <code>mcp/bridge.mjs</code> forwards the agent's stdio to that socket.</li>
+<li>A tool is offered unless its capability is turned off (Never). Calls take turns in a queue, so a commit cannot race a command.</li>
+<li>Standalone agents are not offered the project tools (marked P below).</li>
+</ul>
+<table>
+<tr><th>Tool</th><th>Capability checked</th></tr>
+<tr><td><code>run_command</code></td><td><code>run_commands</code> (and <code>network</code>)</td></tr>
+<tr><td><code>read_file</code>, <code>list_files</code></td><td><code>read_files</code>; outside the worktree <code>read_extra</code></td></tr>
+<tr><td><code>write_file</code>, <code>edit_file</code></td><td><code>write_files</code></td></tr>
+<tr><td><code>request_access</code></td><td>asks for extra read (or write) access to a path</td></tr>
+<tr><td><code>git_commit</code> P, <code>update_branch</code> P</td><td><code>git_commit</code></td></tr>
+<tr><td><code>merge_branch</code> P</td><td><code>merge</code></td></tr>
+<tr><td><code>read_agent_work</code> P</td><td><code>read_default_branch</code></td></tr>
+<tr><td><code>list_agents</code> P, <code>ask_agent</code> P, <code>assign_task</code> P, <code>get_task_status</code> P</td><td>capabilities of the same names</td></tr>
+<tr><td><code>remember</code>, <code>recall</code>, <code>edit_memory</code>, <code>delete_memory</code></td><td><code>remember</code>, <code>recall</code>, <code>edit_memory</code></td></tr>
+<tr><td><code>update_project_doc</code> P</td><td><code>update_project_doc</code></td></tr>
+<tr><td><code>read_todos</code> P</td><td><code>read_todos</code></td></tr>
+<tr><td><code>add_todo</code> P, <code>edit_todo</code> P, <code>set_todo_status</code> P, <code>reorder_todos</code> P</td><td><code>edit_todos</code> (no delete tool exists)</td></tr>
+<tr><td><code>list_project_files</code> P, <code>read_project_file</code> P</td><td><code>read_project_files</code></td></tr>
+<tr><td><code>write_project_file</code> P</td><td><code>write_project_files</code></td></tr>
+<tr><td><code>ask_user</code></td><td>asks the user questions (answers come from the window)</td></tr>
+<tr><td><code>permission_prompt</code></td><td>internal: Claude Code's own tools ask the gate through it</td></tr>
+</table>
+<ul>
+<li>Capability list (<code>src/shared/types.ts</code>): <code>read_files</code>, <code>read_project</code>, <code>read_extra</code>, <code>write_files</code>, <code>run_commands</code>, <code>network</code>, <code>git_commit</code>, <code>read_default_branch</code>, <code>merge</code>, <code>list_agents</code>, <code>ask_agent</code>, <code>assign_task</code>, <code>get_task_status</code>, <code>remember</code>, <code>recall</code>, <code>edit_memory</code>, <code>update_project_doc</code>, <code>read_todos</code>, <code>read_project_files</code>, <code>write_project_files</code>, <code>edit_todos</code>.</li>
+<li><code>read_file</code>, <code>write_file</code>, <code>edit_file</code> and <code>list_files</code> from this server are for places outside the agent's own folder (extra access) unless the runtime has no file tools of its own (the built-in one).</li>
+<li>Results from other agents, memory, to-dos and files are marked as data, not instructions.</li>
+</ul>
+</section>
+
+<section id="te-gate">
+<h2>Gate and capabilities</h2>
+<figure>
+<svg viewBox="0 0 720 300" role="img" aria-label="Tool call path through the gate">
+<rect class="f-box" x="10" y="20" width="110" height="50" rx="6"/><text class="f-text" x="65" y="50" text-anchor="middle">Agent calls</text>
+<rect class="f-box" x="150" y="20" width="130" height="50" rx="6"/><text class="f-text" x="215" y="50" text-anchor="middle">tool in mcp/</text>
+<rect class="f-accent" x="310" y="20" width="160" height="50" rx="6"/><text class="f-text" x="390" y="50" text-anchor="middle">gate.authorize</text>
+<path class="f-line" d="M120 45 H150"/><path class="f-line" d="M280 45 H310"/>
+<rect class="f-bad" x="500" y="20" width="200" height="50" rx="6"/><text class="f-text" x="600" y="42" text-anchor="middle">Hard rule broken</text><text class="f-small" x="600" y="58" text-anchor="middle">blocked, never asks</text>
+<path class="f-line" d="M470 45 H500"/>
+<rect class="f-bad" x="310" y="100" width="160" height="44" rx="6"/><text class="f-text" x="390" y="127" text-anchor="middle">Mode = deny: blocked</text>
+<rect class="f-ok" x="310" y="170" width="160" height="44" rx="6"/><text class="f-text" x="390" y="197" text-anchor="middle">Mode = allow: go</text>
+<rect class="f-fill" x="310" y="240" width="160" height="44" rx="6"/><text class="f-text" x="390" y="267" text-anchor="middle">Ask: approvals queue</text>
+<path class="f-line" d="M390 70 V100"/><path class="f-line" d="M390 144 V170"/><path class="f-line" d="M390 214 V240"/>
+<rect class="f-box" x="520" y="240" width="180" height="44" rx="6"/><text class="f-text" x="610" y="260" text-anchor="middle">You: once / always</text><text class="f-small" x="610" y="276" text-anchor="middle">or deny; YOLO may auto-allow</text>
+<path class="f-line" d="M470 262 H520"/>
+<rect class="f-box" x="520" y="170" width="180" height="44" rx="6"/><text class="f-text" x="610" y="197" text-anchor="middle">Tool runs; audit_log</text>
+<path class="f-line" d="M470 192 H520"/>
+<text class="f-small" x="10" y="130">Order inside authorize:</text>
+<text class="f-small" x="10" y="148">1 standalone agent: refuse</text>
+<text class="f-small" x="10" y="164">2 run still running?</text>
+<text class="f-small" x="10" y="180">3 hard rules, then deny</text>
+<text class="f-small" x="10" y="196">4 grant? log, go</text>
+<text class="f-small" x="10" y="212">5 YOLO on? auto-allow</text>
+<text class="f-small" x="10" y="228">6 else ask, recheck, log</text>
+</svg>
+<figcaption>Every tool call goes through <code>PermissionGate.authorize</code>. The order of checks is the one in <code>gate.ts</code>.</figcaption>
+</figure>
+<ul>
+<li><code>gate.ts</code>: <code>PermissionGate</code>; actions are <code>file</code> (read or write), <code>command</code>, <code>capability</code>, <code>access</code>. Verdict: <code>{ ok }</code> or a blocked message.</li>
+<li>Modes (<code>capabilities.ts</code>): <code>allow</code>, <code>ask</code>, <code>deny</code>. A capability not mentioned counts as <code>ask</code>. Schemas are strict: a typo is an error, not a silent no-op.</li>
+<li>Effective permissions = template modes overridden by the agent's own modes; template commands plus the agent's commands. They are read fresh on every call, so a revoke works mid-run.</li>
+<li><code>commands.ts</code>: a list of allowed programs lets some commands run without the blanket <code>run_commands</code> grant.</li>
+<li><code>paths.ts</code>: <code>checkPath</code>, <code>checkReadGrant</code>; refuses writes outside the worktree and anything through symlinks.</li>
+<li><code>read-grants.ts</code> and <code>secrets.ts</code>: Extra read access (home, login folders, app data folder, other agents' folders and secret-looking files refused).</li>
+<li><code>yolo.ts</code>: an in-memory set of project ids. <code>yoloCovers</code> allows only needs whose mode is <code>ask</code> and which are not <code>network</code> or <code>read_extra</code>.</li>
+<li>Approval after a wait is checked again: the run may have ended, or a path may have become a symlink.</li>
+<li>Old stored <code>read_board</code> and <code>post_update</code> values load and are dropped.</li>
+<li>Rule: a permission not granted asks the user; one turned off is blocked without asking.</li>
+</ul>
+</section>
+
+<section id="te-sandbox">
+<h2>Sandbox (bubblewrap)</h2>
+<figure>
+<svg viewBox="0 0 720 270" role="img" aria-label="What the sandbox shows an agent">
+<rect class="f-box" x="10" y="10" width="700" height="250" rx="10"/>
+<text class="f-text" x="25" y="34">Host</text>
+<rect class="f-accent" x="40" y="50" width="430" height="190" rx="10"/>
+<text class="f-text" x="55" y="74">bwrap sandbox (/usr/bin/bwrap)</text>
+<rect class="f-ok" x="60" y="90" width="180" height="40" rx="6"/><text class="f-text" x="150" y="115" text-anchor="middle">worktree (bind, rw)</text>
+<rect class="f-box" x="60" y="140" width="180" height="40" rx="6"/><text class="f-text" x="150" y="165" text-anchor="middle">/usr, /etc (read-only)</text>
+<rect class="f-box" x="60" y="190" width="180" height="36" rx="6"/><text class="f-text" x="150" y="213" text-anchor="middle">empty /tmp and home</text>
+<rect class="f-box" x="260" y="90" width="195" height="40" rx="6"/><text class="f-text" x="357" y="115" text-anchor="middle">.git (read-only)</text>
+<rect class="f-box" x="260" y="140" width="195" height="40" rx="6"/><text class="f-text" x="357" y="165" text-anchor="middle">cache folders (own copy)</text>
+<rect class="f-fill" x="260" y="190" width="195" height="36" rx="6"/><text class="f-text" x="357" y="213" text-anchor="middle">extra read grants (ro)</text>
+<rect class="f-bad" x="500" y="60" width="190" height="60" rx="6"/><text class="f-text" x="595" y="86" text-anchor="middle">Not visible</text><text class="f-small" x="595" y="104" text-anchor="middle">your home, other agents</text>
+<rect class="f-box" x="500" y="150" width="190" height="60" rx="6"/><text class="f-text" x="595" y="176" text-anchor="middle">Network</text><text class="f-small" x="595" y="194" text-anchor="middle">only if granted (--share-net)</text>
+</svg>
+<figcaption>What a sandboxed command or agent program can see.</figcaption>
+</figure>
+<ul>
+<li><code>src/core/sandbox/bwrap.ts</code> builds the arguments and spawns <code>/usr/bin/bwrap</code> with an empty environment.</li>
+<li>Base: <code>--unshare-all</code>, <code>--die-with-parent</code>, <code>--new-session</code>, <code>--clearenv</code>, new <code>/proc</code> and <code>/dev</code>, empty <code>/tmp</code> and home (tmpfs), <code>/usr</code> and <code>/etc</code> read-only, <code>PATH=/usr/bin</code>.</li>
+<li>Network is off unless granted (<code>--share-net</code>); <code>resolv.conf</code> is bound in if it points into <code>/run</code>.</li>
+<li>The worktree is bound (read-write for writers, read-only otherwise), with its git folder read-only. So agents cannot write git metadata; commits go through the app's <code>git_commit</code> tool.</li>
+<li>Cache folders (<code>.cache</code>, <code>.gradle</code>, <code>.npm</code>, <code>.m2</code>, <code>.cargo</code>, <code>.rustup</code>, <code>go</code>) are bound from the agent's own folder, kept between its commands, never your real ones.</li>
+<li>Extra read grants are bound read-only; <code>.git</code> and secret-looking files inside them are hidden. The project files folder is not mounted in any sandbox.</li>
+<li>"Tool folders" in Settings add read-only toolchain folders (and their <code>bin</code> to PATH).</li>
+<li>Each run has a per-run MCP socket the sandbox can reach (see Agent tools).</li>
+</ul>
+</section>
+
+<section id="te-git">
+<h2>Git: branches and worktrees</h2>
+<figure>
+<svg viewBox="0 0 720 240" role="img" aria-label="Main repo with agent branches and worktrees">
+<rect class="f-box" x="10" y="20" width="200" height="200" rx="8"/>
+<text class="f-text" x="110" y="44" text-anchor="middle">Your repo</text>
+<text class="f-small" x="22" y="70">default branch (main)</text>
+<text class="f-small" x="22" y="90">agents/proj/alice</text>
+<text class="f-small" x="22" y="110">agents/proj/bob</text>
+<text class="f-small" x="22" y="130">(kept after an agent</text>
+<text class="f-small" x="22" y="146">is deleted)</text>
+<rect class="f-ok" x="300" y="30" width="400" height="60" rx="8"/>
+<text class="f-text" x="500" y="56" text-anchor="middle">&lt;data&gt;/worktrees/proj/alice</text>
+<text class="f-small" x="500" y="76" text-anchor="middle">branch agents/proj/alice</text>
+<rect class="f-ok" x="300" y="120" width="400" height="60" rx="8"/>
+<text class="f-text" x="500" y="146" text-anchor="middle">&lt;data&gt;/worktrees/proj/bob</text>
+<text class="f-small" x="500" y="166" text-anchor="middle">branch agents/proj/bob</text>
+<path class="f-line" d="M210 90 H300"/><path class="f-line" d="M210 110 L300 150"/>
+<text class="f-small" x="300" y="210">git worktree add --no-track -b agents/&lt;project&gt;/&lt;agent&gt; from the default branch</text>
+</svg>
+<figcaption>One worktree and one branch per agent. Merging into the default branch is a permission.</figcaption>
+</figure>
+<ul>
+<li><code>src/core/workspace/git.ts</code>: create worktree, commit, diff of what a branch adds on the default branch, <code>progress</code> (ahead count, uncommitted work), merge, update from main.</li>
+<li>Worktree path: <code>&lt;data&gt;/worktrees/&lt;project slug&gt;/&lt;agent slug&gt;</code>; branch <code>agents/&lt;project slug&gt;/&lt;agent slug&gt;</code>. Slugs are made unique against existing branches and folders.</li>
+<li>The app's own git commands run with hooks and the user's git settings off, because worktree files are untrusted.</li>
+<li><code>git_commit</code> refuses if the worktree is not on the agent's own branch.</li>
+<li>A project needs a default branch with at least one commit. <code>new-project.ts</code> handles new folders and existing folders without git (<code>git init</code> and a first commit, secrets skipped).</li>
+<li>The user's project folder often has uncommitted work, which can block <code>merge_branch</code>; commit or stash first.</li>
+<li>Standalone agents have no branch: just a folder (<code>&lt;data&gt;/standalone/&lt;agent id&gt;/</code> or one you picked).</li>
+</ul>
+</section>
+
+<section id="te-tests">
+<h2>Tests</h2>
+<ul>
+<li><b>Unit tests</b>: <code>npm test</code> (vitest, files in <code>tests/*.test.ts</code>). They cover core without a window: permissions, gate, YOLO, sandbox, workspace, calls, todos, project files, Ollama parts, standalone agents.</li>
+<li><b>Window tests</b>: <code>npm run test:e2e</code> builds, then <code>tsx tests/e2e/run.ts</code> drives the real window with Playwright and scripted agents (<code>tests/e2e/main.ts</code>). No AI model is used.</li>
+<li>They find things by the text on screen, so update them when you change a button or label.</li>
+<li><code>FRIENDSHIP_E2E=1</code>: test hooks. "Open in browser" writes the path to <code>&lt;data dir&gt;/e2e-opened.log</code> instead of opening a browser; <code>FRIENDSHIP_FAKE_PROJECT_FILES</code> (JSON list of paths) stands in for the file picker.</li>
+<li><code>FRIENDSHIP_FAKE_OLLAMA=1</code> with <code>FRIENDSHIP_E2E=1</code>: a fake Ollama installer and importer (<code>src/main/fake-ollama.ts</code>); no network, no processes.</li>
+<li>Both flags are read in <code>src/main/app.ts</code> and only work together as described.</li>
+<li><code>npm run typecheck</code> runs <code>tsc --noEmit</code>.</li>
+<li>A fresh worktree has no <code>node_modules</code>; commands needing them may not run until dependencies are installed.</li>
+</ul>
+</section>
+
+<section id="te-build">
+<h2>Build and run commands</h2>
+<table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>npm start</code></td><td>Build and open the app.</td></tr>
+<tr><td><code>npm run build</code></td><td>Build only (<code>scripts/build.mjs</code>, esbuild and vite).</td></tr>
+<tr><td><code>npm run typecheck</code></td><td>Check types.</td></tr>
+<tr><td><code>npm test</code></td><td>Unit tests (vitest).</td></tr>
+<tr><td><code>npm run test:e2e</code></td><td>Build, then window tests (Playwright).</td></tr>
+<tr><td><code>npm run install-app</code></td><td>Build, then add friendship to the application menu and desktop. Points at this checkout; run again after updates.</td></tr>
+<tr><td><code>npm run demo</code></td><td>Runs <code>scripts/milestone1.ts</code>: the core working without a window.</td></tr>
+</table>
+<ul>
+<li>Needs Node 24 or later. Arch Linux only for now; <code>bubblewrap</code> must be installed.</li>
+</ul>
+</section>
+
+<section id="te-data">
+<h2>Data folder layout</h2>
+<figure>
+<svg viewBox="0 0 720 330" role="img" aria-label="Data folder layout">
+<rect class="f-accent" x="10" y="10" width="300" height="40" rx="6"/>
+<text class="f-text" x="22" y="35">~/.local/share/friendship/</text>
+<path class="f-line" d="M30 50 V310"/>
+<path class="f-line" d="M30 78 H60"/><rect class="f-box" x="60" y="62" width="250" height="32" rx="6"/><text class="f-text" x="70" y="83">friendship.db</text><text class="f-small" x="320" y="83">SQLite (WAL)</text>
+<path class="f-line" d="M30 114 H60"/><rect class="f-box" x="60" y="98" width="250" height="32" rx="6"/><text class="f-text" x="70" y="119">worktrees/&lt;project&gt;/&lt;agent&gt;</text><text class="f-small" x="320" y="119">agent worktrees</text>
+<path class="f-line" d="M30 150 H60"/><rect class="f-box" x="60" y="134" width="250" height="32" rx="6"/><text class="f-text" x="70" y="155">agents/&lt;instance id&gt;</text><text class="f-small" x="320" y="155">per-agent state and caches</text>
+<path class="f-line" d="M30 186 H60"/><rect class="f-box" x="60" y="170" width="250" height="32" rx="6"/><text class="f-text" x="70" y="191">projects/&lt;id&gt;/files/</text><text class="f-small" x="320" y="191">project Files copies</text>
+<path class="f-line" d="M30 222 H60"/><rect class="f-box" x="60" y="206" width="250" height="32" rx="6"/><text class="f-text" x="70" y="227">standalone/&lt;agent id&gt;/</text><text class="f-small" x="320" y="227">app-made standalone folders</text>
+<path class="f-line" d="M30 258 H60"/><rect class="f-box" x="60" y="242" width="250" height="32" rx="6"/><text class="f-text" x="70" y="263">ollama/</text><text class="f-small" x="320" y="263">the app's own Ollama (and its models)</text>
+<path class="f-line" d="M30 294 H60"/><rect class="f-box" x="60" y="278" width="250" height="32" rx="6"/><text class="f-text" x="70" y="299">tmp-open/</text><text class="f-small" x="320" y="299">copies opened in the browser</text>
+</svg>
+<figcaption>Set <code>FRIENDSHIP_DATA_DIR</code> to use another folder. Otherwise <code>$XDG_DATA_HOME/friendship</code> (default <code>~/.local/share/friendship</code>).</figcaption>
+</figure>
+<ul>
+<li>Folder is made with mode 0700. Chosen in <code>src/main/app.ts</code>.</li>
+<li><code>projects/&lt;id&gt;/files/</code>: caps of 20 MB per file, 200 MB and 200 files per project, flat names. Not mounted in any sandbox.</li>
+<li><code>tmp-open/</code>: each "Open in browser" makes a fresh folder with a safe copy (a script-blocking line added). Old copies are removed on a best-effort basis.</li>
+<li><code>ollama/</code>: only what the app installed; "Remove local models and Ollama" deletes only this. <code>ollama.partial</code> may exist during an install.</li>
+<li>An old <code>snapshots.git</code> folder may remain from the removed checkpoints feature.</li>
+<li>API keys stay in the main process (<code>src/main/keys.ts</code>), never sent to the window.</li>
+<li>Project deletion does not exist yet; whoever adds it must call <code>removeAll</code> for project files.</li>
+</ul>
+</section>
 <!-- END tech -->
 </main>
 </body>
