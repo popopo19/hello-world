@@ -2528,6 +2528,7 @@ async function projectBranchesTest() {
   const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();
   await open();
   // Built-in protected branches are locked: shown, with no remove button.
+  await page.getByTestId('builtin-branch').first().waitFor();
   const builtIn = await texts('builtin-branch');
   assert.ok(builtIn.includes('main'), `built-in: ${builtIn}`);
   assert.equal(await page.locator('[data-testid=builtin-branch] button').count(), 0);
@@ -2550,6 +2551,7 @@ async function projectBranchesTest() {
   // Values persist across a reload.
   await page.reload();
   await open();
+  await page.locator('[data-testid=merge-target] b', { hasText: /^staging$/ }).waitFor();
   assert.deepEqual(await texts('protected-branch'), ['release']);
   assert.deepEqual(await texts('merge-target'), ['staging']);
   // Remove both again.
