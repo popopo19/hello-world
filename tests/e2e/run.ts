@@ -1018,6 +1018,7 @@ try {
   await step('dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip', reorderMenuDragTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
+  await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with Expand / Collapse', todoMenuTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
@@ -1374,6 +1375,12 @@ async function agentTodoTest() {
   await card.getByText('Last changed by Implementer').waitFor();
 }
 
+/** Open a to-do card's ⋯ menu and choose an item. */
+async function cardMenu(title: string, item: 'Edit' | 'Delete') {
+  await button(`Actions for ${title}`).click();
+  await page.getByRole('menuitem', { name: `${item} ${title}`, exact: true }).click();
+}
+
 // ---- To-do list ----
 async function todoTest() {
   const open = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts();
@@ -1401,7 +1408,7 @@ async function todoTest() {
   assert.equal(await details.locator('strong').innerText(), 'bold');
   assert.equal(await details.locator('b, img').count(), 0);
   // Edit.
-  await button('Edit Third').click();
+  await cardMenu('Third', 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit to-do' });
   await dialog.getByLabel('Title').fill('Third, edited');
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -1490,31 +1497,43 @@ async function todoTest() {
   await shot('todo');
   // Delete asks first; Cancel keeps it.
   await page.getByLabel('Move Second', { exact: true }).selectOption('in_progress');
-  await button('Delete in-progress to-do Second').waitFor();
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor();
   await page.getByLabel('Move Second', { exact: true }).selectOption('open');
-  await button('Delete open to-do Second').click();
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor();
+  await cardMenu('Second', 'Delete');
   const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Second'); // focus returns to the ⋯ button
   assert.ok((await open()).includes('Second'));
-  await button('Delete open to-do Second').click();
+  // Alt+Arrow inside the open menu must not reorder the card.
+  const before = await open();
+  await button('Actions for Second').click();
+  await page.getByRole('menu').waitFor();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  assert.deepEqual(await open(), before);
+  await cardMenu('Second', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
-  assert.equal(await page.getByLabel('Delete open to-do First').count(), 0); // First is completed, so only the completed label exists
-  await button('Delete completed to-do First').click();
+  assert.equal(await page.getByRole('button', { name: 'Edit First' }).count(), 0); // no visible Edit or Delete buttons any more: they are in the ⋯ menu
+  await cardMenu('First', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
-  // Status in the add form (Completed) and in the edit dialog.
+  // The add form has no status (new to-dos are Open); the edit dialog has one.
+  assert.equal(await page.getByLabel('To-do status').count(), 0);
   await page.getByLabel('To-do title').fill('Born done');
-  await page.getByLabel('To-do status').selectOption('done');
   await button('Add to-do').click();
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Born done' }).waitFor();
+  await page.getByLabel('Move Born done', { exact: true }).selectOption('done');
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Born done' }).waitFor();
-  assert.equal(await page.getByLabel('To-do status').inputValue(), 'open'); // the form goes back to Open
-  await button('Edit Born done').click();
+  await cardMenu('Born done', 'Edit');
   const ed = page.getByRole('dialog', { name: 'Edit to-do' });
   assert.equal(await ed.getByLabel('Status').inputValue(), 'done'); // starts at the current status
   await ed.getByLabel('Status').selectOption('in_progress');
@@ -1522,7 +1541,7 @@ async function todoTest() {
   await ed.getByRole('button', { name: 'Save' }).click();
   await ed.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done, now doing' }).waitFor();
-  await button('Delete in-progress to-do Born done, now doing').click();
+  await cardMenu('Born done, now doing', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done' }).waitFor({ state: 'detached' });
@@ -1596,10 +1615,105 @@ async function todoDragTest() {
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dx' }).waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dy']);
   // Clean up with the user's own delete.
-  for (const t of ['Dz', 'Dy']) { await button(`Delete in-progress to-do ${t}`).click(); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
-  await button('Delete completed to-do Dx').click();
+  for (const t of ['Dz', 'Dy']) { await cardMenu(t, 'Delete'); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
+  await cardMenu('Dx', 'Delete');
   await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// The ⋯ menu on to-do cards, and long details that collapse.
+async function todoMenuTest() {
+  const card = (name: string) => page.getByRole('group', { name, exact: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  const lines = Array.from({ length: 14 }, (_, i) => `longline${i + 1}`).join('\n\n');
+  for (const [t, d] of [['Mx', 'short text'], ['My', lines]] as [string, string][]) {
+    await page.getByLabel('To-do title').fill(t);
+    await page.getByLabel('To-do details').fill(d);
+    await button('Add to-do').click();
+    await page.locator('[data-testid=todo-row] .todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor();
+  }
+  const order = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts().then((a) => a.filter((x) => /^M[xy]$/.test(x)));
+  // No visible Edit or Delete buttons; the ⋯ button sits at the top left of the card.
+  assert.equal(await card('Mx').getByRole('button', { name: /^(Edit|Delete)/ }).count(), 0);
+  const cb = (await card('Mx').boundingBox())!, mb = (await button('Actions for Mx').boundingBox())!;
+  assert.ok(mb.x - cb.x < 24 && mb.y - cb.y < 24, `⋯ is at the top left of the card: ${JSON.stringify({ cb, mb })}`);
+  // Keyboard: Enter opens, arrows move, Escape closes and returns focus; Space opens too.
+  await button('Actions for Mx').focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Mx actions' });
+  await menu.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit Mx');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Delete Mx');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit Mx');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Actions for Mx');
+  await page.keyboard.press('Space');
+  await menu.waitFor();
+  await page.mouse.click(5, 5); // a click elsewhere closes it
+  await menu.waitFor({ state: 'detached' });
+  // The ⋯ button does not start a drag.
+  const b = (await button('Actions for Mx').boundingBox())!, target = (await card('My').boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 40, target.y + 10, { steps: 8 });
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  await page.mouse.up();
+  await menu.waitFor({ state: 'detached' });
+  assert.deepEqual(await order(), ['Mx', 'My']);
+  // The menu is not cut off, at a narrow width and at a short window.
+  for (const [w, h] of [[760, 700], [1280, 420]] as [number, number][]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const t of ['Mx', 'My']) {
+      await button(`Actions for ${t}`).scrollIntoViewIfNeeded();
+      await button(`Actions for ${t}`).click();
+      const m = (await page.getByRole('menu', { name: `${t} actions` }).boundingBox())!;
+      assert.ok(m.x >= 0 && m.y >= 0 && m.x + m.width <= w && m.y + m.height <= h, `menu cut off at ${w}x${h}: ${JSON.stringify(m)}`);
+      await page.keyboard.press('Escape');
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Details: short ones show in full with no control; long ones show a short preview with Expand / Collapse.
+  assert.equal(await card('Mx').getByRole('button', { name: /details of/ }).count(), 0);
+  const det = card('My').locator('.todo-details');
+  const expand = button('Expand details of My');
+  await expand.waitFor();
+  const small = (await det.boundingBox())!.height;
+  assert.ok(small < 110, `preview is short (${small}px)`);
+  // Text can still be selected, and doing so does not drag.
+  await det.getByText('longline1', { exact: true }).dblclick({ position: { x: 12, y: 8 } }); // on the word, not the empty space after it
+  assert.ok((await page.evaluate(() => window.getSelection()?.toString() ?? '')).includes('longline1'));
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  await expand.click();
+  const collapse = button('Collapse details of My');
+  assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+  assert.ok((await det.boundingBox())!.height > small + 100);
+  assert.equal(await card('My').getAttribute('draggable'), 'true');
+  assert.deepEqual(await order(), ['Mx', 'My']); // expanding is not a drag
+  await shot('todo-expanded');
+  await page.setViewportSize({ width: 760, height: 800 });
+  assert.equal(await page.evaluate(() => document.querySelector('.todos')!.scrollWidth - document.querySelector('.todos')!.clientWidth) <= 0, true);
+  await collapse.click();
+  await expand.waitFor();
+  assert.ok((await det.boundingBox())!.height < 110);
+  // Expanded state is not saved: expand, leave, come back.
+  await expand.click();
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await button('Expand details of My').waitFor();
+  // Clean up.
+  for (const t of ['Mx', 'My']) {
+    await cardMenu(t, 'Delete');
+    await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
