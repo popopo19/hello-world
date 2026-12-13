@@ -14,7 +14,7 @@ import { isGrantSecretName } from '../permissions/secrets';
 import { formatTodos, todoColumn, todoDetails, todoStatus, todoTitle } from '../todos';
 import { AGENT_READ_BYTES } from '../project-files';
 import { runCommand } from '../sandbox/bwrap';
-import { agentIdentity, slugify } from '../workspace/git';
+import { agentIdentity, checkMergeTarget, slugify } from '../workspace/git';
 import { QUESTION_LIMITS, type AgentInstance, type Capability, type Project } from '../../shared/types';
 
 export interface RunServices {
@@ -122,14 +122,14 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
 
   /** A gated tool. Offered unless the user has turned its capability off. */
   const tool = <S extends z.ZodRawShape>(name: string, o: {
-    description: string; input: S; needs: (args: z.infer<z.ZodObject<S>>) => Action | null; off?: Capability;
+    description: string; input: S; needs: (args: z.infer<z.ZodObject<S>>) => Action | null | Promise<Action | null>; off?: Capability;
     run: (args: z.infer<z.ZodObject<S>>, signal: AbortSignal) => Promise<string | { text: string; isError: boolean }>;
   }) => {
     if (o.off && access(permissions, o.off) === 'deny') return;
     mcp.registerTool(name, { description: o.description, inputSchema: z.object(o.input) }, async (args: any, extra: any) => {
       const signal = AbortSignal.any([s.signal, extra.signal]);
       try {
-        const action = o.needs(args);
+        const action = await o.needs(args);
         if (action) {
           const verdict = await app.gate.authorize(s.runId, action, signal);
           if (!verdict.ok) return text(verdict.message, true);
@@ -198,10 +198,37 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     }),
   });
   projectTool('merge_branch', {
-    description: `Merge an agent's committed work into ${project.defaultBranch}. Leave agent out to merge your own.`,
-    input: { agent: z.string().optional(), squash: z.boolean().default(false).describe('One commit with none of the branch history. Only if the user asked: the branch is then best not worked on further.'), reason: why }, off: 'merge',
-    needs: (a) => capability('merge', `merge ${(a.agent ? agentNamed(a.agent) : instance).branch} into ${project.defaultBranch}`, a.reason),
-    run: async (a) => `Merged as ${await app.workspaces.merge(project, (a.agent ? agentNamed(a.agent) : instance).branch, agentIdentity(instance.name), a.squash)}.`,
+    description: `Merge an agent's committed work into ${project.defaultBranch}. Leave agent out to merge your own. ` +
+      'With target, merge into that existing local branch instead (never main, master or a protected branch; it is never created, and the user may need to approve it).',
+    input: {
+      agent: z.string().optional(),
+      target: z.string().min(1).optional().describe('An existing local branch to merge into. Never main, master or a protected branch; never created.'),
+      squash: z.boolean().default(false).describe('One commit with none of the branch history. Only if the user asked: the branch is then best not worked on further.'), reason: why,
+    }, off: 'merge',
+    needs: async (a) => {
+      const source = (a.agent ? agentNamed(a.agent) : instance).branch;
+      if (!a.target) return capability('merge', `merge ${source} into ${project.defaultBranch}`, a.reason);
+      // Before any prompt, whatever the permission or YOLO says. A throw becomes the tool's error.
+      // The project is read fresh, so branch settings changed in the window apply in the middle of a run.
+      const fresh = app.store.getProject(project.id);
+      await checkMergeTarget(fresh, a.target, source);
+      const preApproved = fresh.mergeTargets.includes(a.target);
+      return { ...capability('merge', `merge ${source} into ${a.target}`, a.reason), target: a.target, ...(preApproved ? { preApproved } : {}) };
+    },
+    run: async (a) => {
+      const source = (a.agent ? agentNamed(a.agent) : instance).branch;
+      if (!a.target) return `Merged as ${await app.workspaces.merge(project, source, agentIdentity(instance.name), a.squash)}.`;
+      const fresh = app.store.getProject(project.id);
+      await checkMergeTarget(fresh, a.target, source); // settings may have changed while the prompt was open
+      const r = await app.workspaces.mergeInto(fresh, source, a.target, agentIdentity(instance.name), a.squash);
+      app.store.audit({
+        instanceId: instance.id, runId: s.runId, action: `merged ${source} into ${a.target}`, outcome: 'allowed',
+        detail: `${r.mode}: ${a.target} moved from ${r.oldHead} to ${r.newHead}, ${r.totalFiles} files changed`,
+      });
+      const shown = r.files.slice(0, 50);
+      const more = Math.max(r.totalFiles - shown.length, 0);
+      return [`Moved ${a.target} from ${r.oldHead.slice(0, 8)} to ${r.newHead.slice(0, 8)} (${r.mode}). ${r.totalFiles} files changed:`, ...shown, ...(more ? [`and ${more} more`] : [])].join('\n');
+    },
   });
 
   projectTool('read_agent_work', {
