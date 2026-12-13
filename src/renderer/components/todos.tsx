@@ -120,7 +120,7 @@ export function Todos({ project }: { project: Project }) {
   return (
     <section className="pane">
       <div className="scroll todos">
-        <h2>Task</h2>
+        <h2>Tasks</h2>
         <p className="hint">Things to do in this project, highest priority first. Move them between columns by dragging or with the Move menu. Add your own columns below (up to {MAX_TODO_COLUMNS}) and reorder columns by dragging their headings, or with Alt+Left/Right. Agents with the “Read tasks” permission can read this board, and with “Edit tasks” they can add, edit and move tasks, even into your columns, but never delete them or change columns.</p>
         <form className="todo-add" onSubmit={(e) => {
           e.preventDefault();

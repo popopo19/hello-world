@@ -1498,7 +1498,7 @@ async function homeTasksTest() {
     await openCol.getByRole('button', { name: /DT first/ }).waitFor();
     // The row opens the project's Tasks page.
     await row.click();
-    await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+    await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
     assert.equal(await page.locator('.side .nav', { hasText: p.name }).first().getAttribute('aria-current'), 'true');
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'DT first' }).waitFor();
     await button(/^Dashboard/).click();
@@ -1583,7 +1583,7 @@ async function agentTodoTest() {
   await button('Allow once').click();
   await page.getByText('All finished.').last().waitFor();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   const card = page.locator('[data-testid=todo-row]', { hasText: 'Agent task, renamed' });
   await card.waitFor();
   await card.getByText('Last changed by Implementer').waitFor();
@@ -1686,8 +1686,8 @@ async function todoTest() {
   };
   await page.setViewportSize({ width: 1280, height: 1100 }); // tall: the drag below needs both rows on screen
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
-  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  await button('Tasks').click();
+  await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
   await page.getByTestId('todo-empty-open').waitFor();
   await page.getByTestId('todo-empty-done').waitFor();
   await add('First');
@@ -1718,7 +1718,7 @@ async function todoTest() {
   // It was saved: leave and come back.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   await page.getByTestId('todo-row').first().waitFor();
   assert.deepEqual(await open(), ['Third, edited', 'Second', 'First']);
   // Complete one, then another; the newest completed is first.
@@ -1860,8 +1860,8 @@ async function todoDragTest() {
   };
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
-  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  await button('Tasks').click();
+  await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
   for (const t of ['Dx', 'Dy', 'Dz']) {
     await page.getByLabel('Task title').fill(t);
     await button('Add task').click();
@@ -1891,7 +1891,7 @@ async function todoDragTest() {
   // Saved: it is still so after a reload of the list.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   await page.getByTestId('todo-doing-row').first().waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx', 'Dy']);
   // No tooltip over the whole card; a lost window focus mid-drag clears the drag, and the card can be dragged again.
@@ -1921,8 +1921,8 @@ async function todoMenuTest() {
   const card = (name: string) => page.getByRole('group', { name, exact: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
-  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  await button('Tasks').click();
+  await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
   const lines = Array.from({ length: 14 }, (_, i) => `longline${i + 1}`).join('\n\n');
   for (const [t, d] of [['Mx', 'short text'], ['My', lines]] as [string, string][]) {
     await page.getByLabel('Task title').fill(t);
@@ -2060,7 +2060,7 @@ async function todoMenuTest() {
   await expand.click();
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   await button('Show more details of My').waitFor();
   // Clean up.
   for (const t of ['Mx', 'My']) {
@@ -2075,8 +2075,8 @@ async function todoMenuTest() {
 async function todoColumnsTest() {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
-  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  await button('Tasks').click();
+  await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
   const names = () => page.locator('.todo-col > .todo-col-head h3').evaluateAll((els) => els.map((e) => (e.firstChild?.textContent ?? '').trim()));
   const head = (n: string) => page.locator('.todo-col-head', { has: page.locator('h3', { hasText: n }) }).first();
   const addCol = async (n: string) => { await page.getByLabel('New column name').fill(n); await button('Add column').click(); await page.locator('.todo-col-head h3', { hasText: n }).first().waitFor(); };
@@ -2123,7 +2123,7 @@ async function todoColumnsTest() {
   // The order is saved: leave and come back.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   await page.locator('.todo-col-head h3', { hasText: 'Review' }).waitFor();
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
   // Keyboard: Alt+Left / Alt+Right on a focused heading; focus stays on it.
@@ -2211,8 +2211,8 @@ async function todoColumnsTest() {
 async function todoLongColumnTest() {
   await page.setViewportSize({ width: 1280, height: 2600 }); // tall, so ten cards and the board's top are all on screen for the mouse drags
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
-  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  await button('Tasks').click();
+  await page.getByRole('heading', { name: 'Tasks', level: 2, exact: true }).waitFor();
   const open =page.getByRole('region', { name: 'Open tasks' });
   const all = Array.from({ length: 13 }, (_, i) => `L${String(i + 1).padStart(2, '0')}`);
   const base = Number(await open.locator('.todo-col-head small').innerText()); // cards left by earlier steps stay where they are
@@ -2282,7 +2282,7 @@ async function todoLongColumnTest() {
   // Expanded state is not saved.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Task').click();
+  await button('Tasks').click();
   await open.getByTestId('todo-showing').waitFor();
   // Move menu into a collapsed column with hidden cards: the column opens so the moved card (at the bottom) is visible.
   await page.getByLabel('Task title').fill('MV');
