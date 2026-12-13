@@ -104,12 +104,12 @@ export function Todos({ project }: { project: Project }) {
         <div className="sr-only" aria-live="polite" role="status">{live}</div>
         {error && <div className="reorder-error" role="alert">{error}</div>}
       </div>
-      {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {editing && <EditTodo todo={editing} onClose={() => { const id = editing.id; setEditing(null); refocusMenu(id); }} onSaved={() => { setEditing(null); reload(); }} />}
       {deleting && (
-        <Dialog title="Delete to-do" onClose={() => setDeleting(null)}>
+        <Dialog title="Delete to-do" onClose={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>
           <p className="wrap">Delete “{deleting.title}”? This cannot be undone.</p>
           <div className="actions">
-            <button onClick={() => setDeleting(null)}>Cancel</button>
+            <button onClick={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>Cancel</button>
             <button className="primary" disabled={busy} onClick={() => { const t = deleting; setDeleting(null); void run(() => api.todoDelete({ id: t.id, confirm: true })); }}>Delete</button>
           </div>
         </Dialog>
@@ -237,6 +237,11 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
   );
 }
 
+/** After a dialog opened from a card's ⋯ menu is cancelled, put focus back on that card's ⋯ button (once the dialog has gone). */
+function refocusMenu(id: string) {
+  setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-menu="${CSS.escape(id)}"]`)?.focus(), 0);
+}
+
 /** Details longer than this many lines (measured: the rendered text is taller than the collapsed box, see .todo-details.clamped in style.css) show a preview and an Expand button. Expanded state is per card and not saved. */
 function Details({ todo }: { todo: Todo }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -244,7 +249,12 @@ function Details({ todo }: { todo: Todo }) {
   const [long, setLong] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || expanded) return;
+    if (!el) return;
+    if (expanded) { // expanded text is never clipped: only fall back to collapsed if it has become short enough to need no preview
+      const probe = () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 16; if (el.scrollHeight <= lh * 4 + 1) { setExpanded(false); setLong(false); } };
+      probe();
+      return;
+    }
     const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
     measure();
     const ro = new ResizeObserver(measure);
@@ -293,6 +303,7 @@ function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean;
   const items = () => [...(pop.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
   const onKey = (e: ReactKeyboardEvent) => {
     const list = items(), i = list.indexOf(document.activeElement as HTMLElement);
+    e.stopPropagation(); // the menu is a React child of the card: Alt+Arrow here must not reorder it
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus(); }
@@ -301,7 +312,7 @@ function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean;
     else if (e.key === 'Tab') close(false);
   };
   return (<>
-    <button ref={btn} type="button" className="todo-menu-btn" disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${todo.title}`}
+    <button ref={btn} type="button" className="todo-menu-btn" data-todo-menu={todo.id} disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${todo.title}`}
       onClick={() => (open ? close(false) : setOpen(true))}>⋯</button>
     {open && createPortal(
       <div ref={pop} role="menu" aria-label={`${todo.title} actions`} className="todo-menu-pop" onKeyDown={onKey}

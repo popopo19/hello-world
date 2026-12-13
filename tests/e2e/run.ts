@@ -1399,13 +1399,24 @@ async function todoTest() {
   await shot('todo');
   // Delete asks first; Cancel keeps it.
   await page.getByLabel('Move Second', { exact: true }).selectOption('in_progress');
-  await button('Actions for Second').waitFor();
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor();
   await page.getByLabel('Move Second', { exact: true }).selectOption('open');
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor();
   await cardMenu('Second', 'Delete');
   const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Second'); // focus returns to the ⋯ button
   assert.ok((await open()).includes('Second'));
+  // Alt+Arrow inside the open menu must not reorder the card.
+  const before = await open();
+  await button('Actions for Second').click();
+  await page.getByRole('menu').waitFor();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  assert.deepEqual(await open(), before);
   await cardMenu('Second', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
