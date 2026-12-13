@@ -30,6 +30,19 @@ describe('project branch settings', () => {
     expect(log[0]!.detail).toMatch(/release.*staging/);
   });
 
+  it('compares names case-insensitively but keeps the stored spelling', async () => {
+    const s = await setup();
+    const h = handlers(s);
+    const set = (protectedBranches: string[], mergeTargets: string[] = []) => h.setProjectBranchSettings(s.project.id, { protectedBranches, mergeTargets });
+    for (const n of ['Main', 'MASTER', s.project.defaultBranch.toUpperCase()]) {
+      await expect(set([n])).rejects.toThrow(/always protected/);
+      await expect(set([], [n])).rejects.toThrow(/built-in protected/);
+    }
+    await expect(set(['Release'], ['release'])).rejects.toThrow(/is protected/);
+    await set(['Release', 'release', 'RELEASE'], ['Staging', 'staging']);
+    expect(s.app.store.getProject(s.project.id)).toMatchObject({ protectedBranches: ['Release'], mergeTargets: ['Staging'] });
+  });
+
   it('rejects bad names, unknown keys, big lists and bad shapes', async () => {
     const s = await setup();
     const h = handlers(s);

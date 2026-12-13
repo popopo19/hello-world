@@ -26,19 +26,28 @@ const settingsSchema = z.strictObject({ protectedBranches: names, mergeTargets: 
 export function parseBranchSettings(project: Pick<Project, 'defaultBranch'>, input: unknown): { protectedBranches: string[]; mergeTargets: string[] } {
   const s = settingsSchema.parse(input);
   const clean = (list: string[]) => {
-    const out = [...new Set(list.map((n) => n.trim()))];
-    for (const n of out) { const p = branchNameProblem(n); if (p) throw new Error(p); }
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of list) {
+      const n = raw.trim();
+      const p = branchNameProblem(n);
+      if (p) throw new Error(p);
+      if (seen.has(n.toLowerCase())) continue; // same name, or differs only in case: keep the first spelling
+      seen.add(n.toLowerCase());
+      out.push(n);
+    }
     return out;
   };
   const protectedBranches = clean(s.protectedBranches);
   const mergeTargets = clean(s.mergeTargets);
-  const builtIn = builtInBranches(project);
+  const builtIn = builtInBranches(project).map((b) => b.toLowerCase());
+  const protectedLower = protectedBranches.map((b) => b.toLowerCase());
   for (const n of protectedBranches) {
-    if (builtIn.includes(n)) throw new Error(`"${n}" is always protected; it does not need to be added.`);
+    if (builtIn.includes(n.toLowerCase())) throw new Error(`"${n}" is always protected; it does not need to be added.`);
   }
   for (const n of mergeTargets) {
-    if (builtIn.includes(n)) throw new Error(`"${n}" is a built-in protected branch and cannot be a pre-approved merge target.`);
-    if (protectedBranches.includes(n)) throw new Error(`"${n}" is protected, so it cannot be a pre-approved merge target.`);
+    if (builtIn.includes(n.toLowerCase())) throw new Error(`"${n}" is a built-in protected branch and cannot be a pre-approved merge target.`);
+    if (protectedLower.includes(n.toLowerCase())) throw new Error(`"${n}" is protected, so it cannot be a pre-approved merge target.`);
   }
   return { protectedBranches, mergeTargets };
 }
