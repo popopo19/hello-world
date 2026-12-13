@@ -40,7 +40,7 @@ export function Todos({ project }: { project: Project }) {
   const colName = (s: TodoStatus) => columns.find((c) => c.id === s)?.name ?? s;
   const reload = () => setTick((n) => n + 1);
   const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
-  const move = (id: string, status: TodoStatus) => run(() => api.todoMove({ id, status }));
+  const move = (id: string, status: TodoStatus) => { setExpandedCols((s) => new Set(s).add(status)); /* the card lands at the bottom: do not hide it */ return run(() => api.todoMove({ id, status })); };
   const endDrag = () => { setDragId(null); setOver(null); };
   // A release outside the window, or the window losing focus, must not leave a drag half-started.
   useEffect(() => {

@@ -2098,7 +2098,7 @@ async function todoLongColumnTest() {
   await page.mouse.move(from.x + 20, from.y + 20, { steps: 4 });
   await page.mouse.move(to.x + 30, to.y + to.height - 4, { steps: 10 });
   await page.mouse.move(to.x + 31, to.y + to.height - 5, { steps: 2 });
-  await page.locator('.todo-card.drop-after').first().waitFor({ timeout: 3000 }).catch(async (e) => { console.log('DEBUG', JSON.stringify({ from, to, inner: await page.evaluate(() => [innerWidth, innerHeight]), drag: await page.locator('.todo-card.dragging').count() })); throw e; });
+  await page.locator('.todo-card.drop-after').first().waitFor({ timeout: 3000 });
   await page.mouse.up();
   await page.waitForFunction((t) => document.querySelectorAll('[aria-label="Open to-dos"] .todo-card .todo-title')[9]?.textContent === t, dragged);
   await more.waitFor();
@@ -2123,6 +2123,16 @@ async function todoLongColumnTest() {
   await page.locator('.side .nav', { hasText: 'sample' }).click();
   await button('To-do').click();
   await open.getByTestId('todo-showing').waitFor();
+  // Move menu into a collapsed column with hidden cards: the column opens so the moved card (at the bottom) is visible.
+  await page.getByLabel('To-do title').fill('MV');
+  await button('Add to-do').click();
+  await page.getByLabel('Move MV', { exact: true }).selectOption({ label: 'In progress' });
+  await page.getByRole('region', { name: 'In progress to-dos' }).getByText('MV', { exact: true }).waitFor();
+  await open.getByRole('button', { name: 'Show fewer cards in Open' }).click();
+  await open.getByTestId('todo-showing').waitFor();
+  await page.getByLabel('Move MV', { exact: true }).selectOption({ label: 'Open' });
+  await open.getByText('MV', { exact: true }).waitFor({ timeout: 3000 });
+  assert.equal(await open.getByTestId('todo-showing').count(), 0);
   // The column menu: Delete column is off for the three built-in columns, with its reason.
   for (const c of ['Open', 'In progress', 'Completed']) {
     await button(`Actions for column ${c}`).click();
