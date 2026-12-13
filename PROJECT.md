@@ -46,6 +46,8 @@ To add something the window can do: add it to `src/shared/api.ts`, handle it in 
 
 ### Good to know
 
+- Guide page: `docs/guide/friendship-guide.html` (one file; pages `#high`, `#how`, `#tech`; one `<section id>` per topic, one SVG per `<figure>`). Whoever changes the app's behaviour updates the matching section in the same change and says which one. It has not been opened in a browser unless a note says so.
+
 - A fresh worktree has no `node_modules`, and agents' commands have no network unless it is granted. So the commands above may not work there until dependencies are available. If you could not run the tests, say so.
 - The app's data is in `~/.local/share/friendship`. For experiments, set `FRIENDSHIP_DATA_DIR` to another folder.
 - Update the window tests when you change a button or label, because they find things by the text on screen.
