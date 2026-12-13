@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { parseTemplate } from './permissions/capabilities';
 import type { Store } from './store';
+import { isLocalOllama } from '../shared/local-ollama';
 import type { AgentIdentity, IdentityChange, TemplateConfig } from '../shared/types';
 
 /**
@@ -40,7 +41,7 @@ export function describeChanges(before: TemplateConfig, after: TemplateConfig): 
 const summary = (c: IdentityChange[]) => c.map((x) => (x.field === 'Permissions' ? `Permissions (${x.after})` : `${x.field}: ${x.before} → ${x.after}`)).join('; ');
 
 export class AgentIdentities {
-  constructor(private store: Store, private isBusy: (id: string) => boolean) {}
+  constructor(private store: Store, private isBusy: (id: string) => boolean, private servers: () => { id: string; baseUrl: string }[] = () => []) {}
 
   get(agentId: string): AgentIdentity {
     const agent = this.store.getInstance(agentId);
@@ -87,6 +88,15 @@ export class AgentIdentities {
   }
 
   /** Saves the user's edit on this agent only. Takes effect from the next run; a run in progress keeps what it started with. */
+  /** Save, after the same built-in-runtime rule the window applies: a local model known to lack tool support is refused. This is the path the window's call uses. */
+  async saveChecked(agentId: string, input: unknown, supportsTools: (model: string) => Promise<boolean | null>): Promise<AgentIdentity> {
+    const config = parseTemplate(input);
+    if (config.runtime === 'builtin' && isLocalOllama(config.provider, this.servers()) && (await supportsTools(config.model.trim())) === false) {
+      throw new Error(`The model “${config.model}” does not support tools, so the built-in runtime cannot use it.`);
+    }
+    return this.save(agentId, config);
+  }
+
   save(agentId: string, input: unknown): AgentIdentity {
     const config = parseTemplate(input);
     const before = this.get(agentId).config;

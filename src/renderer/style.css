@@ -345,7 +345,15 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .todo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; overflow-wrap: anywhere; }
 .todo-title { font-weight: 500; }
 .todo.done .todo-title { text-decoration: line-through; }
-.todo-details { font-size: var(--fs-small); }
+.todo-details { font-size: var(--fs-small); line-height: 1.5; }
+.todo-details.collapsible { max-height: 6em; overflow: hidden; } /* 4 lines; Details in todos.tsx shows Expand when the text is taller */
+.todo-details.clamped { -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent); mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.todo-expand { align-self: flex-start; padding: 2px 8px; font-size: var(--fs-small); }
+.todo-head { display: flex; align-items: flex-start; gap: 8px; }
+.todo-head .todo-title { flex: 1; min-width: 0; padding-top: 2px; }
+.todo-menu-btn { flex: none; width: 28px; height: 24px; padding: 0; line-height: 1; margin: -2px 0 0 -4px; }
+.todo-menu-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 2px; padding: 4px; min-width: 120px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.todo-menu-pop button { text-align: left; }
 .todo-details > :first-child { margin-top: 0; }
 .todo-details > :last-child { margin-bottom: 0; }
 .todo-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -358,7 +366,10 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .pfiles-results p { margin: 0; }
 .pfiles-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-width: 840px; }
 .pfile { min-width: 0; display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; overflow-wrap: anywhere; }
-.pfile-name { align-self: flex-start; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.pfile-name { align-self: flex-start; min-width: 0; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
+.pfile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.pfile-actions { display: flex; gap: 4px; flex: none; }
+.pfile .icon-btn { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .pfiles-preview { max-width: 840px; min-width: 0; margin-top: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .pfiles-preview h3 { margin: 0; }
 .pfiles-text { align-self: stretch; margin: 0; min-width: 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; background: var(--surface); font-size: var(--fs-small); }
@@ -393,3 +404,9 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .identity-changes { margin: 8px 0; padding-left: 18px; overflow-wrap: anywhere; }
 .identity .perms { min-width: 0; }
 .identity-actions .links { flex: 0 1 auto; flex-wrap: wrap; }
+
+/* New project: a folder that needs git set up, and the files left out of its first commit. */
+.notice { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: var(--fs-small); }
+.notice p { margin: 0 0 6px; }
+.notice .check { color: var(--ink); margin-top: 8px; }
+.skipped { max-height: 40vh; overflow: auto; padding-left: 18px; }

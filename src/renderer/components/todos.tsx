@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { Project, Todo, TodoStatus } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
@@ -15,7 +16,6 @@ export function Todos({ project }: { project: Project }) {
   const { busy, act } = useAction();
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
-  const [newStatus, setNewStatus] = useState<TodoStatus>('open');
   const [editing, setEditing] = useState<Todo | null>(null);
   const [deleting, setDeleting] = useState<Todo | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -86,19 +86,13 @@ export function Todos({ project }: { project: Project }) {
           e.preventDefault();
           setError('');
           void run(async () => {
-            const t = await api.todoAdd({ projectId: project.id, title: title.trim(), details });
+            await api.todoAdd({ projectId: project.id, title: title.trim(), details });
             setTitle(''); setDetails('');
-            if (newStatus !== 'open') {
-              try { await api.todoMove({ id: t.id, status: newStatus }); }
-              catch { setError(`“${t.title}” was added to Open, but could not be moved to ${newStatus === 'done' ? 'Completed' : 'In progress'}.`); }
-            }
-            setNewStatus('open');
           });
         }}>
           <input aria-label="To-do title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea aria-label="To-do details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
           <div className="actions">
-            <select aria-label="To-do status" value={newStatus} onChange={(e) => setNewStatus(e.target.value as TodoStatus)}><StatusOptions /></select>
             <button className="primary" disabled={busy || !title.trim()}>Add to-do</button>
           </div>
         </form>
@@ -110,12 +104,12 @@ export function Todos({ project }: { project: Project }) {
         <div className="sr-only" aria-live="polite" role="status">{live}</div>
         {error && <div className="reorder-error" role="alert">{error}</div>}
       </div>
-      {editing && <EditTodo todo={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); }} />}
+      {editing && <EditTodo todo={editing} onClose={() => { const id = editing.id; setEditing(null); refocusMenu(id); }} onSaved={() => { setEditing(null); reload(); }} />}
       {deleting && (
-        <Dialog title="Delete to-do" onClose={() => setDeleting(null)}>
+        <Dialog title="Delete to-do" onClose={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>
           <p className="wrap">Delete “{deleting.title}”? This cannot be undone.</p>
           <div className="actions">
-            <button onClick={() => setDeleting(null)}>Cancel</button>
+            <button onClick={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>Cancel</button>
             <button className="primary" disabled={busy} onClick={() => { const t = deleting; setDeleting(null); void run(() => api.todoDelete({ id: t.id, confirm: true })); }}>Delete</button>
           </div>
         </Dialog>
@@ -225,21 +219,108 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
         dnd.key(t, e.key === 'ArrowUp' ? -1 : 1);
       }}>
       <div className={`todo${status === 'done' ? ' done' : ''}`}>
-        <b className="todo-title">{t.title}</b>
-        {t.details && <div className="todo-details"><Markdown text={t.details} /></div>}
+        <div className="todo-head">
+          <CardMenu todo={t} busy={busy} onEdit={onEdit} onDelete={onDelete} />
+          <b className="todo-title">{t.title}</b>
+        </div>
+        {t.details && <Details todo={t} />}
         {status === 'done' && <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>}
         {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
         <div className="todo-actions">
           {status === 'done'
             ? <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
             : <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>}
-          <button disabled={busy} aria-label={`Edit ${t.title}`} onClick={() => onEdit(t)}>Edit</button>
           <MoveSelect todo={t} busy={busy} move={move} />
-          <button disabled={busy} aria-label={`Delete ${status === 'done' ? 'completed' : status === 'open' ? 'open' : 'in-progress'} to-do ${t.title}`} onClick={() => onDelete(t)}>Delete</button>
         </div>
       </div>
     </div>
   );
+}
+
+/** After a dialog opened from a card's ⋯ menu is cancelled, put focus back on that card's ⋯ button (once the dialog has gone). */
+function refocusMenu(id: string) {
+  setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-menu="${CSS.escape(id)}"]`)?.focus(), 0);
+}
+
+/** Details longer than this many lines (measured: the rendered text is taller than the collapsed box, see .todo-details.clamped in style.css) show a preview and an Expand button. Expanded state is per card and not saved. */
+function Details({ todo }: { todo: Todo }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (expanded) { // expanded text is never clipped: only fall back to collapsed if it has become short enough to need no preview
+      const probe = () => { const lh = parseFloat(getComputedStyle(el).lineHeight) || 16; if (el.scrollHeight <= lh * 4 + 1) { setExpanded(false); setLong(false); } };
+      probe();
+      return;
+    }
+    const measure = () => setLong(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [expanded, todo.details]);
+  const clamped = long && !expanded;
+  return (<>
+    <div ref={ref} className={`todo-details${expanded ? '' : ' collapsible'}${clamped ? ' clamped' : ''}`}><Markdown text={todo.details} /></div>
+    {long && (
+      <button type="button" className="todo-expand" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} details of ${todo.title}`} onClick={() => setExpanded(!expanded)}>
+        {expanded ? 'Collapse' : 'Expand'}
+      </button>
+    )}
+  </>);
+}
+
+/** The ⋯ button at the top left of a card, with a small menu (Edit, Delete). The menu is drawn on the page itself, so no column or scroll area clips it. */
+function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean; onEdit: (t: Todo) => void; onDelete: (t: Todo) => void }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const close = (refocus: boolean) => { setOpen(false); setPos(null); if (refocus) btn.current?.focus(); };
+  /** Put the menu under the button, or above it when there is no room, and inside the window sideways. Closes if the button has scrolled out of view. */
+  const place = () => {
+    if (!btn.current || !pop.current) return;
+    const r = btn.current.getBoundingClientRect(), w = pop.current.offsetWidth, h = pop.current.offsetHeight;
+    if (r.bottom < 0 || r.top > window.innerHeight) { close(false); return; }
+    let top = r.bottom + 4, left = r.left;
+    if (top + h > window.innerHeight - 8) top = r.top - 4 - h; // no room below: open upwards
+    left = Math.max(8, Math.min(left, window.innerWidth - 8 - w));
+    setPos({ top: Math.max(8, top), left });
+  };
+  useLayoutEffect(() => { if (open) place(); }, [open]);
+  useLayoutEffect(() => { if (pos) pop.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus(); }, [pos !== null]); // focus once it is visible
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => { if (!pop.current?.contains(e.target as Node) && !btn.current?.contains(e.target as Node)) close(false); };
+    const gone = () => place(); // the button moves when the page scrolls or resizes
+    document.addEventListener('mousedown', away);
+    window.addEventListener('resize', gone);
+    window.addEventListener('scroll', gone, true);
+    return () => { document.removeEventListener('mousedown', away); window.removeEventListener('resize', gone); window.removeEventListener('scroll', gone, true); };
+  }, [open]);
+  const items = () => [...(pop.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? [])];
+  const onKey = (e: ReactKeyboardEvent) => {
+    const list = items(), i = list.indexOf(document.activeElement as HTMLElement);
+    e.stopPropagation(); // the menu is a React child of the card: Alt+Arrow here must not reorder it
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length]?.focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); list[0]?.focus(); }
+    else if (e.key === 'End') { e.preventDefault(); list[list.length - 1]?.focus(); }
+    else if (e.key === 'Tab') close(false);
+  };
+  return (<>
+    <button ref={btn} type="button" className="todo-menu-btn" data-todo-menu={todo.id} disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${todo.title}`}
+      onClick={() => (open ? close(false) : setOpen(true))}>⋯</button>
+    {open && createPortal(
+      <div ref={pop} role="menu" aria-label={`${todo.title} actions`} className="todo-menu-pop" onKeyDown={onKey}
+        style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' }}>
+        <button role="menuitem" type="button" aria-label={`Edit ${todo.title}`} onClick={() => { close(false); onEdit(todo); }}>Edit</button>
+        <button role="menuitem" type="button" className="danger" aria-label={`Delete ${todo.title}`} onClick={() => { close(false); onDelete(todo); }}>Delete</button>
+      </div>, document.body)}
+  </>);
 }
 
 function EditTodo({ todo, onClose, onSaved }: { todo: Todo; onClose: () => void; onSaved: () => void }) {

@@ -3,6 +3,7 @@ import type { Project, ProjectFileInfo } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
+import { Icon } from './icons';
 import { Markdown } from './markdown';
 
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
@@ -56,13 +57,15 @@ export function ProjectFiles({ project }: { project: Project }) {
         <ul className="pfiles-list" aria-label="Project files">
           {files.map((f) => (
             <li key={f.name} className="pfile" data-testid="file-row">
-              <button className="pfile-name" aria-label={`Preview ${f.name}`} onClick={() => open(f)}><b>{f.name}</b></button>
-              <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy)} · last changed by {who(f.lastChangedBy)} · {when(f.updatedAt)}</small>
-              <div className="todo-actions">
-                {/\.html?$/i.test(f.name) && <button disabled={busy} aria-label={`Open ${f.name} in browser`} onClick={() => { setOpenError(''); setOpening(f); }}>Open in browser</button>}
-                <button disabled={busy} aria-label={`Rename ${f.name}`} onClick={() => setRenaming(f)}>Rename</button>
-                <button disabled={busy} aria-label={`Remove ${f.name}`} onClick={() => setRemoving(f)}>Remove</button>
+              <div className="pfile-head">
+                <button className="pfile-name" aria-label={`Preview ${f.name}`} title={`Preview ${f.name}`} onClick={() => open(f)}><Icon name={/\.html?$/i.test(f.name) ? 'web' : 'doc'} /> <b>{f.name}</b></button>
+                <div className="pfile-actions">
+                  {/\.html?$/i.test(f.name) && <button className="icon-btn" disabled={busy} aria-label={`Open ${f.name} in browser`} title={`Open ${f.name} in browser`} onClick={() => { setOpenError(''); setOpening(f); }}><Icon name="external" /></button>}
+                  <button className="icon-btn" disabled={busy} aria-label={`Rename ${f.name}`} title={`Rename ${f.name}`} onClick={() => setRenaming(f)}><Icon name="rename" /></button>
+                  <button className="icon-btn" disabled={busy} aria-label={`Remove ${f.name}`} title={`Remove ${f.name}`} onClick={() => setRemoving(f)}><Icon name="trash" /></button>
+                </div>
               </div>
+              <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy)} · last changed by {who(f.lastChangedBy)} · {when(f.updatedAt)}</small>
             </li>
           ))}
         </ul>

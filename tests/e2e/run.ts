@@ -24,6 +24,17 @@ fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
+// New project: a place to create folders in, and a plain folder (not git) with an ignored file, a secret and a link.
+const newLoc = path.join(dir, 'new-projects');
+fs.mkdirSync(newLoc);
+const plainDir = path.join(dir, 'plain-stuff');
+fs.mkdirSync(path.join(plainDir, 'src'), { recursive: true });
+fs.writeFileSync(path.join(plainDir, 'readme.txt'), 'hello\n');
+fs.writeFileSync(path.join(plainDir, 'src', 'main.txt'), 'main\n');
+fs.writeFileSync(path.join(plainDir, '.env'), 'KEY=secret\n');
+fs.writeFileSync(path.join(plainDir, '.gitignore'), 'ignored.log\n');
+fs.writeFileSync(path.join(plainDir, 'ignored.log'), 'noise\n');
+
 // Sources for the Files tab: the fake picker returns these. One is a link and one looks like a secret, so both are refused.
 const filesDir = path.join(dir, 'files-src');
 fs.mkdirSync(filesDir);
@@ -42,7 +53,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_NEWLOC: newLoc, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -103,6 +114,7 @@ try {
   });
   await step('creating a project from a folder, and adding an agent', async () => {
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     await page.getByLabel('Default branch').waitFor();
     await shot('new-project');
@@ -503,6 +515,7 @@ try {
     await button('Create team').click();
     await button('Delete team…').waitFor();
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('second');
@@ -592,6 +605,7 @@ try {
     assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
     // And the team can still be added to a project.
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('third');
@@ -844,7 +858,7 @@ try {
     await dialog.locator('select').waitFor();
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     assert.equal(await dialog.locator('select').count(), 0); // no library agent to pick
-    assert.equal(await dialog.getByLabel('Name').inputValue(), ''); // it takes no name from a template
+    assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), ''); // it takes no name from a template
     await dialog.getByText('nothing allowed until you allow it', { exact: false }).waitFor();
     assert.equal(await dialog.getByRole('button', { name: 'Create agent' }).isDisabled(), true); // a name is required
     await dialog.getByLabel('Name').fill('Plain');
@@ -1005,13 +1019,15 @@ try {
   await step('dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip', reorderMenuDragTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
+  await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with Expand / Collapse', todoMenuTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
-  await step('Dashboard shows the local model server as running, started by the app, with a model count', () => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
+  await step('Identity tab on a standalone agent: edit and save, and a model without tools blocks Save on Built-in', standaloneIdentityTest);
+  await step('Dashboard shows the local model server as running, started by the app, with a model count',() => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
@@ -1035,6 +1051,7 @@ try {
   });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
+  await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
@@ -1044,6 +1061,89 @@ try {
 } finally {
   await app!.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- New project (milestone: new folder / existing non-git folder / existing repo) ----
+async function newProjectTest() {
+  const dialog = page.getByRole('dialog');
+  const alert = page.locator('.toast');
+  const tracked = (folder: string) => execFileSync('git', ['-C', folder, 'ls-tree', '-r', '--name-only', 'HEAD'], { encoding: 'utf8' }).trim().split('\n').sort();
+  // The library is empty by now: make an agent to add.
+  await page.locator('.side .nav', { hasText: 'Agent library' }).click();
+  await button('+ New agent').click();
+  await page.getByLabel('Name').fill('Newcomer');
+  await button('Create agent').click();
+  await button(/^Newcomer v1/).waitFor();
+  // 1. A new folder.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'New folder' }).waitFor();
+  assert.equal(await button('Create project').isDisabled(), true);
+  await button('Choose location…').click();
+  await dialog.getByText(newLoc).waitFor();
+  await dialog.getByLabel('Folder name').fill('a/b');
+  await button('Create project').click();
+  await alert.getByText(/cannot contain slashes/).waitFor();
+  await dialog.getByLabel('Folder name').fill('fresh-start');
+  assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), 'fresh-start');
+  await shot('new-project-new-folder');
+  await button('Create project').click();
+  await page.getByRole('heading', { name: 'fresh-start' }).waitFor();
+  const fresh = path.join(newLoc, 'fresh-start');
+  assert.ok(fs.existsSync(path.join(fresh, '.git')));
+  assert.equal(execFileSync('git', ['-C', fresh, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1');
+  // Agents can be added to the fresh repository.
+  await button('Add agent/s').click();
+  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
+  // The same folder name again is refused, and nothing in it changes.
+  await button('+ New project').click();
+  await button('Choose location…').click();
+  await dialog.getByLabel('Folder name').fill('fresh-start');
+  await button('Create project').click();
+  await alert.getByText(/already exists/).waitFor();
+  await button('Cancel').click();
+  assert.equal(fs.readdirSync(newLoc).length, 1);
+
+  // 2. An existing folder that is not a git repository: confirm first; secrets and ignored files stay out.
+  fs.writeFileSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'), plainDir);
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByText('This folder is not a git repository.').waitFor();
+  await dialog.getByText(/git init/).first().waitFor();
+  await dialog.getByText(/initial commit/).first().waitFor();
+  assert.equal(await button('Create project').isDisabled(), true);
+  await dialog.getByLabel(/Run git init and make an initial commit/).check();
+  await shot('new-project-plain-folder');
+  await button('Create project').click();
+  await dialog.getByRole('list', { name: 'Skipped files' }).getByText(/\.env/).waitFor();
+  assert.equal(await dialog.getByRole('list', { name: 'Skipped files' }).getByText(/ignored\.log/).count(), 0);
+  await button('Open project').click();
+  await page.getByRole('heading', { name: 'plain-stuff' }).waitFor();
+  assert.deepEqual(tracked(plainDir), ['.gitignore', 'readme.txt', 'src/main.txt']);
+  assert.equal(fs.readFileSync(path.join(plainDir, '.env'), 'utf8'), 'KEY=secret\n'); // untouched
+  await button('Add agent/s').click();
+  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
+  // The same folder is now a project's, so it cannot be started again.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByText('Default branch').waitFor(); // it is a repo now, so it is added like any repo
+  await button('Cancel').click();
+  fs.rmSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'));
+
+  // 3. An existing repository, as before.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByLabel('Default branch').waitFor();
+  assert.equal(await dialog.getByText('This folder is not a git repository.').count(), 0);
+  await dialog.getByLabel('Name').fill('repo-again');
+  await button('Create project').click();
+  await page.getByRole('heading', { name: 'repo-again' }).waitFor();
 }
 
 // ---- Ollama (scripted fake: FRIENDSHIP_FAKE_OLLAMA=1, no network, no processes) ----
@@ -1213,6 +1313,35 @@ async function ollamaToolsTest() {
   assert.equal(await model.inputValue(), 'locked-model:latest');
 }
 
+// Needs the fake Ollama running (see ollamaToolsTest). Uses its own blank standalone agent and deletes it.
+async function standaloneIdentityTest() {
+  const side = page.locator('.side .nav', { hasText: 'IdSolo' });
+  await button('+ New standalone agent').click();
+  let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
+  await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+  await dialog.getByLabel('Name').fill('IdSolo');
+  await dialog.getByRole('button', { name: 'Create agent' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await side.click();
+  await page.getByRole('tab', { name: 'Identity' }).click();
+  const form = page.locator('form.identity');
+  await form.waitFor();
+  await form.getByLabel('Description').fill('solo description');
+  await button('Save').click();
+  await form.getByText('Saved on this agent. It takes effect on the next run.').waitFor();
+  // A model without tools on the Built-in runtime blocks Save.
+  await form.getByLabel('Runtime').selectOption({ label: 'Built-in' });
+  await form.getByLabel('Provider').selectOption({ label: 'Ollama (local)' });
+  await form.locator('input[list=models]').fill('notools-model:latest');
+  await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor();
+  assert.equal(await button('Save').isDisabled(), true);
+  await shot('identity-standalone');
+  await button('Delete agent…').click();
+  dialog = page.getByRole('dialog', { name: 'Delete IdSolo?' });
+  await dialog.getByRole('button', { name: 'Delete folder' }).click();
+  await side.waitFor({ state: 'detached' });
+}
+
 // Runs after the install and model tests: the fake install made a real <data dir>/ollama folder, and the real remover deletes it.
 async function ollamaRemoveTest() {
   await button('Settings').click();
@@ -1277,6 +1406,12 @@ async function agentTodoTest() {
   await card.getByText('Last changed by Implementer').waitFor();
 }
 
+/** Open a to-do card's ⋯ menu and choose an item. */
+async function cardMenu(title: string, item: 'Edit' | 'Delete') {
+  await button(`Actions for ${title}`).click();
+  await page.getByRole('menuitem', { name: `${item} ${title}`, exact: true }).click();
+}
+
 // ---- To-do list ----
 async function todoTest() {
   const open = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts();
@@ -1304,7 +1439,7 @@ async function todoTest() {
   assert.equal(await details.locator('strong').innerText(), 'bold');
   assert.equal(await details.locator('b, img').count(), 0);
   // Edit.
-  await button('Edit Third').click();
+  await cardMenu('Third', 'Edit');
   const dialog = page.getByRole('dialog', { name: 'Edit to-do' });
   await dialog.getByLabel('Title').fill('Third, edited');
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -1393,31 +1528,43 @@ async function todoTest() {
   await shot('todo');
   // Delete asks first; Cancel keeps it.
   await page.getByLabel('Move Second', { exact: true }).selectOption('in_progress');
-  await button('Delete in-progress to-do Second').waitFor();
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor();
   await page.getByLabel('Move Second', { exact: true }).selectOption('open');
-  await button('Delete open to-do Second').click();
+  await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor();
+  await cardMenu('Second', 'Delete');
   const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Second'); // focus returns to the ⋯ button
   assert.ok((await open()).includes('Second'));
-  await button('Delete open to-do Second').click();
+  // Alt+Arrow inside the open menu must not reorder the card.
+  const before = await open();
+  await button('Actions for Second').click();
+  await page.getByRole('menu').waitFor();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.keyboard.press('Escape');
+  await page.getByRole('menu').waitFor({ state: 'detached' });
+  assert.deepEqual(await open(), before);
+  await cardMenu('Second', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
-  assert.equal(await page.getByLabel('Delete open to-do First').count(), 0); // First is completed, so only the completed label exists
-  await button('Delete completed to-do First').click();
+  assert.equal(await page.getByRole('button', { name: 'Edit First' }).count(), 0); // no visible Edit or Delete buttons any more: they are in the ⋯ menu
+  await cardMenu('First', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
-  // Status in the add form (Completed) and in the edit dialog.
+  // The add form has no status (new to-dos are Open); the edit dialog has one.
+  assert.equal(await page.getByLabel('To-do status').count(), 0);
   await page.getByLabel('To-do title').fill('Born done');
-  await page.getByLabel('To-do status').selectOption('done');
   await button('Add to-do').click();
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Born done' }).waitFor();
+  await page.getByLabel('Move Born done', { exact: true }).selectOption('done');
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Born done' }).waitFor();
-  assert.equal(await page.getByLabel('To-do status').inputValue(), 'open'); // the form goes back to Open
-  await button('Edit Born done').click();
+  await cardMenu('Born done', 'Edit');
   const ed = page.getByRole('dialog', { name: 'Edit to-do' });
   assert.equal(await ed.getByLabel('Status').inputValue(), 'done'); // starts at the current status
   await ed.getByLabel('Status').selectOption('in_progress');
@@ -1425,7 +1572,7 @@ async function todoTest() {
   await ed.getByRole('button', { name: 'Save' }).click();
   await ed.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done, now doing' }).waitFor();
-  await button('Delete in-progress to-do Born done, now doing').click();
+  await cardMenu('Born done, now doing', 'Delete');
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Born done' }).waitFor({ state: 'detached' });
@@ -1499,10 +1646,105 @@ async function todoDragTest() {
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dx' }).waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dy']);
   // Clean up with the user's own delete.
-  for (const t of ['Dz', 'Dy']) { await button(`Delete in-progress to-do ${t}`).click(); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
-  await button('Delete completed to-do Dx').click();
+  for (const t of ['Dz', 'Dy']) { await cardMenu(t, 'Delete'); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
+  await cardMenu('Dx', 'Delete');
   await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// The ⋯ menu on to-do cards, and long details that collapse.
+async function todoMenuTest() {
+  const card = (name: string) => page.getByRole('group', { name, exact: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  const lines = Array.from({ length: 14 }, (_, i) => `longline${i + 1}`).join('\n\n');
+  for (const [t, d] of [['Mx', 'short text'], ['My', lines]] as [string, string][]) {
+    await page.getByLabel('To-do title').fill(t);
+    await page.getByLabel('To-do details').fill(d);
+    await button('Add to-do').click();
+    await page.locator('[data-testid=todo-row] .todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor();
+  }
+  const order = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts().then((a) => a.filter((x) => /^M[xy]$/.test(x)));
+  // No visible Edit or Delete buttons; the ⋯ button sits at the top left of the card.
+  assert.equal(await card('Mx').getByRole('button', { name: /^(Edit|Delete)/ }).count(), 0);
+  const cb = (await card('Mx').boundingBox())!, mb = (await button('Actions for Mx').boundingBox())!;
+  assert.ok(mb.x - cb.x < 24 && mb.y - cb.y < 24, `⋯ is at the top left of the card: ${JSON.stringify({ cb, mb })}`);
+  // Keyboard: Enter opens, arrows move, Escape closes and returns focus; Space opens too.
+  await button('Actions for Mx').focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Mx actions' });
+  await menu.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit Mx');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Delete Mx');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Edit Mx');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Actions for Mx');
+  await page.keyboard.press('Space');
+  await menu.waitFor();
+  await page.mouse.click(5, 5); // a click elsewhere closes it
+  await menu.waitFor({ state: 'detached' });
+  // The ⋯ button does not start a drag.
+  const b = (await button('Actions for Mx').boundingBox())!, target = (await card('My').boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 40, target.y + 10, { steps: 8 });
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  await page.mouse.up();
+  await menu.waitFor({ state: 'detached' });
+  assert.deepEqual(await order(), ['Mx', 'My']);
+  // The menu is not cut off, at a narrow width and at a short window.
+  for (const [w, h] of [[760, 700], [1280, 420]] as [number, number][]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const t of ['Mx', 'My']) {
+      await button(`Actions for ${t}`).scrollIntoViewIfNeeded();
+      await button(`Actions for ${t}`).click();
+      const m = (await page.getByRole('menu', { name: `${t} actions` }).boundingBox())!;
+      assert.ok(m.x >= 0 && m.y >= 0 && m.x + m.width <= w && m.y + m.height <= h, `menu cut off at ${w}x${h}: ${JSON.stringify(m)}`);
+      await page.keyboard.press('Escape');
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Details: short ones show in full with no control; long ones show a short preview with Expand / Collapse.
+  assert.equal(await card('Mx').getByRole('button', { name: /details of/ }).count(), 0);
+  const det = card('My').locator('.todo-details');
+  const expand = button('Expand details of My');
+  await expand.waitFor();
+  const small = (await det.boundingBox())!.height;
+  assert.ok(small < 110, `preview is short (${small}px)`);
+  // Text can still be selected, and doing so does not drag.
+  await det.getByText('longline1', { exact: true }).dblclick({ position: { x: 12, y: 8 } }); // on the word, not the empty space after it
+  assert.ok((await page.evaluate(() => window.getSelection()?.toString() ?? '')).includes('longline1'));
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  await expand.click();
+  const collapse = button('Collapse details of My');
+  assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+  assert.ok((await det.boundingBox())!.height > small + 100);
+  assert.equal(await card('My').getAttribute('draggable'), 'true');
+  assert.deepEqual(await order(), ['Mx', 'My']); // expanding is not a drag
+  await shot('todo-expanded');
+  await page.setViewportSize({ width: 760, height: 800 });
+  assert.equal(await page.evaluate(() => document.querySelector('.todos')!.scrollWidth - document.querySelector('.todos')!.clientWidth) <= 0, true);
+  await collapse.click();
+  await expand.waitFor();
+  assert.ok((await det.boundingBox())!.height < 110);
+  // Expanded state is not saved: expand, leave, come back.
+  await expand.click();
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await button('Expand details of My').waitFor();
+  // Clean up.
+  for (const t of ['Mx', 'My']) {
+    await cardMenu(t, 'Delete');
+    await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
@@ -1914,6 +2156,13 @@ async function identityTest() {
   assert.ok(over <= 0 && formWide <= 1, `Identity overflows at 760px: page ${over}, form ${formWide}`);
   await button('Save').waitFor();
   await shot('identity-760');
+  for (const width of [1141, 1200, 1300]) {
+    await page.setViewportSize({ width, height: 800 });
+    const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    const f = await form().evaluate((e) => e.scrollWidth - e.clientWidth);
+    assert.ok(o <= 0 && f <= 1, `Identity overflows at ${width}px: page ${o}, form ${f}`);
+    if (width === 1200) await shot('identity-1200');
+  }
   await page.setViewportSize({ width: 1280, height: 800 });
   await invoke('deleteAgent', [agent.id, true]);
 }

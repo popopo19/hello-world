@@ -88,6 +88,13 @@ void startApp({
   // Not the real keyring, and no real notifications.
   cipher: { problem: () => null, encrypt: (t) => Buffer.from([...t].reverse().join('')), decrypt: (d) => [...d.toString()].reverse().join('') },
   notify: (title) => fs.appendFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'notified.txt'), title + '\n'),
-  pickFolder: async (title) => (title?.includes('agent to work in') ? process.env.E2E_SOLO! : title?.includes('may read') ? process.env.E2E_READ! : process.env.E2E_REPO!),
+  pickFolder: async (title) => {
+    if (title?.includes('agent to work in')) return process.env.E2E_SOLO!;
+    if (title?.includes('may read')) return process.env.E2E_READ!;
+    if (title?.includes('where to create')) return process.env.E2E_NEWLOC!;
+    // A test can name the project folder the next pick returns, by writing it to this file.
+    const next = path.join(process.env.FRIENDSHIP_DATA_DIR!, 'next-project-folder.txt');
+    return fs.existsSync(next) ? fs.readFileSync(next, 'utf8').trim() : process.env.E2E_REPO!;
+  },
   pickFile: async () => process.env.E2E_READ_FILE!,
 });

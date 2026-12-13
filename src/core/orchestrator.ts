@@ -24,9 +24,10 @@ import { Store } from './store';
 import { Teams } from './teams';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
+import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type PermissionSet, type Project, type ReadGrant, type Run,
+  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
@@ -101,7 +102,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
-    this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id));
+    this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id), () => this.settings.get().servers);
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
@@ -139,6 +140,56 @@ export class Orchestrator extends EventEmitter<Events> {
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
     return project;
+  }
+
+  /** Rules for choosing a project's folder. Existing projects only count when a folder must be new to them (not when the same repo is added again). */
+  private locationRules(withProjects: boolean) {
+    const others = this.store.listStandalone().map((i) => ({ path: i.worktreePath, owner: `a standalone agent (${i.name})` }));
+    if (withProjects) others.push(...this.store.listProjects().map((p) => ({ path: p.repoPath, owner: `the project ${p.name}` })));
+    return { dataDir: this.opts.dataDir, others };
+  }
+
+  /** The user's choice of folder, looked at: a repository to add as it is, or a plain folder that needs git set up first. */
+  async inspectProjectFolder(folder: string): Promise<FolderPick> {
+    const check = checkProjectFolder(folder, this.locationRules(false));
+    if (!check.ok) throw new Error(check.reason);
+    const state = await folderState(check.path);
+    if (!state.git) return { kind: 'plain', path: check.path, hasGit: false };
+    if (!state.commits) {
+      if (state.top !== check.path) throw new Error(`${state.top} is a git repository with no commits yet. Choose that folder, or make a first commit.`);
+      return { kind: 'plain', path: check.path, hasGit: true };
+    }
+    const top = checkProjectFolder(state.top, this.locationRules(false));
+    if (!top.ok) throw new Error(top.reason);
+    return { kind: 'repo', repo: await this.workspaces.inspect(check.path) };
+  }
+
+  /** The real path of a place where a new project folder may be made, or an error saying why not. */
+  projectLocation(folder: string): string {
+    const check = checkParentFolder(folder, this.locationRules(true));
+    if (!check.ok) throw new Error(check.reason);
+    return check.path;
+  }
+
+  /** A new folder inside `location`, git init, an empty first commit, and the project. */
+  async createProjectInNewFolder(name: string, location: string, folderName: string): Promise<Project> {
+    // Checked before the folder is made: a failure later would leave an empty folder behind, and nothing here deletes.
+    const ok = checkParentFolder(location, this.locationRules(true));
+    if (!ok.ok) throw new Error(ok.reason);
+    const where = await folderState(ok.path);
+    if (where.git) throw new Error(`${location} is inside the git repository ${where.top}. Choose a place outside it for a new project folder.`);
+    const folder = makeFolder(location, folderName, this.locationRules(true));
+    const done = await initAndCommit(folder, 'Initial commit (created by friendship)');
+    return this.createProject(name, folder, done.branch);
+  }
+
+  /** git init (if needed) and a first commit of the folder's files, then the project. The window has asked the user first. */
+  async createProjectFromPlainFolder(name: string, folder: string): Promise<StartedProject> {
+    const check = checkProjectFolder(folder, this.locationRules(true));
+    if (!check.ok) throw new Error(check.reason);
+    const done = await initAndCommit(check.path, 'Initial commit of the existing files (created by friendship)');
+    const project = await this.createProject(name, check.path, done.branch);
+    return { project, skipped: done.skipped };
   }
 
   async addAgent(projectId: string, templateId: string, name: string): Promise<AgentInstance> {

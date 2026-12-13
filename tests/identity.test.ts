@@ -153,6 +153,24 @@ describe('agent identity: reset to template', () => {
     expect(w.app.store.getInstance(w.agent.id).overrides).toEqual(perms({ run_commands: 'allow' }, ['npm test']));
   });
 
+  it('keeps Extra read access (agent_read_paths)', async () => {
+    const w = await edited();
+    w.app.store.db.prepare(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)`).run(w.agent.id, '/tmp/readable', 'folder', 1);
+    const paths = () => w.app.store.db.prepare('SELECT path FROM agent_read_paths WHERE instance_id = ?').all(w.agent.id);
+    w.ids.reset(w.agent.id);
+    expect(paths()).toEqual([{ path: '/tmp/readable' }]);
+  });
+
+  it('save refuses the built-in runtime with a local model that has no tools; allows unknown, tool-capable and non-local', async () => {
+    const w = await world();
+    const cfg = (o: object) => ({ ...v0(w), runtime: 'builtin', provider: 'ollama', ...o });
+    const no = async () => false as boolean | null;
+    await expect(w.ids.saveChecked(w.agent.id, cfg({ model: 'notools' }), no)).rejects.toThrow(/does not support tools/);
+    await expect(w.ids.saveChecked(w.agent.id, cfg({ provider: 'anthropic', model: 'notools' }), no)).resolves.toBeTruthy();
+    await expect(w.ids.saveChecked(w.agent.id, cfg({ model: 'a' }), async () => null)).resolves.toBeTruthy();
+    await expect(w.ids.saveChecked(w.agent.id, cfg({ model: 'b' }), async () => true)).resolves.toBeTruthy();
+  });
+
   it('is refused, saying why, once the template is deleted; nothing changes', async () => {
     const w = await edited();
     w.app.deleteTemplate(w.t.id); // allowed: the agent has its own copy now

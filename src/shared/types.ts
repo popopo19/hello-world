@@ -74,6 +74,12 @@ export interface Project {
 }
 
 export interface RepoInfo { path: string; branches: string[]; current: string }
+/** What the user picked as a project folder: a git repository with commits, or a folder that needs git set up first. */
+export type FolderPick =
+  | { kind: 'repo'; repo: RepoInfo }
+  | { kind: 'plain'; path: string; hasGit: boolean };
+/** A project made from a folder, and the files left out of its first commit (with why). */
+export interface StartedProject { project: Project; skipped: string[] }
 
 export type InstanceStatus = 'idle' | 'running' | 'waiting-for-approval' | 'paused';
 export interface AgentInstance {
