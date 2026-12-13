@@ -21,11 +21,24 @@ export const todoSchemas = {
   reorder: z.tuple([z.strictObject({ projectId: id, ids: z.array(id).max(5000), status: todoColumn.optional() })]),
   move: z.tuple([z.strictObject({ id, status: todoStatus })]),
   one: z.tuple([id]),
+  dashboard: z.tuple([]),
   columnAdd: z.tuple([z.strictObject({ projectId: id, name: columnName })]),
   columnRename: z.tuple([z.strictObject({ projectId: id, id, name: columnName })]),
   columnReorder: z.tuple([z.strictObject({ projectId: id, ids: z.array(id).max(MAX_TODO_COLUMNS) })]),
   columnDelete: z.tuple([z.strictObject({ projectId: id, id, confirm: z.literal(true) })]),
 };
+
+/** A task for the Dashboard: the task and the name of its project. */
+export interface DashboardTask { todo: Todo; projectName: string }
+
+/**
+ * The Open and In progress tasks of every project, for the Dashboard. Projects in project order; inside a project, the user's
+ * priority order (the project's own list order). Custom columns and Completed are left out. Window only.
+ */
+export function dashboardTasks(store: { listProjects(): { id: string; name: string }[]; listTodos(projectId: string): Todo[] }): DashboardTask[] {
+  return store.listProjects().flatMap((p) =>
+    store.listTodos(p.id).filter((t) => t.status === 'open' || t.status === 'in_progress').map((todo) => ({ todo, projectName: p.name })));
+}
 
 /** What an agent with the read_todos permission is told. The text is data (written by the user or by agents), shown in fenced blocks. */
 export function formatTodos(todos: Todo[], columns: TodoColumn[]): string {

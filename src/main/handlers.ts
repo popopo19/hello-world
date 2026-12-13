@@ -7,7 +7,7 @@ import type { OllamaModelManager } from '../core/ollama-models';
 import type { OllamaRemover } from '../core/ollama-remove';
 import type { OllamaImporter } from '../core/ollama-import';
 import { createOllamaCurated } from '../core/ollama-curated';
-import { todoSchemas } from '../core/todos';
+import { dashboardTasks, todoSchemas } from '../core/todos';
 import { answersSchema } from '../core/questions';
 import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
@@ -162,6 +162,7 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
     },
     deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
+    dashboardTasks: (...a) => { todoSchemas.dashboard.parse(a); return dashboardTasks(store); },
     todoList: (...a) => store.listTodos(real(todoSchemas.list.parse(a)[0])),
     todoAdd: (...a) => {
       const [r] = todoSchemas.add.parse(a);

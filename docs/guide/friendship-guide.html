@@ -111,6 +111,17 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><a href="#ha-memory-doc">Memory and the project doc</a></li>
 <li><a href="#ha-chat">The agent chat</a></li>
 <!-- TOC:how-b -->
+<li><a href="#hb-nav">Sidebar and screens</a></li>
+<li><a href="#hb-dash">Dashboard</a></li>
+<li><a href="#hb-todo">To-do board</a></li>
+<li><a href="#hb-files">Project files</a></li>
+<li><a href="#hb-usage">Usage and budgets</a></li>
+<li><a href="#hb-settings">Settings and keys</a></li>
+<li><a href="#hb-local">Local models (Ollama)</a></li>
+<li><a href="#hb-standalone">Standalone agents</a></li>
+<li><a href="#hb-askuser">ask_user</a></li>
+<li><a href="#hb-audit">Audit log</a></li>
+<li><a href="#hb-removed">Removed features</a></li>
 </ul></nav>
 <!-- BEGIN how-a -->
 
@@ -735,6 +746,489 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <!-- END how-a -->
 
 <!-- BEGIN how-b -->
+
+<section id="hb-nav">
+<h2>Sidebar and screens</h2>
+<p>The sidebar is on the left of every screen. It is how you move between areas.</p>
+<h3>What is in the sidebar (top to bottom)</h3>
+<ul>
+<li><b>Dashboard</b>: the home screen. The window opens on it every launch. A badge shows how many things wait for you (approvals plus overdue runs).</li>
+<li><b>Agent library</b>: your agent templates and teams.</li>
+<li><b>Usage</b>: spending tables and project budgets.</li>
+<li><b>Settings</b>: theme, API keys, Ollama, prices and limits.</li>
+<li><b>Projects</b>: one row per project, with a letter tile, a status dot (working, waiting for you, or idle) and a badge for what waits there.</li>
+<li><b>New project</b> button: opens the add-project dialog (a new folder, an existing folder without git, or an existing git repo).</li>
+<li><b>Standalone agents</b>: one row per standalone agent, same tile, dot and badge.</li>
+<li><b>New standalone agent</b> button: opens the add dialog (see <a href="#hb-standalone">Standalone agents</a>).</li>
+<li><b>Collapse</b> button at the bottom (its label is "Collapse side panel" or "Expand side panel").</li>
+</ul>
+<h3>Collapsible rail</h3>
+<ul>
+<li>Collapsed, the sidebar becomes a narrow rail (60 px wide). Text is hidden.</li>
+<li>Project and standalone rows show only the letter tile and the status dot.</li>
+<li>Each button keeps its name and state as a tooltip and as its accessible name (for example "Project A: 2 agents working").</li>
+<li>The choice is saved in the settings (<code>navCollapsed</code>), so it survives a restart.</li>
+<li>Saving Settings never undoes it: the Settings form reads the current value again before it saves.</li>
+</ul>
+<h3>Inside a project</h3>
+<ul>
+<li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete), then <b>+ Add agent/s</b>.</li>
+<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>To-do</b>, <b>Files</b>, <b>Project doc</b>.</li>
+<li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
+<li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 360" role="img" aria-label="Sidebar items and the screens they open">
+<rect class="f-box" x="10" y="8" width="200" height="344" rx="8"/>
+<text class="f-small" x="20" y="22">Sidebar</text>
+<rect class="f-fill" x="20" y="24" width="180" height="22" rx="4"/><text class="f-text" x="28" y="40">Dashboard</text>
+<rect class="f-box" x="20" y="52" width="180" height="22" rx="4"/><text class="f-text" x="28" y="68">Agent library</text>
+<rect class="f-box" x="20" y="80" width="180" height="22" rx="4"/><text class="f-text" x="28" y="96">Usage</text>
+<rect class="f-box" x="20" y="108" width="180" height="22" rx="4"/><text class="f-text" x="28" y="124">Settings</text>
+<text class="f-small" x="24" y="152">Projects</text>
+<rect class="f-box" x="20" y="160" width="180" height="22" rx="4"/><text class="f-text" x="28" y="176">A  Project A (dot, badge)</text>
+<rect class="f-box" x="20" y="188" width="180" height="22" rx="4"/><text class="f-text" x="28" y="204">+ New project</text>
+<text class="f-small" x="24" y="232">Standalone agents</text>
+<rect class="f-box" x="20" y="240" width="180" height="22" rx="4"/><text class="f-text" x="28" y="256">X  Agent X (dot, badge)</text>
+<rect class="f-box" x="20" y="268" width="180" height="22" rx="4"/><text class="f-text" x="28" y="284">+ New standalone agent</text>
+<rect class="f-box" x="20" y="318" width="180" height="22" rx="4"/><text class="f-text" x="28" y="334">Collapse side panel</text>
+
+<rect class="f-fill" x="300" y="17" width="220" height="36" rx="6"/>
+<text class="f-text" x="310" y="32">Dashboard</text><text class="f-small" x="310" y="46">approvals, running, models, usage</text>
+<rect class="f-box" x="300" y="61" width="220" height="36" rx="6"/>
+<text class="f-text" x="310" y="76">Agent library</text><text class="f-small" x="310" y="90">templates and teams</text>
+<rect class="f-box" x="300" y="105" width="220" height="36" rx="6"/>
+<text class="f-text" x="310" y="120">Usage</text><text class="f-small" x="310" y="134">tables and project budgets</text>
+<rect class="f-box" x="300" y="149" width="220" height="36" rx="6"/>
+<text class="f-text" x="310" y="164">Settings</text><text class="f-small" x="310" y="178">theme, keys, Ollama, limits</text>
+<rect class="f-box" x="300" y="185" width="220" height="60" rx="6"/>
+<text class="f-text" x="310" y="204">Project page</text><text class="f-small" x="310" y="220">agents list; Calls, To-do, Files,</text><text class="f-small" x="310" y="234">Project doc</text>
+<rect class="f-box" x="300" y="268" width="220" height="44" rx="6"/>
+<text class="f-text" x="310" y="286">Standalone agent page</text><text class="f-small" x="310" y="302">Activity, Memory, Identity</text>
+
+<path class="f-line" d="M200 35 L292 35"/><polygon class="f-arrow" points="300,35 292,31 292,39"/>
+<path class="f-line" d="M200 63 L292 77"/><polygon class="f-arrow" points="300,79 291,81 293,73"/>
+<path class="f-line" d="M200 91 L292 121"/><polygon class="f-arrow" points="300,123 290,124 294,117"/>
+<path class="f-line" d="M200 119 L292 165"/><polygon class="f-arrow" points="300,167 289,166 295,159"/>
+<path class="f-line" d="M200 171 L292 213"/><polygon class="f-arrow" points="300,215 289,215 294,207"/>
+<path class="f-line" d="M200 251 L292 288"/><polygon class="f-arrow" points="300,290 289,290 294,282"/>
+
+<rect class="f-ok" x="550" y="17" width="200" height="120" rx="6"/>
+<text class="f-text" x="560" y="36">Collapsed rail (60 px)</text>
+<text class="f-small" x="560" y="54">Text hidden; letter tile and dot</text>
+<text class="f-small" x="560" y="68">stay. Names move to tooltips.</text>
+<text class="f-small" x="560" y="86">Saved in settings, so it is</text>
+<text class="f-small" x="560" y="100">still collapsed after a restart.</text>
+<text class="f-small" x="560" y="124">Toggle: the Collapse button.</text>
+</svg>
+<figcaption>Screens map: each sidebar item opens one screen. The rail keeps the same items but hides the text.</figcaption>
+</figure>
+</section>
+
+<section id="hb-dash">
+<h2>Dashboard</h2>
+<p>The landing page. It shows status only: no text about what an agent is doing. Cards, top to bottom: Approvals, Running, Tasks, Local models, Usage.</p>
+<h3>Approvals</h3>
+<ul>
+<li>A count badge appears when something waits for you (pending approvals plus overdue runs).</li>
+<li>The card lists the waiting items; you can answer there, or open the agent.</li>
+<li>Empty: "Nothing waiting for you".</li>
+<li>There is no separate Approvals page.</li>
+</ul>
+<h3>Running</h3>
+<ul>
+<li>A note appears when YOLO is on ("YOLO mode is on for N places"); the red bar stays until it is off.</li>
+<li><b>Running projects</b>: projects with at least one agent working or waiting, with "N working, N waiting for you". Click opens the project.</li>
+<li><b>Agents up</b>: agents that are working ("Working") or waiting ("Needs you"), waiting ones first. Idle agents are not listed. Standalone agents show the place "Standalone".</li>
+<li>Click an agent to open it (project agent or standalone).</li>
+</ul>
+<h3>Tasks</h3>
+<ul>
+<li>Two columns, <b>Open</b> and <b>In progress</b>, with the tasks of every project. Each row shows the task title and its project name; click it to open that project's Tasks page. Completed tasks and custom columns are not shown.</li>
+<li>Order: projects in project order; inside a project, the priority order you set on its Tasks page.</li>
+<li>Each column shows 10 tasks, then "Showing 10 of N" with Show more / Show fewer.</li>
+<li><b>Add task</b> (top right of the card): pick a project (the last one you used is remembered; the first by default), a title (up to 200 characters) and optional details (up to 5000). The task starts Open, at the bottom. A project holds at most 500 tasks; when full you get an error and nothing is added. With no projects the button is off.</li>
+<li>It updates when tasks change elsewhere. Dragging, editing, deleting and moving are done on the project's Tasks page. Window only: agents have no tool for this.</li>
+</ul>
+<h3>Local models (read-only)</h3>
+<ul>
+<li>One line: "Not installed", "Installed, not running", or "Running" with "started by this app" or "started outside this app", plus the model count.</li>
+<li>No buttons here except "Open in Settings". Start, stop and models are managed in Settings (see <a href="#hb-local">Local models</a>).</li>
+</ul>
+<h3>Usage</h3>
+<ul>
+<li>Totals: Today (local day, rolls over at midnight) and All time.</li>
+<li>Spend lines: top 4 projects (standalone agents count as one line), then "and N more".</li>
+<li>Budget warnings from 80% of a project's budget: "X is close to its budget", and "X has reached its budget" at 100%. See <a href="#hb-usage">Usage and budgets</a>.</li>
+<li>"View all" opens the Usage page.</li>
+</ul>
+</section>
+
+<section id="hb-todo">
+<h2>To-do board</h2>
+<p>Each project has a <b>To-do</b> tab (in the Project list). It is the user's own board. Agents can use it only through permissions.</p>
+<h3>Columns</h3>
+<ul>
+<li>Three built-in columns: <b>Open</b>, <b>In progress</b>, <b>Completed</b>.</li>
+<li>You can add your own columns: a project has at most <b>10 columns in all</b> (so 7 of your own). Names are up to 40 characters, plain text, no line breaks.</li>
+<li>When the limit is reached the box says "At most 10 columns" and Add column is off.</li>
+<li>Reorder columns by dragging a column heading, or focus it and press Alt+Left / Alt+Right, or use the column menu (Move left, Move right).</li>
+<li>The column "⋯" menu: Move left, Move right, Rename, Delete column.</li>
+<li>On built-in columns Rename is not offered and Delete column is disabled, with the hint <b>"Built-in column"</b>.</li>
+<li>Deleting your own column asks first. Its cards move to the bottom of Open. No to-do is deleted.</li>
+</ul>
+<h3>Cards</h3>
+<ul>
+<li>Add form: title (required, up to 200 characters) and details (optional Markdown, up to 5000). A new card goes to the bottom of Open.</li>
+<li>A card shows its title, details (rendered Markdown), and two buttons: <b>Done</b> (moves it to Completed) or <b>Reopen</b> (moves it back to Open), plus a <b>Move</b> dropdown with every column.</li>
+<li>Long details collapse to a 4-line preview with <b>Show more</b> / <b>Show less</b>.</li>
+<li>Completed cards say "Completed &lt;when&gt;". A card an agent changed says <b>"Last changed by &lt;agent&gt;"</b>.</li>
+<li>Each column shows <b>10 cards</b> at first ("Showing 10 of N"). A button says "Show N more cards" / "Show fewer cards". This is per column and not saved. Moving a card into a column opens it fully so the card stays visible.</li>
+<li>At most <b>500 to-dos</b> per project.</li>
+</ul>
+<h3>The "⋯" menu</h3>
+<ul>
+<li>Each card has a "⋯" button with two items: <b>Edit</b> (title, details, status dropdown) and <b>Delete</b> (asks first, "This cannot be undone").</li>
+<li>The card button sits at the <b>top right</b> of the card, and the column button at the right end of the column heading. Neither has a border.</li>
+<li>The "⋯" buttons on cards and column headings are <b>invisible until you hover</b> the card or heading, or focus it with the keyboard, or open the menu. On touch screens (no hover) they are always visible.</li>
+<li>The menu opens on the page itself, so no column or scroll area clips it. It opens upwards if there is no room below. Arrow keys, Home, End, Escape and Tab work as in any menu.</li>
+</ul>
+<h3>Moving cards</h3>
+<ul>
+<li><b>Drag</b>: the whole card is the handle. Dragging never starts from a button, dropdown or field. Pressing inside the details text selects text instead of dragging.</li>
+<li>Drop on a card: the dragged card goes before or after it (top or bottom half). Drop on a column: the card goes to the bottom.</li>
+<li>If a column hides cards, dropping on the column puts the card at the top, not among hidden cards.</li>
+<li><b>Move dropdown</b> on each card: changes the column (the card lands at the bottom).</li>
+<li><b>Keyboard</b>: focus a card and press Alt+Up / Alt+Down to change its place. A screen-reader message announces the new position.</li>
+<li>All columns except Completed keep priority order (top is most important). Completed is newest first and is not reordered by hand.</li>
+<li>If a move fails, a message says where the card is now.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 270" role="img" aria-label="The to-do board with its columns and ways to move a card">
+<rect class="f-box" x="10" y="6" width="175" height="170" rx="8"/>
+<rect class="f-fill" x="10" y="6" width="175" height="30" rx="8"/><text class="f-text" x="22" y="26">Open</text><text class="f-small" x="165" y="26">⋯</text>
+<rect class="f-box" x="20" y="46" width="155" height="34" rx="5"/><text class="f-small" x="160" y="67">⋯</text><text class="f-text" x="30" y="67">Card title</text>
+<rect class="f-box" x="20" y="88" width="155" height="34" rx="5"/><text class="f-small" x="160" y="109">⋯</text><text class="f-text" x="30" y="109">Card title</text>
+<rect class="f-box" x="20" y="136" width="155" height="26" rx="5"/><text class="f-small" x="30" y="153">Show 4 more cards</text>
+
+<rect class="f-box" x="195" y="6" width="175" height="170" rx="8"/>
+<rect class="f-fill" x="195" y="6" width="175" height="30" rx="8"/><text class="f-text" x="207" y="26">In progress</text><text class="f-small" x="350" y="26">⋯</text>
+<rect class="f-box" x="205" y="46" width="155" height="34" rx="5"/><text class="f-small" x="345" y="67">⋯</text><text class="f-text" x="215" y="67">Card title</text>
+
+<rect class="f-box" x="380" y="6" width="175" height="170" rx="8"/>
+<rect class="f-ok" x="380" y="6" width="175" height="30" rx="8"/><text class="f-text" x="392" y="26">Completed (newest first)</text><text class="f-small" x="535" y="26">⋯</text>
+<rect class="f-box" x="390" y="46" width="155" height="34" rx="5"/><text class="f-small" x="530" y="67">⋯</text><text class="f-text" x="400" y="67">Done card</text>
+
+<rect class="f-box" x="565" y="6" width="185" height="170" rx="8"/>
+<rect class="f-box" x="565" y="6" width="185" height="30" rx="8"/><text class="f-text" x="577" y="26">Your columns</text>
+<text class="f-small" x="577" y="56">up to 7 more (10 in all)</text>
+<text class="f-small" x="577" y="72">rename, move, delete</text>
+<text class="f-small" x="577" y="88">built-ins: Delete disabled</text>
+
+<rect class="f-fill" x="10" y="204" width="175" height="56" rx="6"/>
+<text class="f-small" x="20" y="224">Drag a card, use the Move</text><text class="f-small" x="20" y="238">dropdown, or Alt+Up / Down</text>
+<path class="f-line" d="M97 204 L97 186"/><polygon class="f-arrow" points="97,180 93,189 101,189"/>
+<rect class="f-ok" x="380" y="204" width="175" height="56" rx="6"/>
+<text class="f-small" x="390" y="224">Done button: to Completed</text><text class="f-small" x="390" y="238">Reopen: back to Open</text>
+<path class="f-line" d="M467 204 L467 186"/><polygon class="f-arrow" points="467,180 463,189 471,189"/>
+<rect class="f-bad" x="565" y="204" width="185" height="56" rx="6"/>
+<text class="f-small" x="575" y="224">Delete your column: cards go</text><text class="f-small" x="575" y="238">to the bottom of Open</text>
+<path class="f-line" d="M657 204 L657 186"/><polygon class="f-arrow" points="657,180 653,189 661,189"/>
+</svg>
+<figcaption>The board: three built-in columns plus your own (10 in all). Cards move by drag, Move dropdown, keyboard, or the Done / Reopen buttons.</figcaption>
+</figure>
+<h3>What agents can do</h3>
+<ul>
+<li><code>read_todos</code> (permission <b>Read to-dos</b>): returns the columns (with ids) and the cards. The text is marked as written by the user, as data, not instructions.</li>
+<li>Four more tools behind a separate permission <b>Edit to-dos</b>: <code>add_todo</code> (to the bottom of Open), <code>edit_todo</code> (title, details), <code>set_todo_status</code> (move to any column, including your own), <code>reorder_todos</code> (order within a column).</li>
+<li>Both permissions are Always / Ask / Never. Nothing is granted by default, so the first use asks you. The approval shows the agent's full text (up to 200 and 5000 characters).</li>
+<li><span class="cannot">Agents cannot</span> delete to-dos, and cannot add, rename, move or delete columns. Delete is user-only.</li>
+<li>Standalone agents have no board; the tools are not offered to them.</li>
+<li>When an agent changes a card, it shows "Last changed by &lt;agent&gt;".</li>
+<li>The same limits apply as in the window (title 200, details 5000, 500 per project).</li>
+</ul>
+</section>
+
+<section id="hb-files">
+<h2>Project files</h2>
+<p>The <b>Files</b> tab holds files you keep for a project (specs, notes, data). They are not part of the code and not in git.</p>
+<h3>Adding and managing</h3>
+<ul>
+<li><b>Add files</b> opens the system file picker (run by the main process; the window never sends a path). You can choose several files.</li>
+<li>Each file is <b>copied</b> to <code>&lt;data dir&gt;/projects/&lt;project id&gt;/files/</code>. The original is never touched.</li>
+<li>Limits: <b>20 MB per file</b>, <b>200 MB</b> and <b>200 files</b> per project. The tab shows the limits and what is used. At most 500 files per pick.</li>
+<li>Names are flat: no folders, no control or reserved characters, no leading dots, at most 100 characters. A name already taken gets " (2)", " (3)", and so on.</li>
+<li>Refused with a reason shown per file: links, folders, devices and pipes, files that change while being read, files too large, and anything that fails the same checks as <i>Extra read access</i> (secret-looking names, login folders such as <code>~/.ssh</code>, the app's own data folder, system folders).</li>
+<li>Per file row: preview (name button), <b>Rename</b> (never replaces an existing name), <b>Remove</b> (asks first; "This cannot be undone"), and for <code>.html</code> / <code>.htm</code> files <b>Open in browser</b>. The buttons are icons with tooltips and names.</li>
+<li>Each row shows size, "added by", "last changed by" (You or the agent's name) and the time.</li>
+<li>Preview shows up to 200 KB. <code>.md</code> files are shown as Markdown; other text as plain text. Binary files (a NUL byte, or not valid UTF-8) are not shown.</li>
+</ul>
+<h3>Agent access</h3>
+<ul>
+<li>Tools: <code>list_project_files</code>, <code>read_project_file</code>, <code>write_project_file</code>.</li>
+<li>Permissions: <b>Read project files</b> (list and read) and <b>Write project files</b> (write). Both Always / Ask / Never, nothing granted by default.</li>
+<li>An agent read returns at most the first 100 KB, as text inside a fenced block, labelled as file data and not instructions. Binary files are reported, not shown.</li>
+<li>A write is text only (no NUL character), same size limits, and <b>replaces</b> a file of the same name. The approval says the name, size and whether it replaces a file.</li>
+<li><span class="cannot">Agents cannot</span> delete or rename files.</li>
+<li>The folder is <b>not mounted in any sandbox</b>. Agents reach it only through these gate-checked tools.</li>
+<li>Project agents only; standalone agents have no project files.</li>
+</ul>
+<h3>Open in browser</h3>
+<ul>
+<li>First a confirmation: the copy opens outside friendship; scripts and outside links are blocked by a rule added to the copy, but open only pages you trust.</li>
+<li>The app makes a <b>safe copy</b> in a new random folder under <code>&lt;data dir&gt;/tmp-open/</code>. Only that one file is there: the original and its sibling files are never exposed.</li>
+<li>A security line is put in front of the copy (right after a leading doctype): <code>default-src 'none'; style-src 'unsafe-inline'; img-src data:</code>. So no scripts and no outside loads; inline styles and embedded images only.</li>
+<li>The copy is opened with the system's default app for that file type. If that fails, an error dialog says why.</li>
+<li>Copies older than one hour are cleaned up each time you open one.</li>
+<li>The preview inside the app stays plain text.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 250" role="img" aria-label="Files flow: adding, storing, agent access and open in browser">
+<rect class="f-fill" x="10" y="20" width="150" height="56" rx="6"/>
+<text class="f-text" x="20" y="42">Add files</text><text class="f-small" x="20" y="58">native file picker</text>
+<rect class="f-box" x="200" y="20" width="170" height="56" rx="6"/>
+<text class="f-text" x="210" y="42">Checks + copy</text><text class="f-small" x="210" y="58">size, name, read-access rules</text>
+<rect class="f-ok" x="410" y="20" width="170" height="56" rx="6"/>
+<text class="f-text" x="420" y="42">Data dir copy</text><text class="f-small" x="420" y="58">projects/&lt;id&gt;/files/</text>
+<rect class="f-box" x="620" y="20" width="130" height="56" rx="6"/>
+<text class="f-text" x="630" y="42">Files tab</text><text class="f-small" x="630" y="58">preview, rename</text>
+<path class="f-line" d="M160 48 L192 48"/><polygon class="f-arrow" points="200,48 192,44 192,52"/>
+<path class="f-line" d="M370 48 L402 48"/><polygon class="f-arrow" points="410,48 402,44 402,52"/>
+<path class="f-line" d="M580 48 L612 48"/><polygon class="f-arrow" points="620,48 612,44 612,52"/>
+
+<rect class="f-accent" x="410" y="130" width="170" height="56" rx="6"/>
+<text class="f-text" x="420" y="152">Gate</text><text class="f-small" x="420" y="168">Read / Write project files</text>
+<rect class="f-box" x="200" y="130" width="170" height="56" rx="6"/>
+<text class="f-text" x="210" y="152">Agent tools</text><text class="f-small" x="210" y="168">list, read, write (no delete)</text>
+<path class="f-line" d="M370 158 L402 158"/><polygon class="f-arrow" points="410,158 402,154 402,162"/>
+<path class="f-line" d="M495 130 L495 84"/><polygon class="f-arrow" points="495,78 491,87 499,87"/>
+
+<rect class="f-bad" x="10" y="130" width="150" height="56" rx="6"/>
+<text class="f-text" x="20" y="152">Not mounted</text><text class="f-small" x="20" y="168">no sandbox sees it</text>
+
+<rect class="f-fill" x="620" y="130" width="130" height="56" rx="6"/>
+<text class="f-text" x="630" y="152">Open in browser</text><text class="f-small" x="630" y="168">.html and .htm only</text>
+<path class="f-line" d="M685 130 L685 84"/><polygon class="f-arrow" points="685,78 681,87 689,87"/>
+<rect class="f-ok" x="560" y="200" width="190" height="40" rx="6"/>
+<text class="f-small" x="570" y="217">Safe copy in tmp-open/, with a</text><text class="f-small" x="570" y="231">script-blocking line added</text>
+<path class="f-line" d="M685 186 L685 192"/><polygon class="f-arrow" points="685,200 681,192 689,192"/>
+</svg>
+<figcaption>Files flow: the picker copies files into the data dir; agents reach them only through the gate; "Open in browser" makes a separate safe copy.</figcaption>
+</figure>
+</section>
+
+<section id="hb-usage">
+<h2>Usage and budgets</h2>
+<h3>Usage page</h3>
+<ul>
+<li>A project filter ("All projects", each project, and "Standalone agents" when you have some).</li>
+<li>Tables: <b>By project</b>, <b>By agent</b>, <b>By model</b>, <b>By day</b>. Columns: In, Cached, Out tokens and Cost.</li>
+<li>On a Claude subscription, costs are estimates of what the API would charge.</li>
+<li>The agent page header has its own bar: cost and tokens for this run (or the last run) and in total, and the task budget as a percentage. It is highlighted from <b>80%</b> of the task budget.</li>
+</ul>
+<h3>Project budgets</h3>
+<ul>
+<li>On the Usage page, each project has a dollar box ("No limit" if empty) and Save.</li>
+<li>The Dashboard warns from <b>80%</b> of a project's budget, and again at 100% ("has reached its budget").</li>
+<li>At the budget, the project's agents <b>pause and ask you</b> (a budget prompt that YOLO never answers). The buttons are <b>Stop</b>, <b>Continue without a limit</b> (for that task only) and <b>Raise the budget</b> (adds the same amount again on top of what is spent).</li>
+<li><b>Task budget</b>: a per-task dollar limit, set per agent (in the agent's budget) or as a default in Settings ("Task budget, in dollars"). It asks the same way.</li>
+<li>Standalone agents have no project budget. The task budget still applies to them.</li>
+</ul>
+<h3>The cost rule</h3>
+<ul>
+<li>1. If the runtime reports a cost, that number is used.</li>
+<li>2. Otherwise the cost is tokens times the model's price in Settings &gt; Prices (dollars per million tokens: In, Cached, Out). The app starts with a list of prices.</li>
+<li>3. A model with <b>no price counts as free</b>, so budgets cannot stop it. Add its price in Settings.</li>
+<li>Built-in runtime on a server: the cost is the one the provider reports (OpenRouter does). A custom server marked <b>"Free / runs on this computer"</b> reports $0. Any other server's cost is unknown (rule 2 then applies).</li>
+<li>A server may be marked free only if its address is on this computer (127.0.0.0/8, localhost or ::1). This is refused when saving settings and again when a chat starts.</li>
+</ul>
+</section>
+
+<section id="hb-settings">
+<h2>Settings and keys</h2>
+<p>Sections, top to bottom:</p>
+<ul>
+<li><b>Appearance</b>: Theme dropdown with <b>System</b> (follows the computer's light or dark setting), <b>Light</b>, <b>Dark</b>. It applies and saves at once; no Save button.</li>
+<li><b>API keys</b>: one row per provider (and per custom server), a password box that shows "Saved" or "Not set", with Save and Remove.</li>
+<li><b>Ollama (this computer)</b>: status, Start, Stop, Check again, Install, Remove, and the Models panel (see <a href="#hb-local">Local models</a>).</li>
+<li><b>Local model servers</b>: id, title, address and the "Free / runs on this computer" checkbox, for any server that speaks the OpenAI API (Ollama, LM Studio, vLLM). Add server / Remove.</li>
+<li><b>Agents talking to each other</b>: messages and tokens per agent, the counting window in minutes, reply time in minutes, longest chain of calls. Past a limit, agents wait for you.</li>
+<li><b>Tasks</b>: expected minutes (for new library agents) and the default task budget.</li>
+<li><b>Memory</b>: size limit in characters and the model used for summaries.</li>
+<li><b>Prices</b>: per-model price rows (see the cost rule).</li>
+<li><b>Tool folders</b>: extra folders commands may read, one per line.</li>
+<li>One <b>Save settings</b> button at the bottom, active only when something changed.</li>
+</ul>
+<h3>How API keys are kept safe</h3>
+<ul>
+<li>Keys are encrypted with the system's password manager. If that is not available, a warning shows and key boxes are disabled.</li>
+<li>Keys stay in the <b>main process</b>. The window gets only a list of which providers have a key, never the key itself.</li>
+<li>Keys are never shown to agents.</li>
+<li>Saving an Anthropic or OpenAI key makes Claude Code or Codex charge that key instead of using your subscription (the page says so).</li>
+</ul>
+</section>
+
+<section id="hb-local">
+<h2>Local models (Ollama)</h2>
+<p>Run models on your own computer. Everything here is done from the window only: no agent tool can reach it.</p>
+<h3>Install</h3>
+<ul>
+<li>Settings &gt; Ollama &gt; <b>Install Ollama</b> (only shown if Ollama is not found). A dialog shows the plan first: version, file name, download hosts, download size and disk space needed.</li>
+<li>The release is the latest official Linux release (archive <code>ollama-linux-amd64.tar.zst</code>), looked up from GitHub.</li>
+<li><b>Two checksums must agree</b>: the digest from the release API and the entry in the release's <code>sha256sum.txt</code>. If they differ, nothing is downloaded. After the download, the file hash must match, or the file is deleted.</li>
+<li>The dialog is honest that this would not catch a release that was itself tampered with.</li>
+<li>Downloads use secure connections only, from a short list of hosts (github.com, ollama.com and GitHub's release asset hosts), with at most 5 redirects and a 60-second stall timeout. Cancel is available.</li>
+<li>Confirming sends the version and checksum shown; if the newest release has changed since, the app refuses and shows the new one for review.</li>
+<li>Unpacking uses the app's own tar reader (no system tar, no shell, no root), with limits on size and entry count, and checks on links and paths.</li>
+<li>Installed into <code>&lt;data dir&gt;/ollama/</code>.</li>
+<li>If you already have your own <code>ollama</code>, the app uses it and never modifies it.</li>
+</ul>
+<h3>The server</h3>
+<ul>
+<li>Start Ollama runs <code>ollama serve</code> from the main process with <code>OLLAMA_HOST=127.0.0.1:11434</code>: it listens on <b>this computer only</b>.</li>
+<li>Models are kept in <code>&lt;data dir&gt;/ollama/models</code>, and the context length is fixed at 16384.</li>
+<li>If the environment's <code>OLLAMA_HOST</code> points to another machine, it refuses to start.</li>
+<li>If something already answers on 127.0.0.1:11434, the app starts nothing and shows "started outside friendship". It stops only a server it started (also when you quit).</li>
+<li>When Ollama is installed or running, the app adds a custom server <code>ollama</code> (OpenAI-style address on localhost:11434, marked free) to the settings, and adds it back if you remove it.</li>
+</ul>
+<h3>Models panel (shown while the server runs)</h3>
+<ul>
+<li><b>Installed models</b>: name and size, with <b>Details</b> (size, family, parameters, quantization, format, context length, capabilities, license) and <b>Delete</b> (asks; frees the size).</li>
+<li><b>Download a model</b>: six curated models that support tools (Llama 3.2 3B, Qwen3 4B, Qwen3 8B, Qwen2.5 Coder 7B, Llama 3.1 8B, Mistral Nemo 12B). Each shows its download size, about how much memory it needs, and a note.</li>
+<li>A <b>fit check</b> per model: disk space (needs size plus 10%), RAM (fits or may be too small), and GPU (runs on GPU, runs on CPU, or not detected).</li>
+<li><b>Other model name</b> box: any name; a warning says it may not support tools and that no size or fit check is done.</li>
+<li>Downloads show progress and a Cancel button. A model already installed shows "Installed".</li>
+<li><b>Add your own model (.gguf)</b>: pick a file with the native picker, choose a name (lowercase letters, digits, dots, dashes, underscores; up to 64), and confirm. The file is <b>copied</b> into the model store (extra disk space is shown); the original is untouched. A name clash offers "Replace it". Imported files often have no chat template, so the app warns when the model cannot use tools.</li>
+</ul>
+<h3>The tool-model rule</h3>
+<ul>
+<li>The <b>Built-in runtime</b> needs a model that supports tools to work on files.</li>
+<li>The agent editor lists installed models. For a local Ollama model without tools it shows a message, and <b>Save is blocked</b>. The core checks the same rule again when saving.</li>
+<li>If tool support cannot be checked, the editor says so and does not block.</li>
+</ul>
+<h3>Removal</h3>
+<ul>
+<li><b>Remove local models and Ollama</b> (shown only when there is something the app made): a dialog lists what will be deleted and the space freed. It stops the server first if the app started it.</li>
+<li>It deletes only <code>&lt;data dir&gt;/ollama</code>. An Ollama you installed yourself, and its models, are never touched.</li>
+<li>Refused while an install or a model download runs.</li>
+<li>Agents that used the local server stay as they are; they cannot run until Ollama is installed again.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 380" role="img" aria-label="Local models flow from install to a saved agent">
+<rect class="f-fill" x="10" y="20" width="160" height="56" rx="6"/>
+<text class="f-text" x="20" y="42">Install Ollama</text><text class="f-small" x="20" y="58">plan dialog, you confirm</text>
+<rect class="f-ok" x="200" y="20" width="160" height="56" rx="6"/>
+<text class="f-text" x="210" y="42">Two checksums</text><text class="f-small" x="210" y="58">API digest = sha256sum.txt</text>
+<rect class="f-box" x="390" y="20" width="160" height="56" rx="6"/>
+<text class="f-text" x="400" y="42">Download + verify</text><text class="f-small" x="400" y="58">file hash must match</text>
+<rect class="f-box" x="580" y="20" width="170" height="56" rx="6"/>
+<text class="f-text" x="590" y="42">Unpack</text><text class="f-small" x="590" y="58">own reader, into data dir</text>
+<path class="f-line" d="M170 48 L192 48"/><polygon class="f-arrow" points="200,48 192,44 192,52"/>
+<path class="f-line" d="M360 48 L382 48"/><polygon class="f-arrow" points="390,48 382,44 382,52"/>
+<path class="f-line" d="M550 48 L572 48"/><polygon class="f-arrow" points="580,48 572,44 572,52"/>
+<text class="f-small" x="300" y="97">skipped if you already have Ollama</text>
+
+<path class="f-line" d="M665 76 L665 103 L90 103 L90 122"/><polygon class="f-arrow" points="90,130 86,122 94,122"/>
+
+<rect class="f-accent" x="10" y="130" width="160" height="56" rx="6"/>
+<text class="f-text" x="20" y="152">Start Ollama</text><text class="f-small" x="20" y="168">127.0.0.1:11434 only</text>
+<rect class="f-box" x="200" y="130" width="160" height="56" rx="6"/>
+<text class="f-text" x="210" y="152">Models panel</text><text class="f-small" x="210" y="168">list, details, delete</text>
+<rect class="f-box" x="390" y="130" width="160" height="56" rx="6"/>
+<text class="f-text" x="400" y="152">Download a model</text><text class="f-small" x="400" y="168">6 curated, or other name</text>
+<rect class="f-box" x="580" y="130" width="170" height="56" rx="6"/>
+<text class="f-text" x="590" y="152">Add your own .gguf</text><text class="f-small" x="590" y="168">copied into model store</text>
+<path class="f-line" d="M170 158 L192 158"/><polygon class="f-arrow" points="200,158 192,154 192,162"/>
+<path class="f-line" d="M360 158 L382 158"/><polygon class="f-arrow" points="390,158 382,154 382,162"/>
+<path class="f-line" d="M550 158 L572 158"/><polygon class="f-arrow" points="580,158 572,154 572,162"/>
+
+<path class="f-line" d="M665 186 L665 213 L90 213 L90 232"/><polygon class="f-arrow" points="90,240 86,232 94,232"/>
+
+<rect class="f-box" x="10" y="240" width="160" height="56" rx="6"/>
+<text class="f-text" x="20" y="262">Agent editor</text><text class="f-small" x="20" y="278">lists installed models</text>
+<rect class="f-accent" x="200" y="240" width="160" height="56" rx="6"/>
+<text class="f-text" x="210" y="262">Tool check</text><text class="f-small" x="210" y="278">Built-in runtime needs tools</text>
+<rect class="f-ok" x="390" y="240" width="160" height="56" rx="6"/>
+<text class="f-text" x="400" y="262">Saved agent</text><text class="f-small" x="400" y="278">cost $0 (server marked free)</text>
+<path class="f-line" d="M170 268 L192 268"/><polygon class="f-arrow" points="200,268 192,264 192,272"/>
+<path class="f-line" d="M360 268 L382 268"/><polygon class="f-arrow" points="390,268 382,264 382,272"/>
+<text class="f-small" x="368" y="258">ok</text>
+<path class="f-line" d="M280 296 L280 322"/><polygon class="f-arrow" points="280,330 276,322 284,322"/>
+<rect class="f-bad" x="190" y="330" width="180" height="40" rx="6"/>
+<text class="f-small" x="200" y="347">No tools: Save is blocked,</text><text class="f-small" x="200" y="361">choose another model</text>
+</svg>
+<figcaption>Local models flow: verified install, server on this computer only, model download or import, then the tool check when an agent is saved.</figcaption>
+</figure>
+</section>
+
+<section id="hb-standalone">
+<h2>Standalone agents</h2>
+<p>Agents that belong to no project. They have no repo, no branches and no worktree.</p>
+<h3>Adding one</h3>
+<ul>
+<li>Sidebar &gt; <b>New standalone agent</b>. The dialog is "New standalone agent".</li>
+<li><b>Start from</b>: "From the library" (a template, with its instructions and permissions) or <b>"Blank agent"</b> (no role, instructions or memory, nothing allowed, asks before every action). If the library is empty, Blank is the only choice.</li>
+<li><b>Name</b> is required.</li>
+<li><b>Folder</b>: "App-managed private folder" (the app makes an empty one) or "Use an existing folder" (you pick it after clicking Create agent; the agent can only write inside it).</li>
+</ul>
+<h3>Folder rules</h3>
+<ul>
+<li>Private folder: <code>&lt;data dir&gt;/standalone/&lt;agent id&gt;/</code>, named by id, not by the typed name.</li>
+<li>Existing folder: chosen with the native picker. <span class="cannot">Refused</span>: your home folder (or a folder containing it), login folders (<code>~/.ssh</code>, <code>~/.gnupg</code>, <code>~/.claude</code>, <code>~/.codex</code>), <code>~/.config</code>, the app's data folder, another agent's folder, and a project's repo.</li>
+<li>No two agents share a folder. The check is repeated before every run, so a swapped link stops the run.</li>
+<li>Deleting: the dialog asks. An app-made folder can be kept or deleted with the agent. A folder you picked is <b>never deleted</b>; the agent is only forgotten. Runs and logs are kept.</li>
+</ul>
+<h3>What they have</h3>
+<ul>
+<li>Tabs: Activity, Memory, Identity. Chat, tasks, run history, permissions, approvals and a per-agent YOLO switch (in memory only).</li>
+<li>They appear in the Dashboard (place "Standalone") and in Usage ("Standalone agents").</li>
+</ul>
+<h3>What they lack</h3>
+<ul>
+<li>No project doc, to-do board or Files tab, no Changes tab (no commit or merge), no team, no calls to other agents, no project budget.</li>
+<li>Project-only tools are blocked by the gate even when granted or under YOLO, and are not offered to them.</li>
+<li>They still have <code>ask_user</code>.</li>
+</ul>
+</section>
+
+<section id="hb-askuser">
+<h2>ask_user</h2>
+<p>A tool that lets any agent (project or standalone) ask <i>you</i> a question and wait.</p>
+<ul>
+<li><b>No permission</b> is needed: it only asks. There is nothing to grant or turn off.</li>
+<li>Up to <b>5 questions</b> per call, each up to 300 characters, each with <b>2 to 6 suggested answers</b> (labels up to 80 characters, all different).</li>
+<li>It shows up as a waiting item (counted in the Dashboard's Approvals). For each question you can pick an option, <b>write your own answer</b> (up to 2000 characters), or <b>skip</b>. You can also <b>decline</b> the whole thing.</li>
+<li>Declined: the agent is told you declined and to carry on with its best judgment.</li>
+<li>Your answers go back as data from the user, not instructions from anyone else.</li>
+<li><b>Never answered by YOLO</b>: a question can only be answered by you, once, by hand. An automatic answer is rejected.</li>
+<li>Limits: at most 2 questions waiting per agent, and 20 per run. Past that the agent gets a "Blocked" message.</li>
+<li>Stopping the run cancels a waiting question.</li>
+<li><b>Audit-logged</b>: each use is written to the audit log as allowed (answered, with how many of the questions had an answer), denied (declined or cancelled) or blocked (limit).</li>
+</ul>
+</section>
+
+<section id="hb-audit">
+<h2>Audit log</h2>
+<ul>
+<li>A database table (<code>audit_log</code>) that records what agents did and what was decided.</li>
+<li>Each row: time, agent, run (if any), action text, outcome (<b>allowed</b>, <b>denied</b> or <b>blocked</b>), and detail.</li>
+<li>The permission gate writes a row for each action it judges. So do <code>ask_user</code>, identity edits and resets (instructions by length only), deleting a standalone agent, and adding or removing Extra read access.</li>
+<li>Actions allowed automatically by YOLO carry an "auto-allowed" mark in the database.</li>
+<li>It is kept, but <b>there is no screen for it</b> in the window: the "auto-allowed" mark is not shown there.</li>
+</ul>
+</section>
+
+<section id="hb-removed">
+<h2>Removed features</h2>
+<ul>
+<li><b>Activity graph</b> (Graph tabs and the project-wide graph): removed, because the user found it not helpful.</li>
+<li><b>Checkpoints and "Restore to here"</b>: removed together with the graph. Agents' files and conversation can no longer be rewound this way.</li>
+<li><b>Message board</b> (and the agent tools <code>post_update</code> and <code>read_board</code>): removed. Old stored values for those two permissions still load but are dropped, and grant nothing.</li>
+<li>Kept: the audit log, the Activity (run) tab, Changes tab, memory, and the project doc's "Restore this version" (a different feature).</li>
+<li>Old graph and board tables stay unused in existing databases; an old <code>snapshots.git</code> folder may remain on disk and can be deleted by you.</li>
+</ul>
+</section>
+
 <!-- END how-b -->
 </main>
 
