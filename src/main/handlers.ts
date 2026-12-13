@@ -207,6 +207,8 @@ export function createHandlers(app: Orchestrator, opts: {
     usage: () => store.usageRows(),
     agentUsage: (id) => app.agentUsage(str.parse(id)),
     setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(real(id), z.number().positive().nullable().parse(usd))),
+    projectBranchSettings: async (id) => app.projectBranchSettings(real(id)),
+    setProjectBranchSettings: async (id, s) => thenChanged(app.setProjectBranchSettings(real(id), s)),
     runtimes: () => app.runtimeInfo(),
     getSettings: () => ({ settings: app.settings.get(), keys: opts.keys.providers(), keyProblem: opts.keys.problem() }),
     saveSettings: (settings) => {
