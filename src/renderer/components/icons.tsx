@@ -19,6 +19,8 @@ const PATHS = {
   external: <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5V13a.5.5 0 0 1-.5.5h-8A.5.5 0 0 1 3 13V5a.5.5 0 0 1 .5-.5H6.5" />,
   rename: <path d="M10.5 3l2.5 2.5L6 12.5l-3.2.7.7-3.2zM9 4.5L11.5 7" />,
   trash: <path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.8 7v4M9.2 7v4" />,
+  chevronDown: <path d="M4 6.5l4 4 4-4" />,
+  chevronUp: <path d="M4 9.5l4-4 4 4" />,
   web: <><circle cx="8" cy="8" r="5.5" /><path d="M2.5 8h11M8 2.5c-2 2-2 9 0 11M8 2.5c2 2 2 9 0 11" /></>,
 } satisfies Record<string, ReactNode>;
 

@@ -1,5 +1,5 @@
 import type {
-  AgentUsage, AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, Project, Todo,
+  AgentUsage, AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -77,12 +77,21 @@ export interface Api {
   todoEdit(req: { id: string; title: string; details: string }): Todo;
   todoDelete(req: { id: string; confirm: true }): void;
   /** ids must be exactly the project's to-dos in that column ('open' unless given), each once. Returns the whole list. */
-  todoReorder(req: { projectId: string; ids: string[]; status?: 'open' | 'in_progress' }): Todo[];
-  /** Moves to the bottom of the open, in-progress or completed column. Completing records the time. */
-  todoMove(req: { id: string; status: 'open' | 'in_progress' | 'done' }): Todo;
+  todoReorder(req: { projectId: string; ids: string[]; status?: string }): Todo[];
+  /** Moves to the bottom of any column (status is a column id). Completing records the time. */
+  todoMove(req: { id: string; status: string }): Todo;
   todoComplete(id: string): Todo;
   /** Goes to the bottom of the open list. */
   todoReopen(id: string): Todo;
+  /** The board's columns in display order (window only; agents cannot create, rename, reorder or delete columns). Max 10; names 1..40 characters, plain text. */
+  todoColumns(projectId: string): TodoColumn[];
+  todoColumnAdd(req: { projectId: string; name: string }): TodoColumn[];
+  /** Custom columns only. */
+  todoColumnRename(req: { projectId: string; id: string; name: string }): TodoColumn[];
+  /** ids must be exactly the project's columns, each once. */
+  todoColumnReorder(req: { projectId: string; ids: string[] }): TodoColumn[];
+  /** Custom columns only. Its to-dos move to the bottom of Open; none is deleted. */
+  todoColumnDelete(req: { projectId: string; id: string; confirm: true }): TodoColumn[];
   // Project Files (window only). Copies kept in the app's own folder; agents reach them only through gated tools.
   /** `files` sorted by name. `limits` are enforced by the app. */
   projectFilesList(projectId: string): { files: ProjectFileInfo[]; limits: ProjectFileLimits; totalBytes: number };

@@ -48,7 +48,7 @@ describe('agent identity: origin', () => {
   it('migration: existing library agents are library-linked, standalone hidden ones blank, other hidden ones unknown', () => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
-    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN origin_kind'))));
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN origin_kind')))); // found by content, so later migrations do not break it
     const t = (id: string, hidden: number) => db.prepare('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?,1,?)').run(id, hidden);
     t('lib', 0); t('hid1', 1); t('hid2', 1);
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p','p','p','/x','main',1)`).run();
