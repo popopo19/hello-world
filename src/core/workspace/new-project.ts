@@ -106,7 +106,8 @@ export function makeFolder(parent: string, name: string, rules: LocationRules): 
 export async function folderState(folder: string): Promise<{ git: false } | { git: true; top: string; commits: boolean }> {
   let top: string;
   try { top = (await git(['rev-parse', '--show-toplevel'], { cwd: folder })).trim(); } catch (e) {
-    if (e instanceof GitError) return { git: false };
+    if (e instanceof GitError && /not a git repository/i.test(e.message)) return { git: false };
+    if (e instanceof GitError) throw new Error(`Could not check the folder with git: ${e.message}`);
     return runGit(folder, 'git', () => Promise.reject(e)); // git itself is missing, or the folder is gone
   }
   try { top = fs.realpathSync(top); } catch { /* keep as reported */ }
@@ -131,9 +132,19 @@ export async function initAndCommit(folder: string, message: string, who?: Ident
   }
   const branch = (await runGit(folder, 'Reading the branch', () => git(['symbolic-ref', '--short', 'HEAD'], { cwd: folder }))).trim();
   // One entry per file; a folder that is another git repository shows as one entry ending in "/".
+  const skipped: string[] = [];
+  if (state.git) {
+    // A repository with no commits can already have files staged: unstage secret-looking ones so they are not committed.
+    const staged = (await runGit(folder, 'Listing staged files', () => git(['ls-files', '--cached', '-z'], { cwd: folder }))).split('\0').filter(Boolean);
+    for (const entry of staged) {
+      if (!entry.split('/').some(isGrantSecretName)) continue;
+      await runGit(folder, 'git rm failed', () => git(['--literal-pathspecs', 'rm', '--cached', '--quiet', '--force', '--', entry], { cwd: folder }));
+      skipped.push(`${entry} (looks like it holds secrets; taken out of the staged files)`);
+    }
+  }
   const listed = (await runGit(folder, 'Listing files', () => git(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: folder })))
     .split('\0').filter(Boolean);
-  const add: string[] = [], skipped: string[] = [];
+  const add: string[] = [];
   for (const entry of listed) {
     const rel = entry.replace(/\/$/, '');
     const st = fs.lstatSync(path.join(folder, rel), { throwIfNoEntry: false });
@@ -146,7 +157,7 @@ export async function initAndCommit(folder: string, message: string, who?: Ident
   }
   const files = [...new Set(add)];
   if (files.length) {
-    await runGit(folder, 'git add failed', () => git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], { cwd: folder, input: files.join('\0') + '\0' }));
+    await runGit(folder, 'git add failed', () => git(['--literal-pathspecs', 'add', '--pathspec-from-file=-', '--pathspec-file-nul'], { cwd: folder, input: files.join('\0') + '\0' }));
   }
   const env = { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email };
   await runGit(folder, 'The first commit failed', () => git(['commit', '--quiet', '--no-verify', '--allow-empty', '-m', message], { cwd: folder, env }));

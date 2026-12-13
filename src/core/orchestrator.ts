@@ -169,6 +169,11 @@ export class Orchestrator extends EventEmitter<Events> {
 
   /** A new folder inside `location`, git init, an empty first commit, and the project. */
   async createProjectInNewFolder(name: string, location: string, folderName: string): Promise<Project> {
+    // Checked before the folder is made: a failure later would leave an empty folder behind, and nothing here deletes.
+    const ok = checkParentFolder(location, this.locationRules(true));
+    if (!ok.ok) throw new Error(ok.reason);
+    const where = await folderState(ok.path);
+    if (where.git) throw new Error(`${location} is inside the git repository ${where.top}. Choose a place outside it for a new project folder.`);
     const folder = makeFolder(location, folderName, this.locationRules(true));
     const done = await initAndCommit(folder, 'Initial commit (created by friendship)');
     return this.createProject(name, folder, done.branch);

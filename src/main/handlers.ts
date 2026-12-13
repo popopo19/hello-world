@@ -111,8 +111,12 @@ export function createHandlers(app: Orchestrator, opts: {
       z.literal(true).parse(confirm);
       return thenChanged(await app.createProjectFromPlainFolder(str.parse(name.trim()), pickedOnly(folder)));
     },
-    createProject: async (name, repoPath, branch) =>
-      thenChanged(await app.createProject(str.parse(name.trim()), str.parse(repoPath), str.parse(branch))),
+    createProject: async (name, repoPath, branch) => {
+      const p = str.parse(repoPath);
+      // Re-adding a repository that already is a project is allowed; anything else must come from the picker.
+      if (!store.listProjects().some((x) => x.repoPath === p)) pickedOnly(p);
+      return thenChanged(await app.createProject(str.parse(name.trim()), p, str.parse(branch)));
+    },
     addAgent: async (projectId, templateId, name) =>
       thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),

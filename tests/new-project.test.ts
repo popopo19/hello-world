@@ -119,6 +119,32 @@ describe('initAndCommit', () => {
     await expect(initAndCommit(f, 'again', { name: 'T', email: 't@t.invalid' })).rejects.toThrow(/already a git repository/);
   });
 
+  it('treats file names literally: a file called "x*" does not stage x.env, and newlines in names do not hide secrets', async () => {
+    const dir = tempDir();
+    const f = path.join(dir, 'globs');
+    fs.mkdirSync(f);
+    fs.writeFileSync(path.join(f, '.e*'), 'star');
+    fs.writeFileSync(path.join(f, '.env'), 'SECRET');
+    fs.writeFileSync(path.join(f, '.env\nnote'), 'SECRET2');
+    fs.writeFileSync(path.join(f, ':(glob)*.txt'), 'magic');
+    fs.writeFileSync(path.join(f, 'a.txt'), 'a');
+    await initAndCommit(f, 'first', { name: 'T', email: 't@t.invalid' });
+    expect(names(f)).toEqual(['.e*', ':(glob)*.txt', 'a.txt']); // ".e*" is not a secret name, but ".env" must not ride along on its glob
+  });
+
+  it('takes secret-looking staged files out of a repository with no commits', async () => {
+    const dir = tempDir();
+    const f = path.join(dir, 'staged');
+    fs.mkdirSync(f);
+    sh(f, 'init', '-q');
+    fs.writeFileSync(path.join(f, '.env'), 'SECRET');
+    fs.writeFileSync(path.join(f, 'a.txt'), 'a');
+    sh(f, 'add', '.');
+    const r = await initAndCommit(f, 'first', { name: 'T', email: 't@t.invalid' });
+    expect(names(f)).toEqual(['a.txt']);
+    expect(r.skipped.some((s) => s.startsWith('.env'))).toBe(true);
+  });
+
   it('does not run hooks from the folder', async () => {
     const dir = tempDir();
     const f = path.join(dir, 'hooky');
@@ -175,6 +201,11 @@ describe('the app: three ways to start a project', () => {
     await expect(s.app.createProjectInNewFolder('X', path.join(s.dir, 'data'), 'x')).rejects.toThrow(/Refused/);
     await expect(s.app.createProjectInNewFolder('X', s.repo, 'x')).rejects.toThrow(/inside another/); // inside another project
     // Two projects can share one parent folder.
+    // A parent inside a git repository is refused before any folder is made.
+    const other = await setup(); // a repo that is not a project
+    fs.mkdirSync(path.join(other.repo, 'sub'));
+    await expect(s.app.createProjectInNewFolder('X', path.join(other.repo, 'sub'), 'y')).rejects.toThrow(/inside the git repository/);
+    expect(fs.existsSync(path.join(other.repo, 'sub', 'y'))).toBe(false);
     await s.app.createProjectInNewFolder('One', taken, 'one');
     await s.app.createProjectInNewFolder('Two', taken, 'two');
   });
@@ -199,6 +230,9 @@ describe('the app: three ways to start a project', () => {
     await expect(h.createProjectFromPlainFolder('P', path.join(s.dir, 'other'), true)).rejects.toThrow(/folder picker/);
     expect(fs.existsSync(path.join(plain, '.git'))).toBe(false); // nothing happened without confirmation
     expect((await h.createProjectFromPlainFolder('P', plain, true)).project.name).toBe('P');
+    const spare = await setup();
+    await expect(h.createProject('Q', spare.repo, 'main')).rejects.toThrow(/folder picker/);
+    expect((await h.createProject('Q', s.repo, 'main')).name).toBe('Q'); // re-adding an existing project's repo stays allowed
     next = '' as never;
     expect(await h.pickProjectFolder()).toBeNull();
   });

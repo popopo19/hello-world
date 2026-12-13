@@ -1,4 +1,4 @@
-const toPatterns = (names: string[]) => names.map((n) => new RegExp(`^${n.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`, 'i'));
+const toPatterns = (names: string[]) => names.map((n) => new RegExp(`^${n.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`, 'is'));
 
 /** Files whose names say they hold secrets. They are never put in a snapshot (so never restored either), and never read through a read-only grant. */
 export const SECRET_NAMES = [
