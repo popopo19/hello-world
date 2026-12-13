@@ -61,7 +61,7 @@ function DeleteTemplate({ template, state, onClose }: { template: AgentTemplate;
   if (users.length) {
     return (
       <Dialog title={`${template.name} is in use`} onClose={onClose}>
-        <p>Remove it from these projects first, on the agent's Permissions tab:</p>
+        <p>Remove it from these projects first, on the agent's Identity tab:</p>
         <ul>{users.map((a) => <li key={a.id}>{a.name} in {state.projects.find((p) => p.id === a.projectId)?.name}</li>)}</ul>
         <div className="actions"><button className="primary" onClick={onClose}>OK</button></div>
       </Dialog>

@@ -2,21 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, Project } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, useAction, useOnce } from '../hooks';
+import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
 import { AgentIdentityTab } from './agent-identity';
+import { AgentUsageBar } from './agent-usage';
 import { Calls } from './calls';
 import { Doc } from './doc';
 import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
-import { loadSetup } from './library';
 import { MemoryTab } from './memory';
-import { PermissionEditor } from './permissions';
 import { ProjectFiles } from './project-files';
-import { ReadAccess } from './read-access';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
-import { warnings } from './runtime';
 import { Todos } from './todos';
 
 const VIEWS = { calls: 'Calls', todo: 'To-do', files: 'Files', doc: 'Project doc' } as const;
@@ -173,15 +170,18 @@ function AddTeam(props: AddProps) {
 }
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions' | 'identity'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'identity'>('activity');
   const template = agent.templateConfig;
   return (
     <section className="pane agent">
       <header>
-        <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
+        <div className="agent-head">
+          <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
+          <AgentUsageBar agentId={agent.id} status={agent.status} />
+        </div>
         <small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
-          {(['activity', 'changes', 'memory', 'permissions', 'identity'] as const).map((t) => (
+          {(['activity', 'changes', 'memory', 'identity'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
@@ -193,8 +193,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
-      {tab === 'permissions' && <AgentSettings agent={agent} />}
-      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<RemoveSection agent={agent} />} />}
     </section>
   );
 }
@@ -239,36 +238,16 @@ function Changes({ agent, project }: { agent: AgentInstance; project: Project })
 const lineKind = (l: string) =>
   /^(diff |index |\+\+\+ |--- |new file|deleted file)/.test(l) ? 'meta' : l.startsWith('@@') ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined;
 
-function AgentSettings({ agent }: { agent: AgentInstance }) {
-  const template = agent.templateConfig;
-  const base = agent.templatePermissions;
-  const setup = useOnce(loadSetup);
-  const [draft, setDraft] = useState(agent.overrides);
-  // "Always allow" can change these from outside; reload unless there are edits to lose.
-  const [saved, setSaved] = useState(agent.overrides);
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const [loads, setLoads] = useState(0);
-  if (!same(saved, agent.overrides)) {
-    setSaved(agent.overrides);
-    if (same(draft, saved)) { setDraft(agent.overrides); setLoads(loads + 1); }
-  }
+/** Shown at the end of the Identity tab: the one thing the old Permissions tab held that is not a setting. */
+function RemoveSection({ agent }: { agent: AgentInstance }) {
   const [confirming, setConfirming] = useState(false);
-  const { busy, act } = useAction();
-  const problems = setup ? warnings(setup.runtimes.find((r) => r.id === template.runtime), template.runtime, template.provider, { ...base.modes, ...draft.modes }, setup.view) : [];
   return (
-    <div className="scroll narrow">
-      <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
-      {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      <ReadAccess agent={agent} mode={{ ...base.modes, ...draft.modes }.read_extra ?? 'ask'} network={{ ...base.modes, ...draft.modes }.network ?? 'ask'} />
-      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
-      <div className="actions">
-        <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
-      </div>
+    <section aria-label="Remove from project">
       <h3>Remove from project</h3>
       <p className="hint">Deletes this agent's working copy. Its branch is kept.</p>
-      <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setConfirming(true)}>Remove agent…</button>
+      <button type="button" className="danger" disabled={agent.status !== 'idle'} onClick={() => setConfirming(true)}>Remove agent…</button>
       {confirming && <RemoveAgent agent={agent} onClose={() => setConfirming(false)} />}
-    </div>
+    </section>
   );
 }
 

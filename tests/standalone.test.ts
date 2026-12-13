@@ -280,8 +280,9 @@ describe('standalone agents: runs and boundaries', () => {
     w.app.approvals.resolve(req.id, { approved: true, scope: 'always' });
     expect(await pending).toEqual({ ok: true });
     // "always" saved a grant on this agent only
-    expect(w.app.store.getInstance(a.id).overrides.modes.write_files).toBe('allow');
-    expect(w.app.store.getInstance(w.agent.id).overrides.modes.write_files).toBeUndefined();
+    expect(w.app.store.getInstance(a.id).templatePermissions.modes.write_files).toBe('allow');
+    expect(w.app.store.getInstance(w.agent.id).templatePermissions.modes.write_files).toBeUndefined();
+    expect(w.app.store.getTemplate(w.t.id).permissions.modes.write_files).toBeUndefined(); // the library template is untouched
     expect(await r.ask(write('b.txt'))).toEqual({ ok: true });
     // turned off: blocked, nobody asked
     expect((await r.ask(read('a.txt'))).ok).toBe(false);

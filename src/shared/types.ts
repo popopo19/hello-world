@@ -110,6 +110,19 @@ export interface StandaloneAgent {
   overrides: PermissionSet;
   templatePermissions: PermissionSet;
 }
+/**
+ * What one agent has spent, for the agent page header. From the usage records the runtimes reported; null = the runtime reported
+ * nothing for it (shown as "n/a"). Spend, tokens and budget only; never CPU or memory.
+ */
+export interface AgentUsage {
+  /** The agent's latest run (the one working now, if any). null = it has never run. */
+  run: { running: boolean; costUsd: number | null; tokens: number | null } | null;
+  total: { costUsd: number | null; tokens: number | null };
+  /** The agent's task budget (its own, else the app default), in dollars. null = none. */
+  budgetUsd: number | null;
+  /** The latest run's cost as a percent of that budget. null = no budget, or no cost reported. */
+  budgetPercent: number | null;
+}
 /** One folder or file an agent may use outside its sandbox: picked by the user (read-only), or asked for by the agent and approved. Per agent. */
 export interface ReadGrant {
   path: string; kind: 'folder' | 'file'; addedAt: number;

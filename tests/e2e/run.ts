@@ -63,6 +63,8 @@ async function launch() {
 const shot = async (name: string) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 const send = async (text: string) => { await page.getByLabel(/^Task for/).fill(text); await button('Send').click(); };
+/** Saves the Identity tab's form and waits for the confirmation. */
+const saveIdentity = async () => { await button('Save').click(); await page.getByText(/^Saved on this agent/).first().waitFor(); };
 const step = async (name: string, fn: () => Promise<void>) => { await fn(); console.log(`  ok  ${name}`); };
 
 try {
@@ -188,11 +190,11 @@ try {
     await page.locator('.tool[data-error] summary').click();
     await page.getByText(/Denied by the user.*Tests first/).waitFor();
   });
-  await step('per-agent permissions save', async () => {
-    await page.getByRole('tab', { name: 'Permissions' }).click();
+  await step('per-agent permissions are saved in the Identity tab (there is no Permissions tab)', async () => {
+    assert.equal(await page.getByRole('tab', { name: 'Permissions' }).count(), 0);
+    await page.getByRole('tab', { name: 'Identity' }).click();
     await page.getByLabel('Commit').selectOption('deny');
-    await button('Save permissions').click();
-    await page.locator('button:disabled', { hasText: 'Save permissions' }).waitFor();
+    await saveIdentity();
     await shot('permissions');
   });
   await step('quitting mid-run stops it cleanly, and everything is there next time', async () => {
@@ -209,7 +211,7 @@ try {
   await step('removing an agent warns about uncommitted work, and keeps the branch', async () => {
     const tree = path.join(dir, 'data/worktrees/sample/implementer');
     fs.writeFileSync(path.join(tree, 'unsaved.txt'), 'x');
-    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
     assert.equal(await page.getByLabel('Commit').inputValue(), 'deny');
     await button('Remove agent…').click();
     await page.getByText('unsaved.txt').waitFor();
@@ -617,12 +619,11 @@ try {
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('an agent that gave out a task hears back, and reports', async () => {
-    await page.getByRole('tab', { name: 'Permissions' }).waitFor();
+    await page.getByRole('tab', { name: 'Identity' }).waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).click();
-    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
     await page.getByLabel('Give other agents tasks').selectOption('allow');
-    await button('Save permissions').click();
-    await page.locator('button:disabled', { hasText: 'Save permissions' }).waitFor();
+    await saveIdentity();
     await page.getByRole('tab', { name: 'Activity' }).click();
     await send('assign');
     await page.getByText('Helper finished the work you gave out.').waitFor();
@@ -637,8 +638,9 @@ try {
     await button('Always allow echo').click();
     await page.getByText(/^Done in/).last().waitFor();
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
-    await page.getByRole('tab', { name: 'Permissions' }).click();
-    assert.equal(await page.getByLabel('More commands allowed without asking').inputValue(), 'echo *');
+    await page.getByRole('tab', { name: 'Identity' }).click();
+    // The one list: what the agent already had, then the approved program.
+    assert.equal(await page.getByLabel('Commands allowed without asking').inputValue(), 'npm test\necho *');
     await page.getByRole('tab', { name: 'Activity' }).click();
     await send('command');
     await page.locator('.item', { hasText: 'Implementer' }).getByText('Idle').waitFor();
@@ -732,7 +734,7 @@ try {
     await page.getByRole('heading', { name: 'Solo' }).waitFor();
     await shot('standalone');
     // Only the tabs that apply; the project-only parts are absent, not disabled.
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions', 'Identity']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Identity']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
     for (const gone of ['Project doc', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
@@ -868,7 +870,7 @@ try {
     await side('Plain').waitFor();
     await page.getByRole('heading', { name: 'Plain' }).waitFor();
     await page.getByText('Blank agent', { exact: false }).first().waitFor();
-    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Permissions', 'Identity']);
+    assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Identity']);
     // It is not in the library.
     await button('Agent library').click();
     assert.equal(await page.getByText('Blank agent', { exact: true }).count(), 0);
@@ -894,7 +896,7 @@ try {
     const panel = page.getByRole('region', { name: 'Extra read access' });
     const warning = page.getByRole('list', { name: 'Network warning' });
     const setting = (label: string) => page.locator('.perm', { hasText: label }).locator('select');
-    const leaveAndReturn = async () => { await page.getByRole('tab', { name: 'Activity' }).click(); await page.getByRole('tab', { name: 'Permissions' }).click(); };
+    const leaveAndReturn = async () => { await page.getByRole('tab', { name: 'Activity' }).click(); await page.getByRole('tab', { name: 'Identity' }).click(); };
     await button('+ New standalone agent').click();
     let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
@@ -902,7 +904,7 @@ try {
     await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Reader').waitFor();
-    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
     await panel.getByText('Folders and files it can use').waitFor();
     await panel.getByText('None. Nothing outside its own folder can be read.').waitFor();
     // Add a folder with the picker: the window sends no path, and the list shows what the main process validated.
@@ -937,8 +939,8 @@ try {
     await dialog.getByText('Extra read access', { exact: false }).waitFor();
     await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
     await dialog.waitFor({ state: 'detached' });
-    await page.getByRole('tab', { name: 'Permissions' }).click();
-    assert.equal(await setting('Extra read access').inputValue(), '');
+    await page.getByRole('tab', { name: 'Identity' }).click();
+    assert.equal(await setting('Extra read access').inputValue(), 'ask'); // YOLO leaves it at Ask me
     await panel.getByText(readDir, { exact: true }).waitFor();
     await page.getByRole('alert').filter({ hasText: 'YOLO MODE' }).getByRole('button', { name: 'Turn off YOLO for Reader' }).click();
     // A path that disappears is shown as missing, not an error.
@@ -970,12 +972,11 @@ try {
     await dialog.getByRole('button', { name: 'Create agent' }).click();
     await dialog.waitFor({ state: 'detached' });
     await side('Never').waitFor();
-    await page.getByRole('tab', { name: 'Permissions' }).click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
     await panel.getByRole('button', { name: 'Add folder…' }).click();
     await panel.getByText(readDir, { exact: true }).waitFor();
     await page.locator('.perm', { hasText: 'Extra read access' }).locator('select').selectOption('deny');
-    await button('Save permissions').click();
-    await page.locator('button:disabled', { hasText: 'Save permissions' }).waitFor();
+    await saveIdentity();
     await panel.getByText('set to Never', { exact: false }).waitFor();
     await page.getByRole('tab', { name: 'Activity' }).click();
     await send('access');
@@ -1003,8 +1004,8 @@ try {
     await button('Always allow echo').click();
     await page.locator('.approval').waitFor({ state: 'detached' });
     await page.getByText('All finished.').waitFor();
-    await page.getByRole('tab', { name: 'Permissions' }).click();
-    assert.equal(await page.getByLabel('More commands allowed without asking').inputValue(), 'echo *');
+    await page.getByRole('tab', { name: 'Identity' }).click();
+    assert.equal(await page.getByLabel('Commands allowed without asking').inputValue(), 'echo *');
     await page.getByRole('tab', { name: 'Activity' }).click();
     await send('command');
     await page.getByText('All finished.').nth(1).waitFor();
@@ -1027,6 +1028,7 @@ try {
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
   await step('Identity tab on a standalone agent: edit and save, and a model without tools blocks Save on Built-in', standaloneIdentityTest);
+  await step('agent header: status next to the name; cost, tokens and task-budget use on the right; n/a without a record; wraps at 760px', agentUsageTest);
   await step('Dashboard shows the local model server as running, started by the app, with a model count',() => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
@@ -1338,6 +1340,62 @@ async function standaloneIdentityTest() {
   await shot('identity-standalone');
   await button('Delete agent…').click();
   dialog = page.getByRole('dialog', { name: 'Delete IdSolo?' });
+  await dialog.getByRole('button', { name: 'Delete folder' }).click();
+  await side.waitFor({ state: 'detached' });
+}
+
+/** The agent page header: status next to the name, and the agent's own cost, tokens and task-budget use on the right. */
+async function agentUsageTest() {
+  const side = page.locator('.side .nav', { hasText: 'UsageSolo' });
+  await button('+ New standalone agent').click();
+  let dialog = page.getByRole('dialog', { name: 'New standalone agent' });
+  await dialog.getByRole('radio', { name: 'Blank agent' }).check();
+  await dialog.getByLabel('Name').fill('UsageSolo');
+  await dialog.getByRole('button', { name: 'Create agent' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await side.click();
+  const bar = page.getByRole('group', { name: 'Agent usage' });
+  const head = page.locator('.agent-head');
+  await bar.getByText(/Cost\s+\$0\.00/).waitFor(); // never run: nothing spent, no budget shown
+  assert.equal(await bar.locator('[data-stat=budget]').count(), 0);
+  // The status is right beside the name, on the same line.
+  const name = (await head.locator('h2').boundingBox())!, status = (await head.locator('.status').boundingBox())!;
+  assert.ok(Math.abs(name.y - status.y) < 20 && status.x >= name.x + name.width - 1 && status.x - (name.x + name.width) < 80, 'status is next to the name');
+  // While it works, the run shows n/a until the runtime reports a record.
+  await send('wait');
+  await head.locator('.status', { hasText: 'Working' }).waitFor();
+  await bar.getByText(/Cost\s+This run n\/a, total n\/a/).waitFor();
+  await bar.getByText(/Tokens\s+This run n\/a, total n\/a/).waitFor();
+  await button('Stop').click();
+  await head.locator('.status', { hasText: 'Idle' }).waitFor();
+  // A finished run reports 1,200 + 34 tokens and $0.25.
+  await send('hi');
+  await bar.getByText(/Cost\s+Last run \$0\.25, total \$0\.25/).waitFor();
+  await bar.getByText(/Tokens\s+Last run 1,234, total 1,234/).waitFor();
+  await send('hi');
+  await bar.getByText(/Cost\s+Last run \$0\.25, total \$0\.50/).waitFor();
+  await bar.getByText(/Tokens\s+Last run 1,234, total 2,468/).waitFor();
+  // A task budget of $0.30 makes it 83% of the budget, in the warning colour; no budget set: nothing shown.
+  await page.getByRole('tab', { name: 'Identity' }).click();
+  const form = page.locator('form.identity');
+  await form.getByLabel('Task budget, in dollars').fill('0.3');
+  await saveIdentity();
+  await bar.getByText(/Task budget\s+83% of \$0\.30/).waitFor();
+  assert.equal(await bar.locator('[data-stat=budget]').getAttribute('data-near'), 'true');
+  const color = (sel: string) => bar.locator(sel).evaluate((e) => getComputedStyle(e).color);
+  assert.notEqual(await color('[data-stat=budget]'), await color('[data-stat=cost]'), 'the near-budget colour differs');
+  await shot('agent-usage');
+  // 760px: it wraps below the name without overlapping it or overflowing sideways.
+  await page.setViewportSize({ width: 760, height: 700 });
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(over <= 0, `the page overflows at 760px by ${over}`);
+  const b = (await bar.boundingBox())!, h = (await head.locator('.row').boundingBox())!, p = (await page.locator('.agent > header').boundingBox())!;
+  assert.ok(b.y >= h.y + h.height - 1 || b.x >= h.x + h.width - 1 || b.x + b.width <= h.x + 1, 'usage does not overlap the name and status');
+  assert.ok(b.x >= p.x - 1 && b.x + b.width <= p.x + p.width + 1, 'usage stays inside the header');
+  await shot('agent-usage-760');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await button('Delete agent…').click();
+  dialog = page.getByRole('dialog', { name: 'Delete UsageSolo?' });
   await dialog.getByRole('button', { name: 'Delete folder' }).click();
   await side.waitFor({ state: 'detached' });
 }
@@ -2093,6 +2151,10 @@ async function identityTest() {
   await form().getByLabel('Search permissions').fill('network');
   await form().getByText('Network').first().waitFor();
   await form().getByLabel('Search permissions').fill('');
+  // Permissions live here and nowhere else: the allowed commands, Extra read access (outside the form) and no separate tab.
+  await form().getByLabel('Commands allowed without asking').waitFor();
+  await page.getByRole('region', { name: 'Extra read access' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Permissions' }).count(), 0);
   assert.equal(await button('Reset to template…').isDisabled(), true);
   await form().getByTestId('reset-blocked').getByText(/already uses the library agent/).waitFor();
   assert.equal(await button('Save').isDisabled(), true);
@@ -2120,6 +2182,8 @@ async function identityTest() {
   // Reset: Cancel changes nothing; confirm lists what changes, then applies it.
   await button('Reset to template…').click();
   const dialog = page.getByRole('dialog', { name: 'Reset to template?' });
+  await dialog.getByText(/including this agent’s permissions and allowed commands/).waitFor();
+  await dialog.getByText(/Extra read access .* is kept/).waitFor();
   await dialog.getByLabel('What will change').getByText(/Description: my own description → \(empty\)/).waitFor();
   await dialog.getByLabel('What will change').getByText(/Name: IdTemplate → IdTemplate2/).waitFor();
   await dialog.getByLabel('What will change').getByText(/Instructions: \d+ characters → 10 characters/).waitFor();
@@ -2152,14 +2216,14 @@ async function identityTest() {
   // 760px: no sideways overflow.
   await page.setViewportSize({ width: 760, height: 700 });
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  const formWide = await form().evaluate((e) => e.scrollWidth - e.clientWidth);
+  const formWide = await page.locator('.scroll.identity').evaluate((e) => e.scrollWidth - e.clientWidth); // the tab's own scroll box, which also holds Extra read access
   assert.ok(over <= 0 && formWide <= 1, `Identity overflows at 760px: page ${over}, form ${formWide}`);
   await button('Save').waitFor();
   await shot('identity-760');
   for (const width of [1141, 1200, 1300]) {
     await page.setViewportSize({ width, height: 800 });
     const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    const f = await form().evaluate((e) => e.scrollWidth - e.clientWidth);
+    const f = await page.locator('.scroll.identity').evaluate((e) => e.scrollWidth - e.clientWidth); // the tab's own scroll box, which also holds Extra read access
     assert.ok(o <= 0 && f <= 1, `Identity overflows at ${width}px: page ${o}, form ${f}`);
     if (width === 1200) await shot('identity-1200');
   }

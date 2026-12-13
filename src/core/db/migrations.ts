@@ -231,4 +231,30 @@ export const MIGRATIONS: string[] = [
   UPDATE agent_instances SET origin_kind = 'blank'
     WHERE folder_kind IS NOT NULL AND template_id IN (SELECT id FROM agent_templates WHERE hidden = 1);
   `,
+  // One place for permissions: the per-agent exceptions ("overrides") are folded into the agent's own saved settings, so the agent's
+  // effective permissions stay exactly what they were (exception modes win over the template's; exception commands follow the template's).
+  // An agent that still uses a library template directly gets a hidden copy of its own first; the library template is not touched.
+  // An agent already on its own hidden copy gets a new version of it (past runs keep the version they used). Overrides are then emptied.
+  `
+  CREATE TEMP TABLE fold_overrides AS
+  SELECT i.id instance_id, i.template_id old_tid, t.current_version ver, lower(hex(randomblob(16))) new_tid,
+    (t.hidden = 1 AND (SELECT count(*) FROM agent_instances x WHERE x.template_id = i.template_id) = 1) own,
+    json_set(v.config,
+      '$.permissions.modes', json_patch(COALESCE(json_extract(v.config, '$.permissions.modes'), '{}'), COALESCE(json_extract(i.overrides, '$.modes'), '{}')),
+      '$.permissions.commands', json((SELECT json_group_array(c.value) FROM (
+        SELECT 0 s, key k, value FROM json_each(v.config, '$.permissions.commands')
+        UNION ALL SELECT 1 s, key k, value FROM json_each(i.overrides, '$.commands') ORDER BY s, k) c))) cfg
+  FROM agent_instances i
+  JOIN agent_templates t ON t.id = i.template_id
+  JOIN template_versions v ON v.template_id = t.id AND v.version = t.current_version
+  WHERE json_array_length(i.overrides, '$.commands') > 0 OR (SELECT count(*) FROM json_each(i.overrides, '$.modes')) > 0;
+  INSERT INTO agent_templates (id, current_version, hidden) SELECT new_tid, 1, 1 FROM fold_overrides WHERE own = 0;
+  INSERT INTO template_versions SELECT new_tid, 1, cfg, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM fold_overrides WHERE own = 0;
+  UPDATE agent_instances SET template_id = (SELECT f.new_tid FROM fold_overrides f WHERE f.instance_id = agent_instances.id)
+    WHERE id IN (SELECT instance_id FROM fold_overrides WHERE own = 0);
+  INSERT INTO template_versions SELECT old_tid, ver + 1, cfg, CAST(strftime('%s', 'now') AS INTEGER) * 1000 FROM fold_overrides WHERE own = 1;
+  UPDATE agent_templates SET current_version = current_version + 1 WHERE id IN (SELECT old_tid FROM fold_overrides WHERE own = 1);
+  UPDATE agent_instances SET overrides = '{"modes":{},"commands":[]}' WHERE id IN (SELECT instance_id FROM fold_overrides);
+  DROP TABLE fold_overrides;
+  `,
 ];

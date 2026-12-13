@@ -410,3 +410,12 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .notice p { margin: 0 0 6px; }
 .notice .check { color: var(--ink); margin-top: 8px; }
 .skipped { max-height: 40vh; overflow: auto; padding-left: 18px; }
+
+/* Agent page header: name and status on the left, the agent's usage on the right. Wraps onto its own line when narrow, never overlaps. */
+.agent-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 24px; min-width: 0; }
+.agent-head > .row { flex: 1 1 220px; justify-content: flex-start; }
+.usage-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; margin-left: auto; min-width: 0; font-size: var(--fs-small); color: var(--soft); }
+.usage-bar .stat { white-space: nowrap; }
+.usage-bar .stat small { color: var(--soft); margin-right: 2px; }
+.usage-bar .stat[data-near] { color: var(--wait); font-weight: 600; }
+@media (max-width: 900px) { .usage-bar { justify-content: flex-start; margin-left: 0; } }

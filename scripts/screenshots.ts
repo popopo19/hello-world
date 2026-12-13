@@ -86,7 +86,7 @@ try {
   await snap('agent-markdown');
 
   await tab('Changes'); await page.getByText('+hello').waitFor(); await snap('agent-changes');
-  await tab('Permissions'); await snap('agent-permissions');
+  await tab('Identity'); await snap('agent-permissions');
   await tab('Memory'); await page.locator('.entry').first().waitFor(); await snap('agent-memory');
   await tab('Activity');
 

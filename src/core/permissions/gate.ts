@@ -143,10 +143,10 @@ export class PermissionGate {
 
   /** Read fresh every time, so a revoked grant takes effect in the middle of a run. */
   permissions(runId: string): PermissionSet {
-    const run = this.store.getRun(runId);
-    return effectivePermissions(
-      this.store.getTemplate(run.templateId, run.templateVersion).permissions,
-      this.store.getInstance(run.instanceId).overrides);
+    // The agent's own saved permissions as they are now (not the version the run started with), so a grant or a change
+    // made in the Identity tab applies at once, even in the middle of a run.
+    const instance = this.store.getInstance(this.store.getRun(runId).instanceId);
+    return effectivePermissions(instance.templatePermissions, instance.overrides);
   }
 
   /** Call after grants change: pending requests that are now granted no longer need the user. */
@@ -199,24 +199,24 @@ export class PermissionGate {
   }
 
   private addCommand(instanceId: string, command: string): void {
-    const { overrides } = this.store.getInstance(instanceId);
-    if (!overrides.commands.includes(command)) this.store.setOverrides(instanceId, { ...overrides, commands: [...overrides.commands, command] });
+    this.store.updateOwnPermissions(instanceId, (p) => { if (!p.commands.includes(command)) p.commands.push(command); });
     this.recheckPending();
   }
 
   private remember(instanceId: string, runId: string, action: Action, missing: Capability[]): void {
-    const { overrides } = this.store.getInstance(instanceId);
-    for (const capability of missing) {
-      // "Always" on a command allows the programs it runs, however they are used. Never the network along with them.
-      if (capability === 'network' && missing.includes('run_commands')) continue;
-      if (capability === 'run_commands' && action.kind === 'command') {
-        // One ending in " *" would be saved as a wildcard, which is more than was approved.
-        const programs = programsToAllow(this.permissions(runId).commands, action.command);
-        if (programs) overrides.commands.push(...programs.map((p) => `${p} *`).filter((e) => !overrides.commands.includes(e)));
-        else if (!action.command.trim().endsWith(' *')) overrides.commands.push(action.command.trim());
-      } else overrides.modes[capability] = 'allow';
-    }
-    this.store.setOverrides(instanceId, overrides);
+    const current = this.permissions(runId).commands;
+    this.store.updateOwnPermissions(instanceId, (p) => {
+      for (const capability of missing) {
+        // "Always" on a command allows the programs it runs, however they are used. Never the network along with them.
+        if (capability === 'network' && missing.includes('run_commands')) continue;
+        if (capability === 'run_commands' && action.kind === 'command') {
+          // One ending in " *" would be saved as a wildcard, which is more than was approved.
+          const programs = programsToAllow(current, action.command);
+          if (programs) p.commands.push(...programs.map((x) => `${x} *`).filter((e) => !p.commands.includes(e)));
+          else if (!action.command.trim().endsWith(' *')) p.commands.push(action.command.trim());
+        } else p.modes[capability] = 'allow';
+      }
+    });
     this.recheckPending();
   }
 }

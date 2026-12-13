@@ -235,6 +235,14 @@ export class Store {
   setOverrides(id: string, overrides: PermissionSet): void {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
+  /** Changes the permissions saved on this agent itself (an approval's "Always allow" lands here, the same place as the Identity tab).
+   *  Takes `fn`'s copy of them; an agent still on a library template gets its own hidden copy first. */
+  updateOwnPermissions(id: string, fn: (p: PermissionSet) => void): void {
+    const { id: _t, version: _v, ...config } = this.getTemplate(this.getInstance(id).templateId);
+    const permissions = structuredClone(config.permissions);
+    fn(permissions);
+    if (JSON.stringify(permissions) !== JSON.stringify(config.permissions)) this.setInstanceConfig(id, { ...config, permissions });
+  }
   // Extra read access: per agent instance, never per template.
   listReadPaths(instanceId: string): { path: string; kind: 'folder' | 'file'; addedAt: number; approved: boolean; write: boolean }[] {
     return this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', instanceId)
@@ -320,6 +328,14 @@ export class Store {
   runTokens(runId: string): number {
     return this.one('SELECT COALESCE(SUM(input_tokens + output_tokens), 0) n FROM usage_records WHERE run_id = ?', runId)!.n;
   }
+  /** Cost and tokens from the usage records of one run, or of all of an agent's runs. null = no record at all (the runtime reported none). */
+  private usageSum(by: 'run' | 'agent', id: string): { costUsd: number; tokens: number } | null {
+    const r = this.one(`SELECT COUNT(*) n, COALESCE(SUM(u.cost_usd), 0) cost, COALESCE(SUM(u.input_tokens + u.output_tokens), 0) tokens
+      FROM usage_records u JOIN runs r ON r.id = u.run_id WHERE ${by === 'run' ? 'r.id' : 'r.instance_id'} = ?`, id)!;
+    return r.n === 0 ? null : { costUsd: r.cost, tokens: r.tokens };
+  }
+  runUsageSum(runId: string) { return this.usageSum('run', runId); }
+  agentUsageSum(instanceId: string) { return this.usageSum('agent', instanceId); }
   projectCost(projectId: string): number {
     return this.one(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
       JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ?`, projectId)!.n;
