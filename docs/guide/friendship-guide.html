@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>friendship guide</title>
+<!--
+  HOW TO EDIT THIS FILE
+  - One <section id="..."> per topic; one <svg> per <figure>. Edit only the section that matches your change.
+  - No scripts, no external resources, no links to other files. Links are same-page #anchors only.
+  - Pages are switched by URL hash with CSS only (#high, #how, #tech). Section anchors inside a page also work.
+  - Diagrams use the classes below (f-box, f-line, f-text, f-accent ...) so they follow light/dark mode.
+  - Rule: whoever changes app behaviour updates the matching section here in the same change.
+-->
+<style>
+:root{
+  --bg:#ffffff; --fg:#111111; --muted:#666666; --soft:#f4f4f5; --line:#e2e2e5;
+  --accent:#0070f3; --ok:#18794e; --warn:#b45309; --bad:#c62828;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#0a0a0a; --fg:#ededed; --muted:#a1a1a1; --soft:#161616; --line:#2e2e2e;
+    --accent:#52a8ff; --ok:#5fd08a; --warn:#f5a524; --bad:#ff6b6b; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-wrap:anywhere}
+header.top{position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--line);
+  display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:10px 20px}
+header.top strong{margin-right:auto}
+header.top a{color:var(--fg);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line)}
+header.top a:hover{background:var(--soft)}
+/* page switching: CSS only */
+.page{display:none;max-width:980px;margin:0 auto;padding:20px}
+.page:target,.page:has(:target){display:block}
+body:not(:has(.page:target)):not(:has(.page :target)) #high{display:block}
+h1{font-size:28px;margin:12px 0}
+h2{font-size:21px;margin:32px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
+h3{font-size:16px;margin:18px 0 4px}
+p{margin:6px 0}
+ul{margin:4px 0 8px;padding-left:22px}
+li{margin:2px 0}
+code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.toc{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:12px 0}
+.toc ul{columns:2 260px;margin:4px 0}
+.toc a,.page a{color:var(--accent)}
+.note{border-left:3px solid var(--warn);background:var(--soft);padding:6px 12px;margin:8px 0;border-radius:0 6px 6px 0}
+.can{color:var(--ok)} .cannot{color:var(--bad)}
+table{border-collapse:collapse;width:100%;display:block;overflow-x:auto;margin:8px 0}
+th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
+th{background:var(--soft)}
+figure{margin:12px 0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+figure svg{display:block;width:100%;height:auto;max-width:100%}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px}
+/* diagram colours */
+.f-box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.f-accent{fill:none;stroke:var(--accent);stroke-width:2}
+.f-fill{fill:var(--accent);fill-opacity:.12;stroke:var(--accent);stroke-width:1.5}
+.f-ok{fill:var(--ok);fill-opacity:.15;stroke:var(--ok);stroke-width:1.5}
+.f-bad{fill:var(--bad);fill-opacity:.15;stroke:var(--bad);stroke-width:1.5}
+.f-line{fill:none;stroke:var(--muted);stroke-width:1.5}
+.f-arrow{fill:var(--muted)}
+.f-text{fill:var(--fg);font:13px system-ui,sans-serif}
+.f-small{fill:var(--muted);font:11px system-ui,sans-serif}
+/* css:high */
+/* css:how-a */
+/* css:how-b */
+/* css:tech */
+</style>
+</head>
+<body>
+<header class="top">
+  <strong>friendship guide</strong>
+  <a href="#high">High level</a>
+  <a href="#how">How it works</a>
+  <a href="#tech">Technical</a>
+</header>
+
+<!-- ============ PAGE: HIGH LEVEL ============ -->
+<main class="page" id="high">
+<h1>friendship: high level</h1>
+<p>Not yet opened in a browser by anyone (as of the first version of this file).</p>
+<nav class="toc"><strong>On this page</strong>
+<ul>
+<!-- TOC:high -->
+</ul></nav>
+<!-- BEGIN high -->
+<!-- END high -->
+</main>
+
+<!-- ============ PAGE: HOW IT WORKS ============ -->
+<main class="page" id="how">
+<h1>friendship: how it works</h1>
+<nav class="toc"><strong>On this page</strong>
+<ul>
+<!-- TOC:how-a -->
+<!-- TOC:how-b -->
+</ul></nav>
+<!-- BEGIN how-a -->
+<!-- END how-a -->
+
+<!-- BEGIN how-b -->
+<!-- END how-b -->
+</main>
+
+<!-- ============ PAGE: TECHNICAL ============ -->
+<main class="page" id="tech">
+<h1>friendship: technical</h1>
+<nav class="toc"><strong>On this page</strong>
+<ul>
+<!-- TOC:tech -->
+</ul></nav>
+<!-- BEGIN tech -->
+<!-- END tech -->
+</main>
+</body>
+</html>
