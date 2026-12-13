@@ -231,4 +231,15 @@ export const MIGRATIONS: string[] = [
   UPDATE agent_instances SET origin_kind = 'blank'
     WHERE folder_kind IS NOT NULL AND template_id IN (SELECT id FROM agent_templates WHERE hidden = 1);
   `,
+  // To-do columns. A to-do's status is the id of its column: open, in_progress, done, or a custom column's id. Every existing project
+  // gets the three built-in columns in the old order; existing to-dos are unchanged. (Projects made later get theirs on first use.)
+  `
+  CREATE TABLE todo_columns (
+    project_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, position INTEGER NOT NULL, builtin INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (project_id, id)
+  );
+  INSERT INTO todo_columns (project_id, id, name, position, builtin) SELECT id, 'open', 'Open', 0, 1 FROM projects;
+  INSERT INTO todo_columns (project_id, id, name, position, builtin) SELECT id, 'in_progress', 'In progress', 1, 1 FROM projects;
+  INSERT INTO todo_columns (project_id, id, name, position, builtin) SELECT id, 'done', 'Completed', 2, 1 FROM projects;
+  `,
 ];

@@ -1019,7 +1019,8 @@ try {
   await step('dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip', reorderMenuDragTest);
   await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
   await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
-  await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with Expand / Collapse', todoMenuTest);
+  await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less', todoMenuTest);
+  await step('to-do columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
@@ -1490,6 +1491,7 @@ async function todoTest() {
   await handle('Third, edited').focus(); // priority order applies in this column too
   await page.keyboard.press('Alt+ArrowUp');
   await page.getByText('Third, edited moved to position 1 of 2', { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector('[data-testid=todo-doing-row] .todo-title')?.textContent === 'Third, edited'); // the list reloads just after the announcement
   assert.deepEqual(await doing(), ['Third, edited', 'Second']);
   await page.getByLabel('Move First', { exact: true }).selectOption('in_progress'); // completed back to a column: no longer completed
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'First' }).waitFor();
@@ -1713,8 +1715,13 @@ async function todoMenuTest() {
   // Details: short ones show in full with no control; long ones show a short preview with Expand / Collapse.
   assert.equal(await card('Mx').getByRole('button', { name: /details of/ }).count(), 0);
   const det = card('My').locator('.todo-details');
-  const expand = button('Expand details of My');
+  const expand = button('Show more details of My');
   await expand.waitFor();
+  // It looks like a link with a chevron, not like the bordered Done / Move controls.
+  const look = await expand.evaluate((el) => { const s = getComputedStyle(el), t = getComputedStyle(el.querySelector('span')!); return { border: s.borderTopWidth, bg: s.backgroundColor, underline: t.textDecorationLine, svg: el.querySelectorAll('svg').length, text: el.textContent }; });
+  assert.deepEqual({ ...look, border: parseFloat(look.border) }, { border: 0, bg: 'rgba(0, 0, 0, 0)', underline: 'underline', svg: 1, text: 'Show more' });
+  assert.equal(await expand.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('button', { name: 'Expand details of My' }).count(), 0);
   const small = (await det.boundingBox())!.height;
   assert.ok(small < 110, `preview is short (${small}px)`);
   // Text can still be selected, and doing so does not drag.
@@ -1722,8 +1729,9 @@ async function todoMenuTest() {
   assert.ok((await page.evaluate(() => window.getSelection()?.toString() ?? '')).includes('longline1'));
   assert.equal(await page.locator('.todo-card.dragging').count(), 0);
   await expand.click();
-  const collapse = button('Collapse details of My');
+  const collapse = button('Show less details of My');
   assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+  assert.equal(await collapse.textContent(), 'Show less');
   assert.ok((await det.boundingBox())!.height > small + 100);
   assert.equal(await card('My').getAttribute('draggable'), 'true');
   assert.deepEqual(await order(), ['Mx', 'My']); // expanding is not a drag
@@ -1733,12 +1741,26 @@ async function todoMenuTest() {
   await collapse.click();
   await expand.waitFor();
   assert.ok((await det.boundingBox())!.height < 110);
+  // Keyboard: Enter and Space on the focused control toggle it; pressing it does not start a drag.
+  await expand.focus();
+  await page.keyboard.press('Enter');
+  await collapse.waitFor();
+  await page.keyboard.press('Space');
+  await expand.waitFor();
+  const eb = (await expand.boundingBox())!, tb = (await card('Mx').boundingBox())!;
+  await page.mouse.move(eb.x + eb.width / 2, eb.y + eb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(tb.x + 40, tb.y + 10, { steps: 8 });
+  assert.equal(await page.locator('.todo-card.dragging').count(), 0);
+  await page.mouse.up();
+  await expand.waitFor(); // the press toggled nothing by itself being dragged; still collapsed
+  assert.deepEqual(await order(), ['Mx', 'My']);
   // Expanded state is not saved: expand, leave, come back.
   await expand.click();
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
   await button('To-do').click();
-  await button('Expand details of My').waitFor();
+  await button('Show more details of My').waitFor();
   // Clean up.
   for (const t of ['Mx', 'My']) {
     await cardMenu(t, 'Delete');
@@ -1746,6 +1768,141 @@ async function todoMenuTest() {
     await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// Custom to-do columns: add, rename, reorder by mouse and keyboard, delete (cards move to Open), the cap, and many columns at a narrow width.
+async function todoColumnsTest() {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  const names = () => page.locator('.todo-col > .todo-col-head h3').evaluateAll((els) => els.map((e) => (e.firstChild?.textContent ?? '').trim()));
+  const head = (n: string) => page.locator('.todo-col-head', { has: page.locator('h3', { hasText: n }) }).first();
+  const addCol = async (n: string) => { await page.getByLabel('New column name').fill(n); await button('Add column').click(); await page.locator('.todo-col-head h3', { hasText: n }).first().waitFor(); };
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed']);
+  await addCol('Review');
+  await addCol('<b>QA</b>');
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
+  assert.equal(await page.locator('.todo-col-head b').count(), 0); // column names are plain text
+  // A duplicate name is refused with a message, nothing is added.
+  await page.getByLabel('New column name').fill('review');
+  await button('Add column').click();
+  await page.getByRole('alert').filter({ hasText: /already a column/ }).waitFor();
+  await page.getByLabel('New column name').fill('');
+  // A card moves into a custom column with the Move menu, and back.
+  await page.getByLabel('To-do title').fill('Colcard');
+  await button('Add to-do').click();
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Colcard' }).waitFor();
+  const optionTexts = await page.getByLabel('Move Colcard', { exact: true }).locator('option').allInnerTexts();
+  assert.deepEqual(optionTexts, ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
+  await page.getByLabel('Move Colcard', { exact: true }).selectOption({ label: 'Review' });
+  await page.locator('[data-testid=todo-col-row] .todo-title', { hasText: 'Colcard' }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Review to-dos' }).getByText('Colcard').count(), 1);
+  // Real mouse: drag the Review heading in front of Open. (A wide window, so all five columns are on screen at once.)
+  await page.setViewportSize({ width: 1900, height: 1000 });
+  const drag = async (from: string, to: string, side: 'left' | 'right') => {
+    await head(from).scrollIntoViewIfNeeded(); // the board may be below the fold
+    const a = (await head(from).locator('h3').boundingBox())!, t = (await page.getByRole('region', { name: `${to} to-dos` }).boundingBox())!;
+    await page.mouse.move(a.x + 6, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 20, a.y + a.height / 2 + 6, { steps: 4 });
+    await page.mouse.move(side === 'left' ? t.x + 10 : t.x + t.width - 10, t.y + 40, { steps: 10 });
+    await page.locator('.todo-col.col-drop-before, .todo-col.col-drop-after').first().waitFor(); // the drop line shows
+    await page.mouse.up();
+  };
+  await drag('Review', 'Open', 'left');
+  await page.waitForFunction(() => document.querySelector('.todo-col-head h3')?.firstChild?.textContent?.trim() === 'Review');
+  assert.deepEqual(await names(), ['Review', 'Open', 'In progress', 'Completed', '<b>QA</b>']);
+  assert.equal(await page.getByRole('region', { name: 'Review to-dos' }).getByText('Colcard').count(), 1); // its card went with it
+  await drag('Review', 'Completed', 'right'); // a built-in column may be passed too
+  await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[3]?.firstChild?.textContent?.trim() === 'Review');
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // The order is saved: leave and come back.
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.locator('.todo-col-head h3', { hasText: 'Review' }).waitFor();
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
+  // Keyboard: Alt+Left / Alt+Right on a focused heading; focus stays on it.
+  await head('Review').focus();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[2]?.firstChild?.textContent?.trim() === 'Review');
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Review', 'Completed', '<b>QA</b>']);
+  await page.waitForFunction(() => (document.activeElement as HTMLElement | null)?.classList.contains('todo-col-head') && document.activeElement?.textContent?.startsWith('Review'));
+  await page.keyboard.press('Alt+ArrowRight');
+  await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[3]?.firstChild?.textContent?.trim() === 'Review');
+  await page.keyboard.press('Alt+ArrowRight'); // QA is last: Review goes to the end
+  await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[4]?.firstChild?.textContent?.trim() === 'Review');
+  await page.keyboard.press('Alt+ArrowRight'); // already last: nothing happens
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', '<b>QA</b>', 'Review']);
+  // The column menu: move left/right, rename, delete (custom only).
+  await button('Actions for column Open').click();
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Move right']); // built-in: no Rename or Delete, and no Move left on the first
+  await page.keyboard.press('Escape');
+  await button('Actions for column Review').click();
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Move left', 'Rename', 'Delete']);
+  await page.getByRole('menuitem', { name: 'Move column Review left' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[3]?.firstChild?.textContent?.trim() === 'Review');
+  await button('Actions for column Review').click();
+  await page.getByRole('menuitem', { name: 'Rename column Review' }).click();
+  const rename = page.getByRole('dialog', { name: 'Rename column' });
+  await rename.getByLabel('Name').fill('open');
+  await rename.getByRole('button', { name: 'Save' }).click();
+  await rename.getByRole('alert').waitFor(); // a built-in name is taken
+  await rename.getByLabel('Name').fill('Checking');
+  await rename.getByRole('button', { name: 'Save' }).click();
+  await rename.waitFor({ state: 'detached' });
+  await page.locator('.todo-col-head h3', { hasText: 'Checking' }).waitFor();
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Checking', '<b>QA</b>']);
+  assert.equal(await page.getByRole('region', { name: 'Checking to-dos' }).getByText('Colcard').count(), 1);
+  // Delete: asks first, and says what happens to the cards; cancel changes nothing.
+  await button('Actions for column Checking').click();
+  await page.getByRole('menuitem', { name: 'Delete column Checking' }).click();
+  const del = page.getByRole('dialog', { name: 'Delete column' });
+  assert.match(await del.innerText(), /Its 1 to-do will move to the bottom of Open/);
+  await del.getByRole('button', { name: 'Cancel' }).click();
+  await del.waitFor({ state: 'detached' });
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Checking', '<b>QA</b>']);
+  await button('Actions for column Checking').click();
+  await page.getByRole('menuitem', { name: 'Delete column Checking' }).click();
+  await del.getByRole('button', { name: 'Delete column' }).click();
+  await page.locator('.todo-col-head h3', { hasText: 'Checking' }).waitFor({ state: 'detached' });
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', '<b>QA</b>']);
+  await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Colcard' }).waitFor(); // the card is in Open, not deleted
+  // The cap: 10 columns, then the form is off.
+  for (let i = 1; (await names()).length < 10; i++) await addCol(`Extra ${i}`);
+  assert.equal(await page.getByLabel('New column name').isDisabled(), true);
+  assert.equal(await button('Add column').isDisabled(), true);
+  // Many columns at 760px: the board scrolls inside itself; the page does not.
+  for (const w of [760, 1600]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    const m = await page.evaluate(() => {
+      const board = document.querySelector<HTMLElement>('[data-testid=todo-board]')!, todos = document.querySelector<HTMLElement>('.todos')!, de = document.documentElement;
+      return { boardScroll: board.scrollWidth > board.clientWidth, boardRight: board.getBoundingClientRect().right, win: window.innerWidth, todosOver: todos.scrollWidth - todos.clientWidth, pageOver: de.scrollWidth - de.clientWidth, overflowX: getComputedStyle(board).overflowX };
+    });
+    assert.equal(m.overflowX, 'auto');
+    assert.ok(m.boardScroll, `ten columns need sideways scrolling at ${w}px`);
+    assert.ok(m.boardRight <= m.win + 1 && m.todosOver <= 0 && m.pageOver <= 0, `page overflows at ${w}px: ${JSON.stringify(m)}`);
+    await shot(`todo-columns-${w}`);
+  }
+  await page.setViewportSize({ width: 760, height: 800 });
+  await page.evaluate(() => { document.querySelector('[data-testid=todo-board]')!.scrollLeft = 100000; });
+  await page.getByRole('region', { name: 'Extra 6 to-dos' }).scrollIntoViewIfNeeded();
+  assert.ok(await page.getByRole('region', { name: 'Extra 6 to-dos' }).isVisible());
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Clean up: delete every custom column and the card.
+  for (let n = (await names()).length; n > 3; n--) {
+    const custom = (await names()).slice(3).find(() => true)!;
+    await button(`Actions for column ${custom}`).click();
+    await page.getByRole('menuitem', { name: `Delete column ${custom}` }).click();
+    await page.getByRole('dialog', { name: 'Delete column' }).getByRole('button', { name: 'Delete column' }).click();
+    await page.locator('.todo-col-head h3', { hasText: custom }).first().waitFor({ state: 'detached' });
+  }
+  assert.deepEqual(await names(), ['Open', 'In progress', 'Completed']);
+  await cardMenu('Colcard', 'Delete');
+  await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.locator('.todo-title', { hasText: /^Colcard$/ }).waitFor({ state: 'detached' });
 }
 
 // ---- Project files ----

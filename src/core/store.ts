@@ -3,8 +3,9 @@ import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
   FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
-  PermissionSet, Project, ProjectFileInfo, Todo, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
+  PermissionSet, Project, ProjectFileInfo, Todo, TodoColumn, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
+import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
 
 type Row = Record<string, any>;
 
@@ -448,11 +449,68 @@ export class Store {
   private nextTodoPosition(projectId: string, status: TodoStatus): number {
     return (this.one('SELECT COALESCE(MAX(position), -1) + 1 p FROM todos WHERE project_id = ? AND status = ?', projectId, status)!.p as number);
   }
-  /** Open ones by position, then in progress by position, then done ones, newest completed first. */
+  /** The project's columns in display order. A project that has none yet gets the three built-in ones. */
+  listTodoColumns(projectId: string): TodoColumn[] {
+    let rows = this.all('SELECT * FROM todo_columns WHERE project_id = ? ORDER BY position', projectId);
+    if (rows.length === 0) {
+      this.db.transaction(() => ([['open', 'Open'], ['in_progress', 'In progress'], ['done', 'Completed']] as const).forEach(([id, name], n) =>
+        this.exec('INSERT OR IGNORE INTO todo_columns (project_id, id, name, position, builtin) VALUES (?,?,?,?,1)', projectId, id, name, n)))();
+      rows = this.all('SELECT * FROM todo_columns WHERE project_id = ? ORDER BY position', projectId);
+    }
+    return rows.map((r) => ({ id: r.id, name: r.name, builtin: !!r.builtin }));
+  }
+  private requireColumn(projectId: string, id: string): TodoColumn {
+    const c = this.listTodoColumns(projectId).find((x) => x.id === id);
+    if (!c) throw new Error('That column no longer exists.');
+    return c;
+  }
+  private checkColumnName(projectId: string, name: string, exceptId?: string): string {
+    const n = name.trim();
+    if (!n) throw new Error('Give the column a name.');
+    if (n.length > MAX_TODO_COLUMN_NAME) throw new Error(`A column name can have at most ${MAX_TODO_COLUMN_NAME} characters.`);
+    if (/[\u0000-\u001f\u007f]/.test(n)) throw new Error('A column name cannot contain control characters or line breaks.');
+    if (this.listTodoColumns(projectId).some((c) => c.id !== exceptId && c.name.toLowerCase() === n.toLowerCase())) throw new Error(`There is already a column called “${n}”.`);
+    return n;
+  }
+  addTodoColumn(projectId: string, name: string): TodoColumn[] {
+    const cols = this.listTodoColumns(projectId);
+    if (cols.length >= MAX_TODO_COLUMNS) throw new Error(`A project can have at most ${MAX_TODO_COLUMNS} columns.`);
+    const n = this.checkColumnName(projectId, name);
+    this.exec('INSERT INTO todo_columns (project_id, id, name, position, builtin) VALUES (?,?,?,?,0)', projectId, `c_${randomUUID()}`, n, cols.length);
+    return this.listTodoColumns(projectId);
+  }
+  renameTodoColumn(projectId: string, id: string, name: string): TodoColumn[] {
+    if (this.requireColumn(projectId, id).builtin) throw new Error('The built-in columns cannot be renamed.');
+    this.exec('UPDATE todo_columns SET name = ? WHERE project_id = ? AND id = ?', this.checkColumnName(projectId, name, id), projectId, id);
+    return this.listTodoColumns(projectId);
+  }
+  /** ids must be exactly the project's columns, each once. */
+  reorderTodoColumns(projectId: string, ids: string[]): TodoColumn[] {
+    const have = this.listTodoColumns(projectId).map((c) => c.id);
+    if (new Set(ids).size !== ids.length || ids.length !== have.length || ids.some((i) => !have.includes(i))) throw new Error('The list must contain exactly the columns of this project, each once.');
+    this.db.transaction(() => ids.forEach((i, n) => this.exec('UPDATE todo_columns SET position = ? WHERE project_id = ? AND id = ?', n, projectId, i)))();
+    return this.listTodoColumns(projectId);
+  }
+  /** Deletes a custom column. Its to-dos move to the bottom of Open, in their order; none is deleted. */
+  deleteTodoColumn(projectId: string, id: string): TodoColumn[] {
+    if (this.requireColumn(projectId, id).builtin) throw new Error('The built-in columns cannot be deleted.');
+    this.db.transaction(() => {
+      let pos = this.nextTodoPosition(projectId, 'open');
+      for (const r of this.all('SELECT id FROM todos WHERE project_id = ? AND status = ? ORDER BY position, rowid', projectId, id)) {
+        this.exec("UPDATE todos SET status = 'open', done = 0, completed_at = NULL, position = ? WHERE id = ?", pos++, r.id);
+      }
+      this.exec('DELETE FROM todo_columns WHERE project_id = ? AND id = ?', projectId, id);
+      this.listTodoColumns(projectId).forEach((c, n) => this.exec('UPDATE todo_columns SET position = ? WHERE project_id = ? AND id = ?', n, projectId, c.id));
+    })();
+    return this.listTodoColumns(projectId);
+  }
+  /** By column position (and by position inside a column); done ones newest completed first. */
   listTodos(projectId: string): Todo[] {
+    const order = new Map(this.listTodoColumns(projectId).map((c, n) => [c.id, n]));
     return this.all(
-      `SELECT * FROM todos WHERE project_id = ? ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
-       CASE WHEN status != 'done' THEN position END ASC, completed_at DESC, rowid DESC`, projectId).map((r) => this.todoFrom(r));
+      `SELECT * FROM todos WHERE project_id = ? ORDER BY CASE WHEN status = 'done' THEN 1 ELSE 0 END,
+       CASE WHEN status != 'done' THEN position END ASC, completed_at DESC, rowid DESC`, projectId)
+      .map((r) => this.todoFrom(r)).sort((a, b) => (order.get(a.status) ?? 99) - (order.get(b.status) ?? 99));
   }
   getTodo(id: string): Todo {
     const r = this.one('SELECT * FROM todos WHERE id = ?', id);
@@ -477,10 +535,12 @@ export class Store {
     this.exec('DELETE FROM todos WHERE id = ?', id);
   }
   /** ids must be exactly the project's to-dos in that column (open by default). Only items that actually move are marked as changed by `by`. */
-  reorderTodos(projectId: string, ids: string[], status: 'open' | 'in_progress' = 'open', by: string | null = null): Todo[] {
+  reorderTodos(projectId: string, ids: string[], status: TodoStatus = 'open', by: string | null = null): Todo[] {
+    if (status === 'done') throw new Error('The Completed column is ordered by completion time and cannot be reordered.');
+    const colName = this.requireColumn(projectId, status).name;
     const before = this.listTodos(projectId).filter((t) => t.status === status).map((t) => t.id);
     if (new Set(ids).size !== ids.length) throw new Error('A to-do is listed twice.');
-    if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the ${status === 'open' ? 'open' : 'in-progress'} to-dos of this project.`);
+    if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the to-dos of the “${colName}” column of this project.`);
     this.db.transaction(() => ids.forEach((i, n) => {
       this.exec('UPDATE todos SET position = ? WHERE id = ?', n, i);
       if (before[n] !== i) this.exec('UPDATE todos SET last_changed_agent = ? WHERE id = ?', by, i);
@@ -490,6 +550,7 @@ export class Store {
   /** Moves to the bottom of the target column; moving to done records the time. */
   setTodoStatus(id: string, status: TodoStatus, by: string | null = null): Todo {
     const t = this.getTodo(id);
+    this.requireColumn(t.projectId, status);
     if (t.status === status) return t;
     if (status === 'done') this.exec('UPDATE todos SET status = ?, done = 1, completed_at = ?, last_changed_agent = ? WHERE id = ?', status, Date.now(), by, id);
     else this.exec('UPDATE todos SET status = ?, done = 0, completed_at = NULL, position = ?, last_changed_agent = ? WHERE id = ?', status, this.nextTodoPosition(t.projectId, status), by, id);

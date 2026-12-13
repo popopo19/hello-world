@@ -167,6 +167,11 @@ export function createHandlers(app: Orchestrator, opts: {
     todoMove: (...a) => { const [r] = todoSchemas.move.parse(a); return thenChanged(store.setTodoStatus(r.id, r.status)); },
     todoComplete: (...a) => thenChanged(store.completeTodo(todoSchemas.one.parse(a)[0])),
     todoReopen: (...a) => thenChanged(store.reopenTodo(todoSchemas.one.parse(a)[0])),
+    todoColumns: (...a) => store.listTodoColumns(real(todoSchemas.list.parse(a)[0])),
+    todoColumnAdd: (...a) => { const [r] = todoSchemas.columnAdd.parse(a); return thenChanged(store.addTodoColumn(real(r.projectId), r.name)); },
+    todoColumnRename: (...a) => { const [r] = todoSchemas.columnRename.parse(a); return thenChanged(store.renameTodoColumn(real(r.projectId), r.id, r.name)); },
+    todoColumnReorder: (...a) => { const [r] = todoSchemas.columnReorder.parse(a); return thenChanged(store.reorderTodoColumns(real(r.projectId), r.ids)); },
+    todoColumnDelete: (...a) => { const [r] = todoSchemas.columnDelete.parse(a); return thenChanged(store.deleteTodoColumn(real(r.projectId), r.id)); },
     projectFilesList: (...a) => app.projectFiles.overview(real(projectFileSchemas.list.parse(a)[0])),
     projectFilesAdd: async (...a) => {
       const [projectId] = projectFileSchemas.add.parse(a);
