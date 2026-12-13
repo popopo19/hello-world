@@ -438,3 +438,26 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .usage-bar .stat small { color: var(--soft); margin-right: 2px; }
 .usage-bar .stat[data-near] { color: var(--wait); font-weight: 600; }
 @media (max-width: 900px) { .usage-bar { justify-content: flex-start; margin-left: 0; } }
+
+/* ---- Side panel: collapse to a narrow rail (keep this block together) ---- */
+.side .letter { display: none; }
+.side .rail-toggle { margin-top: auto; }
+.shell:has(.side[data-rail=true]) { grid-template-columns: 60px minmax(0, 1fr); }
+.side[data-rail=true] { padding: 20px 8px; align-items: stretch; overflow-x: hidden; }
+.side[data-rail=true] .brand { padding: 0 0 16px; text-align: center; }
+.side[data-rail=true] .side-head { font-size: 0; height: 1px; padding: 0; margin: 12px 8px; background: var(--line); }
+.side[data-rail=true] .nav { position: relative; justify-content: center; padding: 7px 0; }
+.side[data-rail=true] .txt, .side[data-rail=true] .clip.project { display: none; }
+.side[data-rail=true] .lab { gap: 0; }
+.side .letter::before { content: attr(data-letter); }
+.side[data-rail=true] .letter { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--pick); color: var(--ink); font-size: 12px; font-weight: 600; }
+.side[data-rail=true] .nav[aria-current=true] .letter { background: var(--line-strong); }
+.side[data-rail=true] .dot { position: absolute; top: 4px; right: 8px; }
+.side[data-rail=true] .badge { position: absolute; top: 0; right: 2px; min-width: 16px; padding: 0 4px; line-height: 16px; font-size: 10px; }
+.side[data-rail=true] .plus { font-size: 16px; line-height: 24px; }
+
+/* ---- Copy button on code blocks (keep this block together) ---- */
+.md .codeblock { position: relative; }
+.md .codeblock .copy { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--soft); border-radius: var(--r-sm); }
+.md .codeblock .copy:hover { color: var(--ink); }
+.md .codeblock .copy .ico { color: inherit; }
