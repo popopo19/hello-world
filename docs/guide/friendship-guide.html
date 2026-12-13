@@ -171,7 +171,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-fill" x="200" y="10" width="240" height="90" rx="8"/>
 <text class="f-text" x="320" y="34" text-anchor="middle">Dashboard (home)</text>
 <text class="f-small" x="212" y="56">Approvals, running projects</text>
-<text class="f-small" x="212" y="72">and agents, usage,</text>
+<text class="f-small" x="212" y="72">and agents, tasks, usage,</text>
 <text class="f-small" x="212" y="88">local models card</text>
 <rect class="f-box" x="470" y="10" width="240" height="90" rx="8"/>
 <text class="f-text" x="590" y="34" text-anchor="middle">Library, Usage, Settings</text>
@@ -181,11 +181,11 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-ok" x="200" y="130" width="510" height="110" rx="8"/>
 <text class="f-text" x="455" y="154" text-anchor="middle">Project page</text>
 <text class="f-small" x="212" y="178">Team and agents (Activity, Changes, Memory, Identity tabs)</text>
-<text class="f-small" x="212" y="198">Calls, To-do, Files, Project doc</text>
+<text class="f-small" x="212" y="198">Calls, Tasks, Files, Project doc</text>
 <text class="f-small" x="212" y="218">YOLO switch, Add agent/s</text>
 <rect class="f-box" x="200" y="260" width="510" height="60" rx="8"/>
 <text class="f-text" x="455" y="284" text-anchor="middle">Standalone agent page</text>
-<text class="f-small" x="212" y="304">One agent in a plain folder: no branches, doc, to-dos, files or team</text>
+<text class="f-small" x="212" y="304">One agent in a plain folder: no branches, doc, tasks, files or team</text>
 <path class="f-line" d="M160 160 H200"/>
 <path class="f-line" d="M160 230 H200"/>
 </svg>
@@ -196,7 +196,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <section id="hi-dashboard">
 <h2>Dashboard, library, usage, settings</h2>
 <ul>
-<li><b>Dashboard</b> is where the window opens. Sections: Approvals, Running (projects, agents up), Usage, and a read-only "Local models" card. There is no separate Approvals page.</li>
+<li><b>Dashboard</b> is where the window opens. Sections: Approvals, Running (projects, agents up), Tasks (Open and In progress tasks of all projects, with an Add task button), Usage, and a read-only "Local models" card. There is no separate Approvals page.</li>
 <li>Agent activity on the Dashboard shows status only.</li>
 <li><b>Agent library</b>: templates (name, description, instructions, runtime, model, budget, permissions), earlier versions, Duplicate, and teams.</li>
 <li><b>Usage</b>: spend per project and agent, and project budgets. A budget warning comes at 80%.</li>
@@ -212,7 +212,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
 <li>One "Add agent/s" button, with an Agents tab and a Team tab. A team member is an independent copy of a template.</li>
 <li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
-<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>To-do</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
+<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
 <li>The chat, calls and project doc use the full window width.</li>
 </ul>
@@ -224,7 +224,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Agents that belong to no project: no repo, no branches, no worktree.</li>
 <li>Each works in its own folder: an app-made one, or an existing folder you pick (never deleted, never shared).</li>
 <li>Refused folders: the home folder, a login folder, the app data folder, a project repo.</li>
-<li>No project doc, to-dos, files, Changes tab, team, or calls with other agents. A standalone agent cannot be granted those.</li>
+<li>No project doc, tasks, files, Changes tab, team, or calls with other agents. A standalone agent cannot be granted those.</li>
 <li>"Blank agent": no template, no memory, nothing granted.</li>
 <li>Listed in the side panel under "Standalone agents".</li>
 </ul>
@@ -325,7 +325,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <!-- TOC:how-b -->
 <li><a href="#hb-nav">Sidebar and screens</a></li>
 <li><a href="#hb-dash">Dashboard</a></li>
-<li><a href="#hb-todo">To-do board</a></li>
+<li><a href="#hb-todo">Tasks</a></li>
 <li><a href="#hb-files">Project files</a></li>
 <li><a href="#hb-usage">Usage and budgets</a></li>
 <li><a href="#hb-settings">Settings and keys</a></li>
@@ -985,7 +985,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Inside a project</h3>
 <ul>
 <li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete), then <b>+ Add agent/s</b>.</li>
-<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>To-do</b>, <b>Files</b>, <b>Project doc</b>.</li>
+<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project doc</b>.</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
 <li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
 </ul>
@@ -1014,7 +1014,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-box" x="300" y="149" width="220" height="36" rx="6"/>
 <text class="f-text" x="310" y="164">Settings</text><text class="f-small" x="310" y="178">theme, keys, Ollama, limits</text>
 <rect class="f-box" x="300" y="185" width="220" height="60" rx="6"/>
-<text class="f-text" x="310" y="204">Project page</text><text class="f-small" x="310" y="220">agents list; Calls, To-do, Files,</text><text class="f-small" x="310" y="234">Project doc</text>
+<text class="f-text" x="310" y="204">Project page</text><text class="f-small" x="310" y="220">agents list; Calls, Tasks, Files,</text><text class="f-small" x="310" y="234">Project doc</text>
 <rect class="f-box" x="300" y="268" width="220" height="44" rx="6"/>
 <text class="f-text" x="310" y="286">Standalone agent page</text><text class="f-small" x="310" y="302">Activity, Memory, Identity</text>
 
@@ -1058,9 +1058,9 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Two columns, <b>Open</b> and <b>In progress</b>, with the tasks of every project. Each row shows the task title and its project name; click it to open that project's Tasks page. Completed tasks and custom columns are not shown.</li>
 <li>Order: projects in project order; inside a project, the priority order you set on its Tasks page.</li>
-<li>Each column shows 10 tasks, then "Showing 10 of N" with Show more / Show fewer.</li>
-<li><b>Add task</b> (top right of the card): pick a project (the last one you used is remembered; the first by default), a title (up to 200 characters) and optional details (up to 5000). The task starts Open, at the bottom. A project holds at most 500 tasks; when full you get an error and nothing is added. With no projects the button is off.</li>
-<li>It updates when tasks change elsewhere. Dragging, editing, deleting and moving are done on the project's Tasks page. Window only: agents have no tool for this.</li>
+<li>Each column shows 10 tasks at first, with a "Showing 10 of N" note and a "Show N more tasks" / "Show fewer tasks" button (not saved).</li>
+<li><b>Add task</b> (top right of the card): pick a project (the last one you used is remembered; the first by default), a title (up to 200 characters) and optional details (up to 5000, Markdown). The task starts at the bottom of Open. A project holds at most 500 tasks; when full you get an error and nothing is added. With no projects the button is off.</li>
+<li>It updates live: it reloads whenever the app reports a change. Dragging, editing, deleting and moving are done on the project's Tasks page. Window only: agents have no tool for this.</li>
 </ul>
 <h3>Local models (read-only)</h3>
 <ul>
@@ -1077,8 +1077,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </section>
 
 <section id="hb-todo">
-<h2>To-do board</h2>
-<p>Each project has a <b>To-do</b> tab (in the Project list). It is the user's own board. Agents can use it only through permissions.</p>
+<h2>Tasks</h2>
+<p>Each project has a <b>Tasks</b> tab (in the Project list). It is the user's own board. Agents can use it only through permissions. The agent tools (<code>read_todos</code> and the others), the permission ids and the database table keep the old "todo" name inside the app.</p>
 <h3>Columns</h3>
 <ul>
 <li>Three built-in columns: <b>Open</b>, <b>In progress</b>, <b>Completed</b>.</li>
@@ -1087,7 +1087,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Reorder columns by dragging a column heading, or focus it and press Alt+Left / Alt+Right, or use the column menu (Move left, Move right).</li>
 <li>The column "⋯" menu: Move left, Move right, Rename, Delete column.</li>
 <li>On built-in columns Rename is not offered and Delete column is disabled, with the hint <b>"Built-in column"</b>.</li>
-<li>Deleting your own column asks first. Its cards move to the bottom of Open. No to-do is deleted.</li>
+<li>Deleting your own column asks first. Its cards move to the bottom of Open. No task is deleted.</li>
 </ul>
 <h3>Cards</h3>
 <ul>
@@ -1096,13 +1096,13 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Long details collapse to a 4-line preview with <b>Show more</b> / <b>Show less</b>.</li>
 <li>Completed cards say "Completed &lt;when&gt;". A card an agent changed says <b>"Last changed by &lt;agent&gt;"</b>.</li>
 <li>Each column shows <b>10 cards</b> at first ("Showing 10 of N"). A button says "Show N more cards" / "Show fewer cards". This is per column and not saved. Moving a card into a column opens it fully so the card stays visible.</li>
-<li>At most <b>500 to-dos</b> per project.</li>
+<li>At most <b>500 tasks</b> per project.</li>
 </ul>
 <h3>The "⋯" menu</h3>
 <ul>
 <li>Each card has a "⋯" button with two items: <b>Edit</b> (title, details, status dropdown) and <b>Delete</b> (asks first, "This cannot be undone").</li>
-<li>The card button sits at the <b>top right</b> of the card, and the column button at the right end of the column heading. Neither has a border.</li>
-<li>The "⋯" buttons on cards and column headings are <b>invisible until you hover</b> the card or heading, or focus it with the keyboard, or open the menu. On touch screens (no hover) they are always visible.</li>
+<li>The "⋯" button sits at the <b>top right</b> of each card and at the right end of each column heading. It has no border (just the three dots).</li>
+<li>It shows only on <b>hover</b>, on <b>keyboard focus</b>, or while its menu is open. On touch screens (no hover) it is always visible.</li>
 <li>The menu opens on the page itself, so no column or scroll area clips it. It opens upwards if there is no room below. Arrow keys, Home, End, Escape and Tab work as in any menu.</li>
 </ul>
 <h3>Moving cards</h3>
@@ -1116,20 +1116,20 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>If a move fails, a message says where the card is now.</li>
 </ul>
 <figure>
-<svg viewBox="0 0 760 270" role="img" aria-label="The to-do board with its columns and ways to move a card">
+<svg viewBox="0 0 760 270" role="img" aria-label="The Tasks board with its columns and ways to move a card; the three-dots menu button sits at the top right of each card and column heading">
 <rect class="f-box" x="10" y="6" width="175" height="170" rx="8"/>
 <rect class="f-fill" x="10" y="6" width="175" height="30" rx="8"/><text class="f-text" x="22" y="26">Open</text><text class="f-small" x="165" y="26">⋯</text>
-<rect class="f-box" x="20" y="46" width="155" height="34" rx="5"/><text class="f-small" x="160" y="67">⋯</text><text class="f-text" x="30" y="67">Card title</text>
-<rect class="f-box" x="20" y="88" width="155" height="34" rx="5"/><text class="f-small" x="160" y="109">⋯</text><text class="f-text" x="30" y="109">Card title</text>
+<rect class="f-box" x="20" y="46" width="155" height="34" rx="5"/><text class="f-small" x="162" y="60">⋯</text><text class="f-text" x="30" y="67">Card title</text>
+<rect class="f-box" x="20" y="88" width="155" height="34" rx="5"/><text class="f-small" x="162" y="102">⋯</text><text class="f-text" x="30" y="109">Card title</text>
 <rect class="f-box" x="20" y="136" width="155" height="26" rx="5"/><text class="f-small" x="30" y="153">Show 4 more cards</text>
 
 <rect class="f-box" x="195" y="6" width="175" height="170" rx="8"/>
 <rect class="f-fill" x="195" y="6" width="175" height="30" rx="8"/><text class="f-text" x="207" y="26">In progress</text><text class="f-small" x="350" y="26">⋯</text>
-<rect class="f-box" x="205" y="46" width="155" height="34" rx="5"/><text class="f-small" x="345" y="67">⋯</text><text class="f-text" x="215" y="67">Card title</text>
+<rect class="f-box" x="205" y="46" width="155" height="34" rx="5"/><text class="f-small" x="347" y="60">⋯</text><text class="f-text" x="215" y="67">Card title</text>
 
 <rect class="f-box" x="380" y="6" width="175" height="170" rx="8"/>
 <rect class="f-ok" x="380" y="6" width="175" height="30" rx="8"/><text class="f-text" x="392" y="26">Completed</text><text class="f-small" x="462" y="26">newest first</text><text class="f-small" x="535" y="26">⋯</text>
-<rect class="f-box" x="390" y="46" width="155" height="34" rx="5"/><text class="f-small" x="530" y="67">⋯</text><text class="f-text" x="400" y="67">Done card</text>
+<rect class="f-box" x="390" y="46" width="155" height="34" rx="5"/><text class="f-small" x="532" y="60">⋯</text><text class="f-text" x="400" y="67">Done card</text>
 
 <rect class="f-box" x="565" y="6" width="185" height="170" rx="8"/>
 <rect class="f-box" x="565" y="6" width="185" height="30" rx="8"/><text class="f-text" x="577" y="26">Your columns</text>
@@ -1151,10 +1151,10 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </figure>
 <h3>What agents can do</h3>
 <ul>
-<li><code>read_todos</code> (permission <b>Read to-dos</b>): returns the columns (with ids) and the cards. The text is marked as written by the user, as data, not instructions.</li>
-<li>Four more tools behind a separate permission <b>Edit to-dos</b>: <code>add_todo</code> (to the bottom of Open), <code>edit_todo</code> (title, details), <code>set_todo_status</code> (move to any column, including your own), <code>reorder_todos</code> (order within a column).</li>
+<li><code>read_todos</code> (permission <b>Read tasks</b>): returns the columns (with ids) and the cards. The text is marked as written by the user, as data, not instructions.</li>
+<li>Four more tools behind a separate permission <b>Edit tasks</b>: <code>add_todo</code> (to the bottom of Open), <code>edit_todo</code> (title, details), <code>set_todo_status</code> (move to any column, including your own), <code>reorder_todos</code> (order within a column).</li>
 <li>Both permissions are Always / Ask / Never. Nothing is granted by default, so the first use asks you. The approval shows the agent's full text (up to 200 and 5000 characters).</li>
-<li><span class="cannot">Agents cannot</span> delete to-dos, and cannot add, rename, move or delete columns. Delete is user-only.</li>
+<li><span class="cannot">Agents cannot</span> delete tasks, and cannot add, rename, move or delete columns. Delete is user-only.</li>
 <li>Standalone agents have no board; the tools are not offered to them.</li>
 <li>When an agent changes a card, it shows "Last changed by &lt;agent&gt;".</li>
 <li>The same limits apply as in the window (title 200, details 5000, 500 per project).</li>
@@ -1397,7 +1397,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>What they lack</h3>
 <ul>
-<li>No project doc, to-do board or Files tab, no Changes tab (no commit or merge), no team, no calls to other agents, no project budget.</li>
+<li>No project doc, Tasks or Files tab, no Changes tab (no commit or merge), no team, no calls to other agents, no project budget.</li>
 <li>Project-only tools are blocked by the gate even when granted or under YOLO, and are not offered to them.</li>
 <li>They still have <code>ask_user</code>.</li>
 </ul>
@@ -1594,7 +1594,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Capability list (<code>src/shared/types.ts</code>): <code>read_files</code>, <code>read_project</code>, <code>read_extra</code>, <code>write_files</code>, <code>run_commands</code>, <code>network</code>, <code>git_commit</code>, <code>read_default_branch</code>, <code>merge</code>, <code>list_agents</code>, <code>ask_agent</code>, <code>assign_task</code>, <code>get_task_status</code>, <code>remember</code>, <code>recall</code>, <code>edit_memory</code>, <code>update_project_doc</code>, <code>read_todos</code>, <code>read_project_files</code>, <code>write_project_files</code>, <code>edit_todos</code>.</li>
 <li><code>read_file</code>, <code>write_file</code>, <code>edit_file</code> and <code>list_files</code> from this server are for places outside the agent's own folder (extra access) unless the runtime has no file tools of its own (the built-in one).</li>
-<li>Results from other agents, memory, to-dos and files are marked as data, not instructions.</li>
+<li>Results from other agents, memory, tasks and files are marked as data, not instructions.</li>
 </ul>
 </section>
 
