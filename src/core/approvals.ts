@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Store } from './store';
-import type { ApprovalDecision, ApprovalRequest } from '../shared/types';
+import type { AgentQuestion, ApprovalDecision, ApprovalRequest } from '../shared/types';
+import { validAnswers } from './questions';
 
 type NewRequest = Pick<ApprovalRequest, 'kind' | 'projectId' | 'instanceId' | 'runId' | 'summary' | 'reason' | 'payload'>;
 interface Pending { request: ApprovalRequest; settle: (d: ApprovalDecision, cancelled: boolean) => void }
@@ -35,7 +36,13 @@ export class Approvals extends EventEmitter<{
   resolve(id: string, decision: ApprovalDecision): void {
     if (!this.pending.has(id)) throw new Error('This request has already been resolved.');
     // "queue" counts as approved, so it must never reach a request that does not know what it means.
-    const { kind } = this.pending.get(id)!.request;
+    const { kind, payload } = this.pending.get(id)!.request;
+    // A question is answered with answers (never auto, never by YOLO) or declined; nothing else fits it.
+    if (kind === 'question') {
+      if (decision.approved && (decision.scope !== 'once' || decision.auto || !validAnswers(payload.questions as AgentQuestion[], decision.answers))) {
+        throw new Error('That answer does not fit this question.');
+      }
+    } else if (decision.approved && decision.answers) throw new Error('That answer does not fit this request.');
     if (decision.approved && decision.scope !== 'once' && (decision.scope === 'queue') !== (kind === 'interrupt')) {
       throw new Error('That answer does not fit this request.');
     }

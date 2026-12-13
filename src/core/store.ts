@@ -515,7 +515,8 @@ export class Store {
     const id = randomUUID();
     const createdAt = Date.now();
     this.exec('INSERT INTO approval_requests (id, kind, project_id, instance_id, run_id, summary, reason, payload, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-      id, a.kind, a.projectId, a.instanceId, a.runId, a.summary, a.reason, JSON.stringify(a.payload), createdAt);
+      // The table's CHECK list predates questions (it cannot be changed in place): a question is stored as 'permission' and read back by its payload.
+      id, a.kind === 'question' ? 'permission' : a.kind, a.projectId, a.instanceId, a.runId, a.summary, a.reason, JSON.stringify(a.payload), createdAt);
     return { ...a, id, status: 'pending', createdAt, resolvedAt: null };
   }
   resolveApproval(id: string, status: ApprovalStatus, decision: unknown): void {
@@ -523,7 +524,7 @@ export class Store {
   }
   listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
     return this.all('SELECT * FROM approval_requests WHERE ? IS NULL OR status = ? ORDER BY created_at', status ?? null, status ?? null).map((r) => ({
-      id: r.id, kind: r.kind, projectId: r.project_id, instanceId: r.instance_id, runId: r.run_id, summary: r.summary,
+      id: r.id, kind: r.kind === 'permission' && 'questions' in JSON.parse(r.payload) ? 'question' : r.kind, projectId: r.project_id, instanceId: r.instance_id, runId: r.run_id, summary: r.summary,
       reason: r.reason, payload: JSON.parse(r.payload), status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at,
     }));
   }

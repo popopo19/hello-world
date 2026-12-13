@@ -1,5 +1,5 @@
 import type {
-  AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
+  AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -62,6 +62,8 @@ export interface Api {
   listRuns(agentId: string): Run[];
   runEvents(runId: string): StoredEvent[];
   resolveApproval(id: string, decision: ApprovalDecision): void;
+  /** Answers an agent's ask_user question (one answer per question); null declines it. Window only. */
+  answerQuestion(id: string, answers: QuestionAnswer[] | null): void;
   callTimeline(projectId: string): CallTimeline;
   listMemory(agentId: string): MemoryEntry[];
   updateMemory(agentId: string, id: string, text: string): void;
