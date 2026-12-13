@@ -1,10 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { perms, setup, withTools } from './helpers';
+import { perms, setup, sh, withTools } from './helpers';
 
-// merge_branch with a target. The core pieces (checkMergeTarget, mergeInto, project.mergeTargets) belong to other
-// branches, so they are stood in for here; this file tests the tool, the gate and the audit log.
+// merge_branch with a target: the tool, the gate and the audit log. checkMergeTarget is real; mergeInto is stubbed
+// except in the "real git" tests at the end.
 async function scenario(o: { permissions?: ReturnType<typeof perms>; yolo?: boolean; allowList?: string[]; target?: string }) {
   const calls: string[] = [];
   let result = { text: '', isError: false };
@@ -16,17 +16,14 @@ async function scenario(o: { permissions?: ReturnType<typeof perms>; yolo?: bool
     }),
   });
   const ws = s.app.workspaces as any;
-  ws.checkMergeTarget = async (_p: unknown, target: string) => {
-    calls.push(`check ${target}`);
-    if (target === 'main' || target === 'protected') throw new Error(`${target} is protected and cannot be a merge target.`);
-  };
+  // checkMergeTarget is real; only the merge itself is stubbed here (the real one is tested below).
   ws.mergeInto = async (_p: unknown, _b: string, target: string) => {
     calls.push(`mergeInto ${target}`);
     return { oldHead: '1111111111111111', newHead: '2222222222222222', files: Array.from({ length: 60 }, (_, i) => `f${i}.txt`), totalFiles: 60, mode: 'fast-forward' };
   };
-  const store = s.app.store as any;
-  const getProject = store.getProject.bind(store);
-  store.getProject = (id: string) => ({ ...getProject(id), mergeTargets: o.allowList ?? [] }); // read fresh, every call
+  sh(s.repo, 'branch', 'release');
+  sh(s.repo, 'branch', 'protected');
+  s.app.store.setBranchSettings(s.project.id, { protectedBranches: ['protected'], mergeTargets: o.allowList ?? [] });
   fs.writeFileSync(path.join(s.agent.worktreePath, 'n.txt'), 'n');
   await s.app.commitAsUser(s.agent.id, 'change');
   if (o.yolo) s.app.setYolo(s.project.id, true);
@@ -91,7 +88,7 @@ describe('merge_branch with a target', () => {
   it('YOLO auto-allows, marked as auto-allowed, but still checks the target', async () => {
     const r = await scenario({ yolo: true, target: 'release' });
     await r.started.finished;
-    expect(r.calls).toEqual(['check release', 'mergeInto release']);
+    expect(r.calls).toEqual(['mergeInto release']);
     expect(r.audit().some((e) => e.autoAllowed && e.action.includes('into release'))).toBe(true);
   });
 
@@ -103,5 +100,68 @@ describe('merge_branch with a target', () => {
     r.app.approvals.resolve(ap.id, { approved: false });
     await r.started.finished;
     expect(r.calls).toEqual([]);
+  });
+});
+
+// Nothing stubbed: a real repo, a real project, the real tool.
+async function realScenario(o: { target: string; before?: (r: Awaited<ReturnType<typeof setup>>) => void; mid?: (r: Awaited<ReturnType<typeof setup>>) => void }) {
+  let result = { text: '', isError: false };
+  let gate!: () => void;
+  const hold = new Promise<void>((r) => (gate = r));
+  const s = await setup({
+    permissions: perms({ merge: 'allow' }),
+    loop: (c) => withTools(c.mcpSocket, async (call) => {
+      await hold;
+      result = await call('merge_branch', { reason: 'ready', target: o.target });
+      return 'ok';
+    }),
+  });
+  sh(s.repo, 'branch', 'release');
+  o.before?.(s);
+  fs.writeFileSync(path.join(s.agent.worktreePath, 'n.txt'), 'n');
+  await s.app.commitAsUser(s.agent.id, 'change');
+  const started = s.app.startRun(s.agent.id, 'go');
+  o.mid?.(s); // after the run has started
+  gate();
+  await started.finished;
+  return { ...s, result };
+}
+
+describe('merge_branch with a target, unstubbed', () => {
+  it('merges an agent branch into an existing release branch', async () => {
+    const r = await realScenario({ target: 'release' });
+    expect(r.result.isError).toBe(false);
+    expect(r.result.text).toContain('Moved release from');
+    expect(r.result.text).toContain('n.txt');
+    expect(sh(r.repo, 'show', 'release:n.txt')).toBe('n');
+    expect(sh(r.repo, 'rev-parse', 'main')).not.toBe(sh(r.repo, 'rev-parse', 'release'));
+  });
+
+  it('refuses main', async () => {
+    const r = await realScenario({ target: 'main' });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.text).toContain('protected');
+    expect(() => sh(r.repo, 'show', 'main:n.txt')).toThrow();
+  });
+
+  it('refuses a protected branch from the project settings', async () => {
+    const r = await realScenario({ target: 'release', before: (s) => s.app.store.setBranchSettings(s.project.id, { protectedBranches: ['release'], mergeTargets: [] }) });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.text).toContain('protected');
+    expect(() => sh(r.repo, 'show', 'release:n.txt')).toThrow();
+  });
+
+  it('refuses a protected branch added after the run started', async () => {
+    const r = await realScenario({ target: 'release', mid: (s) => s.app.store.setBranchSettings(s.project.id, { protectedBranches: ['release'], mergeTargets: [] }) });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.text).toContain('protected');
+    expect(() => sh(r.repo, 'show', 'release:n.txt')).toThrow();
+  });
+
+  it('refuses a branch that does not exist, and creates nothing', async () => {
+    const r = await realScenario({ target: 'nope' });
+    expect(r.result.isError).toBe(true);
+    expect(r.result.text).toContain('does not exist');
+    expect(sh(r.repo, 'branch', '--list', 'nope').trim()).toBe('');
   });
 });
