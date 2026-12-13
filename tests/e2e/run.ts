@@ -1025,6 +1025,7 @@ try {
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
+  await step('Settings does not write back an old side panel state when the theme changes', settingsKeepsRailTest);
   await step('side panel collapses to a rail: icons, letter badges, click and keyboard navigation, kept after a restart, expands again (760px too)', navRailTest);
   await step('code blocks have a Copy button: exact text on the clipboard, "Copied" shown, no images or HTML loaded', copyCodeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
@@ -2245,6 +2246,27 @@ async function themeTest() {
   await shot('settings-dark');
   await page.getByLabel('Theme', { exact: true }).selectOption('system');
   await page.waitForFunction(() => !document.documentElement.dataset.theme);
+}
+
+// ---- Settings page vs the side panel rail ----
+async function settingsKeepsRailTest() {
+  const side = page.locator('nav.side');
+  const settings = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings;
+  await button('Settings').click();
+  const theme = page.getByLabel('Theme', { exact: true });
+  await theme.inputValue(); // the page has loaded its copy
+  assert.equal((await settings()).navCollapsed, false);
+  await side.getByRole('button', { name: 'Collapse side panel' }).click();
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === true);
+  await theme.selectOption('dark');
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'dark');
+  assert.equal((await settings()).navCollapsed, true);
+  assert.equal(await side.getAttribute('data-rail'), 'true');
+  // Put things back for the next steps.
+  await theme.selectOption('system');
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'system');
+  await side.getByRole('button', { name: 'Expand side panel' }).click();
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === false);
 }
 
 // ---- Side panel rail ----

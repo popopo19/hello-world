@@ -29,7 +29,7 @@ function Appearance({ settings, reload }: { settings: Values; reload: () => Prom
     <label className="field"><span>Theme</span>
       <select aria-label="Theme" value={settings.theme} disabled={busy} onChange={(e) => {
         const theme = e.target.value as Values['theme'];
-        void act(async () => { await api.saveSettings({ ...settings, theme }); applyTheme(theme); await reload(); });
+        void act(async () => { await api.saveSettings({ ...(await api.getSettings()).settings, theme }); applyTheme(theme); await reload(); });
       }}>
         <option value="system">System</option>
         <option value="light">Light</option>
@@ -87,7 +87,11 @@ function Form({ saved, reload }: { saved: Values; reload: () => Promise<void> })
     </label>
   );
   return (
-    <form className="settings" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api.saveSettings(value); await reload(); }); }}>
+    <form className="settings" onSubmit={(e) => { e.preventDefault(); void act(async () => {
+      // Read again first: the side panel may have been toggled since this page loaded.
+      const fresh = (await api.getSettings()).settings;
+      await api.saveSettings({ ...value, navCollapsed: fresh.navCollapsed, theme: fresh.theme }); await reload();
+    }); }}>
       <h3>Local model servers</h3>
       <p className="hint">Anything that speaks the OpenAI API, such as Ollama, LM Studio or vLLM. Ollama's address is http://localhost:11434/v1.</p>
       {servers.map(({ id, server }) => {

@@ -102,6 +102,19 @@ describe('ask_user: a run asking', () => {
     expect(w.app.store.listApprovals('cancelled').map((a) => [a.id, a.kind])).toEqual([[q!.id, 'question']]);
   });
 
+  it('forgets the counts of runs that have ended', async () => {
+    const w = await world((call) => call('ask_user', { questions: [two[0]] }));
+    const asked = (w.app.questions as unknown as { asked: Map<string, number> }).asked;
+    const first = w.app.startRun(w.agent.id, 'go');
+    w.h.answerQuestion((await w.pending())[0]!.id, [{ option: 0 }]);
+    await first.finished;
+    expect([...asked.keys()]).toEqual([first.run.id]);
+    const second = w.app.startRun(w.agent.id, 'again');
+    w.h.answerQuestion((await w.pending())[0]!.id, [{ option: 0 }]);
+    await second.finished;
+    expect([...asked.keys()]).toEqual([second.run.id]);
+  });
+
   it('YOLO never answers it, and the window cannot approve it without answers', async () => {
     const w = await world((call) => call('ask_user', { questions: [two[0]] }));
     w.app.setYolo(w.project.id, true);
