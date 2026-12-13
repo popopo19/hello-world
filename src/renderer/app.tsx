@@ -14,6 +14,9 @@ import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
 import { applyTheme } from './theme';
 
+/** The first letter shown in the rail for a project or standalone agent. */
+const initial = (name: string) => (Array.from(name.trim())[0] ?? '?').toUpperCase();
+
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [page, setPage] = useState<'home' | 'library' | 'usage' | 'settings' | string>('home'); // or a project id
@@ -24,6 +27,7 @@ export function App() {
   const [yoloSolo, setYoloSolo] = useState<{ id: string; name: string }[]>([]); // standalone agents with YOLO mode on
   const [standalone, setStandalone] = useState<StandaloneAgent[]>([]);
   const [addingStandalone, setAddingStandalone] = useState(false);
+  const [collapsed, setCollapsed] = useState(false); // the side panel is a narrow rail; saved in the settings
 
   const refresh = useCallback(() => Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message)), []);
   const refreshYolo = useCallback(() => Promise.all([api.yoloList(), api.standaloneYoloList()]).then(([p, s]) => { setYoloProjects(p); setYoloSolo(s); }, (e: Error) => setError(e.message)), []);
@@ -31,13 +35,24 @@ export function App() {
   useEffect(() => {
     void Promise.all([api.getState(), api.standaloneList()]).then(([s, sa]) => { setState(s); setStandalone(sa); }, (e: Error) => setError(e.message));
     void refreshYolo();
-    void api.getSettings().then((v) => applyTheme(v.settings.theme), () => undefined);
+    void api.getSettings().then((v) => { applyTheme(v.settings.theme); setCollapsed(v.settings.navCollapsed); }, () => undefined);
     return onEvent((e) => {
       if (e.type === 'yolo:changed') void refreshYolo();
       if (e.type === 'changed') void refresh();
       if (e.type === 'open-agent') show(e.projectId, e.agentId);
     });
   }, [refresh, refreshYolo, show]);
+
+  const toggleRail = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    // Read the settings again first, so nothing saved meanwhile is overwritten.
+    void api.getSettings().then((v) => api.saveSettings({ ...v.settings, navCollapsed: next })).catch((e: Error) => setError(e.message));
+  };
+  // In the rail the text is hidden, so the name and state go on the button itself.
+  const rail = (label: string, status?: string) => (collapsed
+    ? { 'aria-label': label, title: status ? `${label}: ${status}` : label }
+    : status ? { title: status } : {});
 
   if (!state) return <main className="blank">{error ?? ''}</main>;
   const waiting = state.approvals.length + state.overdue.length;
@@ -54,15 +69,15 @@ export function App() {
       <div className="frame">
       <YoloBar entries={yolo} />
       <div className="shell">
-        <nav className="side">
-          <div className="brand">friendship</div>
-          <button className="nav" aria-current={page === 'home'} onClick={() => setPage('home')}>
-            <span className="lab"><Icon name="home" />Dashboard</span>
-            {waiting > 0 && <span className="badge">{waiting}</span>}
+        <nav className="side" data-rail={collapsed} aria-label="Main">
+          <div className="brand">{collapsed ? 'f' : 'friendship'}</div>
+          <button className="nav" {...rail('Dashboard')} aria-current={page === 'home'} onClick={() => setPage('home')}>
+            <span className="lab"><Icon name="home" /><span className="txt">Dashboard</span></span>
+            {waiting > 0 && <span className="badge" title="Waiting for you">{waiting}</span>}
           </button>
-          <button className="nav" aria-current={!project && !solo && !['home', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}><span className="lab"><Icon name="library" />Agent library</span></button>
-          <button className="nav" aria-current={page === 'usage'} onClick={() => setPage('usage')}><span className="lab"><Icon name="usage" />Usage</span></button>
-          <button className="nav" aria-current={page === 'settings'} onClick={() => setPage('settings')}><span className="lab"><Icon name="settings" />Settings</span></button>
+          <button className="nav" {...rail('Agent library')} aria-current={!project && !solo && !['home', 'usage', 'settings'].includes(page)} onClick={() => setPage('library')}><span className="lab"><Icon name="library" /><span className="txt">Agent library</span></span></button>
+          <button className="nav" {...rail('Usage')} aria-current={page === 'usage'} onClick={() => setPage('usage')}><span className="lab"><Icon name="usage" /><span className="txt">Usage</span></span></button>
+          <button className="nav" {...rail('Settings')} aria-current={page === 'settings'} onClick={() => setPage('settings')}><span className="lab"><Icon name="settings" /><span className="txt">Settings</span></span></button>
           <div className="side-head">Projects</div>
           {state.projects.map((p) => {
             const here = state.approvals.filter((a) => a.projectId === p.id).length +
@@ -71,26 +86,31 @@ export function App() {
             const working = agents.filter((a) => a.status === 'running').length;
             const waiting = agents.some((a) => a.status === 'waiting-for-approval');
             return (
-              <button key={p.id} className="nav" title={working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running'} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+              <button key={p.id} className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                <span className="letter" data-letter={initial(p.name)} aria-hidden />
                 <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{p.name}</span>
                 {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
               </button>
             );
           })}
-          <button className="nav quiet" onClick={() => setCreating(true)}>+ New project</button>
+          <button className="nav quiet" {...rail('New project')} onClick={() => setCreating(true)}><span className="plus">+</span><span className="txt"> New project</span></button>
           <div className="side-head">Standalone agents</div>
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
             return (
-              <button key={a.id} className="nav" title={a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Nothing running'} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+              <button key={a.id} className="nav" {...rail(a.name, a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Nothing running')} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+                <span className="letter" data-letter={initial(a.name)} aria-hidden />
                 <span className="dot" data-state={a.status === 'running' ? 'working' : a.status === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{a.name}</span>
                 {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
               </button>
             );
           })}
-          <button className="nav quiet" onClick={() => setAddingStandalone(true)}>+ New standalone agent</button>
+          <button className="nav quiet" {...rail('New standalone agent')} onClick={() => setAddingStandalone(true)}><span className="plus">+</span><span className="txt"> New standalone agent</span></button>
+          <button className="nav quiet rail-toggle" aria-label={collapsed ? 'Expand side panel' : 'Collapse side panel'} aria-expanded={!collapsed} title={collapsed ? 'Expand side panel' : 'Collapse side panel'} onClick={toggleRail}>
+            <span className="lab"><Icon name="panel" /><span className="txt">Collapse</span></span>
+          </button>
         </nav>
         {project
           ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yoloOn('project', project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />

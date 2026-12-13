@@ -21,6 +21,9 @@ const PATHS = {
   trash: <path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.8 7v4M9.2 7v4" />,
   chevronDown: <path d="M4 6.5l4 4 4-4" />,
   chevronUp: <path d="M4 9.5l4-4 4 4" />,
+  panel: <path d="M2.5 3h11v10h-11zM6.5 3v10" />,
+  copy: <path d="M5.5 5.5h7v8h-7zM3.5 10.5v-8h7" />,
+  check: <path d="M3 8.5l3.2 3L13 4.5" />,
   web: <><circle cx="8" cy="8" r="5.5" /><path d="M2.5 8h11M8 2.5c-2 2-2 9 0 11M8 2.5c2 2 2 9 0 11" /></>,
 } satisfies Record<string, ReactNode>;
 

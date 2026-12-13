@@ -1025,6 +1025,8 @@ try {
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
+  await step('side panel collapses to a rail: icons, letter badges, click and keyboard navigation, kept after a restart, expands again (760px too)', navRailTest);
+  await step('code blocks have a Copy button: exact text on the clipboard, "Copied" shown, no images or HTML loaded', copyCodeTest);
   await step('Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done', ollamaInstallTest);
   await step('Ollama models: list, details, download, cancel, bad name error, delete with confirm', ollamaModelsTest);
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
@@ -2243,6 +2245,95 @@ async function themeTest() {
   await shot('settings-dark');
   await page.getByLabel('Theme', { exact: true }).selectOption('system');
   await page.waitForFunction(() => !document.documentElement.dataset.theme);
+}
+
+// ---- Side panel rail ----
+async function navRailTest() {
+  let side = page.locator('nav.side'); // renewed after the restart
+  const savedRail = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings.navCollapsed;
+  await side.getByRole('button', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+  assert.equal(await side.getAttribute('data-rail'), 'false');
+  assert.equal(await savedRail(), false);
+  await page.setViewportSize({ width: 760, height: 700 });
+  const wide = (await side.boundingBox())!.width;
+  await side.getByRole('button', { name: 'Collapse side panel' }).click();
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === true);
+  assert.equal(await side.getAttribute('data-rail'), 'true');
+  const narrow = (await side.boundingBox())!.width;
+  assert.ok(narrow < 80 && narrow < wide / 2, `rail is ${narrow}px, panel was ${wide}px`);
+  assert.ok(await side.evaluate((el) => el.scrollWidth <= el.clientWidth), 'rail scrolls sideways');
+  // Every entry keeps its name, and shows an icon or a letter.
+  for (const name of ['Dashboard', 'Agent library', 'Usage', 'Settings']) {
+    const b = side.getByRole('button', { name, exact: true });
+    await b.waitFor();
+    assert.equal(await b.locator('svg.ico').isVisible(), true, `${name} has no icon in the rail`);
+    assert.equal(await b.getAttribute('title'), name);
+  }
+  const sample = side.getByRole('button', { name: 'sample', exact: true });
+  assert.equal(await sample.locator('.letter').getAttribute('data-letter'), 'S');
+  assert.match((await sample.getAttribute('title')) ?? '', /^sample: /);
+  assert.equal(await side.locator('.nav .letter:visible').count(), await side.locator('.nav .letter').count());
+  // By click.
+  await side.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('heading', { name: 'Settings', level: 1 }).waitFor();
+  assert.equal(await side.getByRole('button', { name: 'Settings', exact: true }).getAttribute('aria-current'), 'true');
+  await sample.click();
+  assert.equal(await sample.getAttribute('aria-current'), 'true');
+  // By keyboard.
+  await side.getByRole('button', { name: 'Usage', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'Usage', level: 1 }).waitFor();
+  await side.getByRole('button', { name: 'Dashboard', exact: true }).focus();
+  await page.keyboard.press('Space');
+  await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+  await shot('rail');
+  // Dark look too.
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  assert.ok(await side.evaluate((el) => el.scrollWidth <= el.clientWidth), 'rail scrolls sideways in dark');
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  // Kept after a restart.
+  await app.close();
+  await launch();
+  await page.setViewportSize({ width: 760, height: 700 });
+  side = page.locator('nav.side');
+  await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
+  await page.waitForFunction(() => document.querySelector('nav.side')?.getAttribute('data-rail') === 'true');
+  assert.equal(await savedRail(), true);
+  // Expand again.
+  await side.getByRole('button', { name: 'Expand side panel' }).click();
+  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === false);
+  assert.equal(await side.getAttribute('data-rail'), 'false');
+  assert.ok((await side.boundingBox())!.width > 150);
+  assert.equal(await side.locator('.letter:visible').count(), 0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+}
+
+// ---- Copy button on code blocks ----
+async function copyCodeTest() {
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('Project doc').click();
+  await button('Edit').click();
+  const code = 'line one\n  indented <b>two</b>\n\nlast';
+  await page.getByLabel('Project doc', { exact: true }).fill(`# copy\n\nSome \`inline\` text and ![x](http://example.invalid/x.png)\n\n\`\`\`\n${code}\n\`\`\`\n\n\`\`\`sh\nnpm test\n\`\`\`\n`);
+  await button('Save doc').click();
+  const view = page.locator('.doc-view');
+  await view.waitFor();
+  const copies = view.getByRole('button', { name: 'Copy code' });
+  assert.equal(await copies.count(), 2);
+  assert.equal(await view.locator('img').count(), 0);
+  // Nothing is written until the button is clicked.
+  await app.evaluate(({ clipboard }) => clipboard.writeText('untouched'));
+  await page.waitForTimeout(200);
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'untouched');
+  await copies.first().click();
+  await view.getByText('Copied', { exact: true }).first().waitFor();
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), code);
+  await copies.nth(1).click();
+  await page.waitForFunction(async () => (await navigator.clipboard.readText().catch(() => 'npm test')) === 'npm test');
+  assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'npm test');
+  // The note goes away again.
+  await page.waitForFunction(() => document.querySelectorAll('.doc-view .copy-note').length === 0, undefined, { timeout: 5000 });
 }
 
 // ---- Reorder agents (milestone 13) ----

@@ -419,3 +419,10 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Where it shows.** It is an approval request, so it appears in the agent's Activity tab, the Dashboard's Approvals section and the badges and counts, like other waiting requests.
 - **Storage.** The `approval_requests.kind` CHECK list cannot be changed in place, so a question is stored with kind `permission` and read back as `question` by its `questions` payload. No migration was added.
 - **Not checked.** The look in a real window; a real model calling the tool (tests use a scripted agent).
+
+## Side panel collapses to a rail; code blocks have a Copy button (2026-12-12)
+
+- **Rail.** A button at the bottom of the side panel ("Collapse side panel" / "Expand side panel") switches it between the full panel and a 60px rail. In the rail every entry keeps its icon, accessible name (aria-label) and tooltip; projects and standalone agents show the first letter of their name in a small badge (drawn by CSS from `data-letter`, so the page text and the existing text-based tests are unchanged). Approval counts stay as small badges, the status dot sits at the corner, the active entry stays highlighted, and the YOLO bar is untouched. The choice is the settings field `navCollapsed` (default false), saved through the existing window-only `saveSettings` (validated by the settings schema); it is read again before saving so other settings are not overwritten.
+- **Copy button.** Every fenced code block in the shared Markdown renderer gets an icon button at the top right (name "Copy code"). It copies exactly the block's text (the parser's final newline removed), shows "Copied" for about two seconds (also announced to screen readers), and says "Copy failed" if the browser refuses. The clipboard is written only from the click: `navigator.clipboard`, then a hidden-textarea `copy` command. It applies everywhere Markdown is shown (project doc, file preview, calls, chat). Inline code is left alone: a hover icon on it would add many tab stops in agent output.
+- **Not checked.** Neither was seen in a real window; window tests cover behaviour and 760px overflow only.
+
