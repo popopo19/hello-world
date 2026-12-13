@@ -337,8 +337,8 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, column
       }}>
       <div className={`todo${status === 'done' ? ' done' : ''}`}>
         <div className="todo-head">
-          <CardMenu todo={t} busy={busy} onEdit={onEdit} onDelete={onDelete} />
           <b className="todo-title">{t.title}</b>
+          <CardMenu todo={t} busy={busy} onEdit={onEdit} onDelete={onDelete} />
         </div>
         {t.details && <Details todo={t} />}
         {status === 'done' && <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>}
@@ -415,7 +415,7 @@ function Details({ todo }: { todo: Todo }) {
   </>);
 }
 
-/** The ⋯ button at the top left of a card, with a small menu (Edit, Delete). The menu is drawn on the page itself, so no column or scroll area clips it. */
+/** The ⋯ button at the top right of a card, with a small menu (Edit, Delete). The menu is drawn on the page itself, so no column or scroll area clips it. */
 function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean; onEdit: (t: Todo) => void; onDelete: (t: Todo) => void }) {
   return <PopMenu busy={busy} btnLabel={`Actions for ${todo.title}`} menuLabel={`${todo.title} actions`} dataAttr={['data-todo-menu', todo.id]} btnClass="todo-menu-btn"
     items={[{ label: 'Edit', aria: `Edit ${todo.title}`, run: () => onEdit(todo) }, { label: 'Delete', aria: `Delete ${todo.title}`, danger: true, run: () => onDelete(todo) }]} />;
