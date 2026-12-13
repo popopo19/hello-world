@@ -60,6 +60,35 @@ export function userIdentity(repoPath: string): Identity {
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
 
+/** Branches nobody may merge into: main, master, the default branch, and the user's extras. */
+export function protectedBranches(project: Project): string[] {
+  return [...new Set(['main', 'master', project.defaultBranch, ...((project as { protectedBranches?: string[] }).protectedBranches ?? [])])];
+}
+
+/** Throws a clear error unless `target` is a plain, existing, unprotected local branch that is not an agent's. Run before any prompt. */
+export async function checkMergeTarget(project: Project, target: string, sourceBranch: string): Promise<void> {
+  const bad = (why: string) => new Error(`Cannot merge into "${target}": ${why}`);
+  if (typeof target !== 'string' || !target) throw bad('no branch name was given.');
+  if (protectedBranches(project).some((p) => p.toLowerCase() === target.toLowerCase())) throw bad('it is a protected branch.');
+  if (target.startsWith('-') || target.includes('..') || target.includes('@{') || /[\s\x00-\x1f\x7f~^:?*[\\]/.test(target) ||
+      target.endsWith('.lock') || target.startsWith('/') || target.endsWith('/') || target.includes('//') || target === '@') {
+    throw bad('that is not a valid branch name.');
+  }
+  const cwd = project.repoPath;
+  await git(['check-ref-format', '--branch', target], { cwd }).catch(() => { throw bad('that is not a valid branch name.'); });
+  if (target === sourceBranch) throw bad('it is the agent\'s own branch.');
+  if (target.startsWith('agents/')) throw bad('it is an agent\'s branch.');
+  const ref = `refs/heads/${target}`;
+  const exists = await git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd }).then(() => true, () => false);
+  if (!exists) throw bad(`branch ${target} does not exist; I never create branches.`);
+  const common = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd })).trim();
+  let p = path.join(common, 'refs', 'heads');
+  for (const part of target.split('/')) {
+    p = path.join(p, part);
+    if (fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) throw bad('its ref is a symbolic link.');
+  }
+}
+
 type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch' | 'folderKind'>;
 const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
   git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
@@ -222,10 +251,42 @@ export class Workspaces {
     }
   }
 
-  /** Moves the default branch forward, and its files if it is checked out. */
-  private async advance(project: Project, base: string, commit: string): Promise<void> {
+  /**
+   * Fast-forwards an existing local branch (not the default or a protected one) to include an agent's branch.
+   * Never creates a merge commit or rewrites history; if the target has moved on, nothing changes.
+   */
+  async mergeInto(project: Project, branch: string, target: string, author: Identity, squash = false):
+    Promise<{ oldHead: string; newHead: string; files: string[]; totalFiles: number; mode: 'fast-forward' | 'squash' }> {
+    await checkMergeTarget(project, target, branch);
+    const inRepo = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => git(args, { cwd: project.repoPath, ...o });
+    const targetRef = `refs/heads/${target}`;
+    const oldHead = (await inRepo(['rev-parse', '--verify', `${targetRef}^{commit}`])).trim();
+    const tip = (await inRepo(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`])).trim();
+    if ((await inRepo(['rev-list', '--count', `${oldHead}..${tip}`])).trim() === '0') throw new Error(`${branch} has nothing to merge into ${target}.`);
+    const isAncestor = await inRepo(['merge-base', '--is-ancestor', oldHead, tip]).then(() => true, (e) => {
+      if (e instanceof GitError && e.code === 1) return false;
+      throw e;
+    });
+    if (!isAncestor) {
+      throw new Error(`Nothing was changed: ${target} has commits that ${branch} does not have, so it cannot be fast-forwarded. ` +
+        `The agent on ${branch} can run update_branch with agent: ${target} (to bring ${target} in), resolve any marked files, git_commit, then ask again.`);
+    }
+    let newHead = tip;
+    if (squash) {
+      const tree = (await inRepo(['rev-parse', '--verify', `${tip}^{tree}`])).trim();
+      newHead = (await inRepo(['commit-tree', tree, '-p', oldHead, '-F', '-'], {
+        input: `Squash branch '${branch}' into ${target}\n`, env: identityEnv(author),
+      })).trim();
+    }
+    await this.advance(project, oldHead, newHead, targetRef);
+    const all = (await inRepo(['diff', '--name-only', '-z', oldHead, newHead, '--'])).split('\0').filter(Boolean);
+    return { oldHead, newHead, files: all.slice(0, 50), totalFiles: all.length, mode: squash ? 'squash' : 'fast-forward' };
+  }
+
+  /** Moves a branch (the default one unless named) forward, and its files if it is checked out. */
+  private async advance(project: Project, base: string, commit: string, ref?: string): Promise<void> {
     const inRepo = (args: string[]) => git(args, { cwd: project.repoPath });
-    const target = `refs/heads/${project.defaultBranch}`;
+    const target = ref ?? `refs/heads/${project.defaultBranch}`;
     // A branch that is checked out must be moved by updating those files too.
     const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
       .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
