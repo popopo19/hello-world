@@ -1,6 +1,6 @@
 import type {
   AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
-  RepoInfo, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
+  FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
@@ -27,9 +27,15 @@ export interface Api {
   /** Refused while a project uses it. */
   deleteTemplate(id: string): void;
   templateVersions(id: string): TemplateVersion[];
-  /** Opens a folder picker. null = the user cancelled. */
-  pickRepo(): RepoInfo | null;
+  /** Opens a folder picker for an existing folder. null = cancelled. A folder that is not a git repository (or has no commits) comes back as 'plain'. */
+  pickProjectFolder(): FolderPick | null;
+  /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */
+  pickProjectLocation(): string | null;
   createProject(name: string, repoPath: string, defaultBranch: string): Project;
+  /** Makes folderName inside a location from pickProjectLocation, runs git init and makes a first (empty) commit. Never reuses a folder. */
+  createProjectInNewFolder(name: string, location: string, folderName: string): Project;
+  /** Runs git init if needed and commits the folder's files (skipping secret-looking ones). confirm must be true: the window asks first. */
+  createProjectFromPlainFolder(name: string, folder: string, confirm: true): StartedProject;
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
   /** id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;

@@ -24,6 +24,17 @@ fs.writeFileSync(path.join(solo, 'n.txt'), 'n\n');
 fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
 git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
+// New project: a place to create folders in, and a plain folder (not git) with an ignored file, a secret and a link.
+const newLoc = path.join(dir, 'new-projects');
+fs.mkdirSync(newLoc);
+const plainDir = path.join(dir, 'plain-stuff');
+fs.mkdirSync(path.join(plainDir, 'src'), { recursive: true });
+fs.writeFileSync(path.join(plainDir, 'readme.txt'), 'hello\n');
+fs.writeFileSync(path.join(plainDir, 'src', 'main.txt'), 'main\n');
+fs.writeFileSync(path.join(plainDir, '.env'), 'KEY=secret\n');
+fs.writeFileSync(path.join(plainDir, '.gitignore'), 'ignored.log\n');
+fs.writeFileSync(path.join(plainDir, 'ignored.log'), 'noise\n');
+
 // Sources for the Files tab: the fake picker returns these. One is a link and one looks like a secret, so both are refused.
 const filesDir = path.join(dir, 'files-src');
 fs.mkdirSync(filesDir);
@@ -42,7 +53,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_NEWLOC: newLoc, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -103,6 +114,7 @@ try {
   });
   await step('creating a project from a folder, and adding an agent', async () => {
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     await page.getByLabel('Default branch').waitFor();
     await shot('new-project');
@@ -502,6 +514,7 @@ try {
     await button('Create team').click();
     await button('Delete team…').waitFor();
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('second');
@@ -591,6 +604,7 @@ try {
     assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
     // And the team can still be added to a project.
     await button('+ New project').click();
+    await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('third');
@@ -843,7 +857,7 @@ try {
     await dialog.locator('select').waitFor();
     await dialog.getByRole('radio', { name: 'Blank agent' }).check();
     assert.equal(await dialog.locator('select').count(), 0); // no library agent to pick
-    assert.equal(await dialog.getByLabel('Name').inputValue(), ''); // it takes no name from a template
+    assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), ''); // it takes no name from a template
     await dialog.getByText('nothing allowed until you allow it', { exact: false }).waitFor();
     assert.equal(await dialog.getByRole('button', { name: 'Create agent' }).isDisabled(), true); // a name is required
     await dialog.getByLabel('Name').fill('Plain');
@@ -1034,6 +1048,7 @@ try {
   });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
+  await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
@@ -1043,6 +1058,89 @@ try {
 } finally {
   await app!.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+// ---- New project (milestone: new folder / existing non-git folder / existing repo) ----
+async function newProjectTest() {
+  const dialog = page.getByRole('dialog');
+  const alert = page.locator('.toast');
+  const tracked = (folder: string) => execFileSync('git', ['-C', folder, 'ls-tree', '-r', '--name-only', 'HEAD'], { encoding: 'utf8' }).trim().split('\n').sort();
+  // The library is empty by now: make an agent to add.
+  await page.locator('.side .nav', { hasText: 'Agent library' }).click();
+  await button('+ New agent').click();
+  await page.getByLabel('Name').fill('Newcomer');
+  await button('Create agent').click();
+  await button(/^Newcomer v1/).waitFor();
+  // 1. A new folder.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'New folder' }).waitFor();
+  assert.equal(await button('Create project').isDisabled(), true);
+  await button('Choose location…').click();
+  await dialog.getByText(newLoc).waitFor();
+  await dialog.getByLabel('Folder name').fill('a/b');
+  await button('Create project').click();
+  await alert.getByText(/cannot contain slashes/).waitFor();
+  await dialog.getByLabel('Folder name').fill('fresh-start');
+  assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), 'fresh-start');
+  await shot('new-project-new-folder');
+  await button('Create project').click();
+  await page.getByRole('heading', { name: 'fresh-start' }).waitFor();
+  const fresh = path.join(newLoc, 'fresh-start');
+  assert.ok(fs.existsSync(path.join(fresh, '.git')));
+  assert.equal(execFileSync('git', ['-C', fresh, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1');
+  // Agents can be added to the fresh repository.
+  await button('Add agent/s').click();
+  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
+  // The same folder name again is refused, and nothing in it changes.
+  await button('+ New project').click();
+  await button('Choose location…').click();
+  await dialog.getByLabel('Folder name').fill('fresh-start');
+  await button('Create project').click();
+  await alert.getByText(/already exists/).waitFor();
+  await button('Cancel').click();
+  assert.equal(fs.readdirSync(newLoc).length, 1);
+
+  // 2. An existing folder that is not a git repository: confirm first; secrets and ignored files stay out.
+  fs.writeFileSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'), plainDir);
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByText('This folder is not a git repository.').waitFor();
+  await dialog.getByText(/git init/).first().waitFor();
+  await dialog.getByText(/initial commit/).first().waitFor();
+  assert.equal(await button('Create project').isDisabled(), true);
+  await dialog.getByLabel(/Run git init and make an initial commit/).check();
+  await shot('new-project-plain-folder');
+  await button('Create project').click();
+  await dialog.getByRole('list', { name: 'Skipped files' }).getByText(/\.env/).waitFor();
+  assert.equal(await dialog.getByRole('list', { name: 'Skipped files' }).getByText(/ignored\.log/).count(), 0);
+  await button('Open project').click();
+  await page.getByRole('heading', { name: 'plain-stuff' }).waitFor();
+  assert.deepEqual(tracked(plainDir), ['.gitignore', 'readme.txt', 'src/main.txt']);
+  assert.equal(fs.readFileSync(path.join(plainDir, '.env'), 'utf8'), 'KEY=secret\n'); // untouched
+  await button('Add agent/s').click();
+  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
+  await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
+  // The same folder is now a project's, so it cannot be started again.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByText('Default branch').waitFor(); // it is a repo now, so it is added like any repo
+  await button('Cancel').click();
+  fs.rmSync(path.join(path.join(dir, 'data'), 'next-project-folder.txt'));
+
+  // 3. An existing repository, as before.
+  await button('+ New project').click();
+  await dialog.getByRole('tab', { name: 'Existing folder' }).click();
+  await button('Choose folder…').click();
+  await dialog.getByLabel('Default branch').waitFor();
+  assert.equal(await dialog.getByText('This folder is not a git repository.').count(), 0);
+  await dialog.getByLabel('Name').fill('repo-again');
+  await button('Create project').click();
+  await page.getByRole('heading', { name: 'repo-again' }).waitFor();
 }
 
 // ---- Ollama (scripted fake: FRIENDSHIP_FAKE_OLLAMA=1, no network, no processes) ----

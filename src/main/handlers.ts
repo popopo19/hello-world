@@ -71,6 +71,12 @@ export function createHandlers(app: Orchestrator, opts: {
   };
   /** A project id (never a standalone agent's hidden one). */
   const real = (id: string) => store.getRealProject(str.parse(id)).id;
+  /** Folders the native picker returned (and the app accepted). A project is only made in one of those, never in a path the window typed. */
+  const pickedFolders = new Set<string>();
+  const pickedOnly = (p: string) => {
+    if (!pickedFolders.has(str.parse(p))) throw new Error('Choose that folder with the folder picker first.');
+    return p;
+  };
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
@@ -83,12 +89,34 @@ export function createHandlers(app: Orchestrator, opts: {
     duplicateTemplate: (id) => thenChanged(store.duplicateTemplate(str.parse(id))),
     deleteTemplate: (id) => thenChanged(app.deleteTemplate(str.parse(id))),
     templateVersions: (id) => store.templateVersions(str.parse(id)),
-    pickRepo: async () => {
-      const folder = await opts.pickFolder();
-      return folder ? app.workspaces.inspect(folder) : null;
+    pickProjectFolder: async () => {
+      const folder = await opts.pickFolder('Choose the project folder');
+      if (!folder) return null;
+      const pick = await app.inspectProjectFolder(folder);
+      pickedFolders.add(pick.kind === 'repo' ? pick.repo.path : pick.path);
+      return pick;
     },
-    createProject: async (name, repoPath, branch) =>
-      thenChanged(await app.createProject(str.parse(name.trim()), str.parse(repoPath), str.parse(branch))),
+    pickProjectLocation: async () => {
+      const folder = await opts.pickFolder('Choose where to create the new project folder');
+      if (!folder) return null;
+      const real = app.projectLocation(folder);
+      pickedFolders.add(real);
+      return real;
+    },
+    createProjectInNewFolder: async (name, location, folderName) => {
+      const where = pickedOnly(location);
+      return thenChanged(await app.createProjectInNewFolder(str.parse(name.trim()), where, z.string().max(200).parse(folderName)));
+    },
+    createProjectFromPlainFolder: async (name, folder, confirm) => {
+      z.literal(true).parse(confirm);
+      return thenChanged(await app.createProjectFromPlainFolder(str.parse(name.trim()), pickedOnly(folder)));
+    },
+    createProject: async (name, repoPath, branch) => {
+      const p = str.parse(repoPath);
+      // Re-adding a repository that already is a project is allowed; anything else must come from the picker.
+      if (!store.listProjects().some((x) => x.repoPath === p)) pickedOnly(p);
+      return thenChanged(await app.createProject(str.parse(name.trim()), p, str.parse(branch)));
+    },
     addAgent: async (projectId, templateId, name) =>
       thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
