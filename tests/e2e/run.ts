@@ -1022,6 +1022,7 @@ try {
   await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
   await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less', todoMenuTest);
   await step('to-do columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
+  await step('to-do board: a long column shows 10 cards with Show more / fewer and a count, drag and keyboard moves work across the 10th place, Delete column is off for built-in columns and moves a custom column\'s cards to Open', todoLongColumnTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
@@ -1978,10 +1979,10 @@ async function todoColumnsTest() {
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', '<b>QA</b>', 'Review']);
   // The column menu: move left/right, rename, delete (custom only).
   await button('Actions for column Open').click();
-  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Move right']); // built-in: no Rename or Delete, and no Move left on the first
+  assert.deepEqual((await page.getByRole('menuitem').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')), ['Move right', 'Delete column Built-in column']); // built-in: no Rename, Delete column shown but off, and no Move left on the first
   await page.keyboard.press('Escape');
   await button('Actions for column Review').click();
-  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Move left', 'Rename', 'Delete']);
+  assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['Move left', 'Rename', 'Delete column']);
   await page.getByRole('menuitem', { name: 'Move column Review left' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[3]?.firstChild?.textContent?.trim() === 'Review');
   await button('Actions for column Review').click();
@@ -2043,6 +2044,136 @@ async function todoColumnsTest() {
   await cardMenu('Colcard', 'Delete');
   await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('.todo-title', { hasText: /^Colcard$/ }).waitFor({ state: 'detached' });
+}
+
+// A column with more than 10 cards, and the column menu's "Delete column".
+async function todoLongColumnTest() {
+  await page.setViewportSize({ width: 1280, height: 2600 }); // tall, so ten cards and the board's top are all on screen for the mouse drags
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  const open =page.getByRole('region', { name: 'Open to-dos' });
+  const all = Array.from({ length: 13 }, (_, i) => `L${String(i + 1).padStart(2, '0')}`);
+  const base = Number(await open.locator('.todo-col-head small').innerText()); // cards left by earlier steps stay where they are
+  for (const [i, t] of all.entries()) {
+    await page.getByLabel('To-do title').fill(t);
+    await button('Add to-do').click();
+    await page.waitForFunction((n) => document.querySelector('[aria-label="Open to-dos"] .todo-col-head small')?.textContent === String(n), base + i + 1);
+  }
+  const total = base + all.length;
+  assert.equal(await open.locator('.todo-card').count(), total); // adding a card opens the column, so the new card is never hidden
+  await open.getByRole('button', { name: 'Show fewer cards in Open' }).click();
+  const hiddenCount = total - 10;
+  // 10 cards, the count, and a link-style control with a chevron.
+  assert.equal((await open.locator('.todo-card').count()), 10);
+  assert.equal(await open.getByTestId('todo-showing').innerText(), `Showing 10 of ${total}`);
+  const more = open.getByRole('button', { name: `Show ${hiddenCount} more cards in Open` });
+  assert.equal(await more.innerText(), `Show ${hiddenCount} more cards`);
+  const look = await more.evaluate((el) => ({ border: parseFloat(getComputedStyle(el).borderTopWidth), underline: getComputedStyle(el.querySelector('span')!).textDecorationLine, svg: el.querySelectorAll('svg').length }));
+  assert.deepEqual(look, { border: 0, underline: 'underline', svg: 1 });
+  assert.equal(await page.getByRole('region', { name: 'In progress to-dos' }).getByTestId('todo-showing').count(), 0); // other columns have nothing hidden
+  // Keyboard: move the 10th card down across the boundary; the column opens so it stays visible.
+  const tenth = (await open.locator('.todo-card .todo-title').allInnerTexts())[9]!;
+  await open.getByRole('group', { name: tenth, exact: true }).focus();
+  const before = await open.locator('.todo-card .todo-title').allInnerTexts();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForFunction(([n, t]) => document.querySelectorAll('[aria-label="Open to-dos"] .todo-card .todo-title')[10]?.textContent === t && document.querySelectorAll('[aria-label="Open to-dos"] .todo-card').length === n, [total, tenth] as [number, string]);
+  const after = await open.locator('.todo-card .todo-title').allInnerTexts();
+  const expected = [...before.slice(0, 9)]; // the 10th and the 11th swap
+  const full = after; assert.equal(full.length, total);
+  assert.deepEqual(full.slice(0, 9), expected);
+  assert.equal(full[10], tenth);
+  assert.equal(await open.getByRole('button', { name: 'Show fewer cards in Open' }).innerText(), 'Show fewer cards');
+  assert.equal(await open.getByTestId('todo-showing').count(), 0);
+  // Show fewer, then more again; the order is kept.
+  await open.getByRole('button', { name: 'Show fewer cards in Open' }).click();
+  assert.equal(await open.locator('.todo-card').count(), 10);
+  assert.deepEqual(await open.locator('.todo-card .todo-title').allInnerTexts(), full.slice(0, 10));
+  // Mouse drag onto a visible card in the long column: lands at that place in the full list; nothing is lost.
+  const last = (await open.locator('.todo-card .todo-title').allInnerTexts()).at(-1)!;
+  const dragged = full[0]!;
+  const from = (await open.getByRole('group', { name: dragged, exact: true }).boundingBox())!, to = (await open.getByRole('group', { name: last, exact: true }).boundingBox())!;
+  await page.mouse.move(from.x + 12, from.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y + 20, { steps: 4 });
+  await page.mouse.move(to.x + 30, to.y + to.height - 4, { steps: 10 });
+  await page.mouse.move(to.x + 31, to.y + to.height - 5, { steps: 2 });
+  await page.locator('.todo-card.drop-after').first().waitFor({ timeout: 3000 }).catch(async (e) => { console.log('DEBUG', JSON.stringify({ from, to, inner: await page.evaluate(() => [innerWidth, innerHeight]), drag: await page.locator('.todo-card.dragging').count() })); throw e; });
+  await page.mouse.up();
+  await page.waitForFunction((t) => document.querySelectorAll('[aria-label="Open to-dos"] .todo-card .todo-title')[9]?.textContent === t, dragged);
+  await more.waitFor();
+  await more.click();
+  const dropped = await open.locator('.todo-card .todo-title').allInnerTexts();
+  assert.deepEqual([...dropped].sort(), [...full].sort());
+  assert.deepEqual(dropped, [...full.slice(1, 10), dragged, ...full.slice(10)]);
+  await open.getByRole('button', { name: 'Show fewer cards in Open' }).click();
+  // Dropping on the column itself (not a card) lands at the top when cards are hidden.
+  const target = dropped[9]!;
+  const f2 = (await open.getByRole('group', { name: target, exact: true }).boundingBox())!, colBox = (await open.boundingBox())!;
+  await page.mouse.move(f2.x + 12, f2.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(f2.x + 20, f2.y + 20, { steps: 4 });
+  await page.mouse.move(colBox.x + colBox.width / 2, colBox.y + 20, { steps: 10 }); // over the column heading
+  await page.mouse.up();
+  await page.waitForFunction((t) => document.querySelector('[aria-label="Open to-dos"] .todo-card .todo-title')?.textContent === t, target);
+  await open.getByRole('button', { name: new RegExp(`^Show \\d+ more cards in Open`) }).click();
+  assert.deepEqual((await open.locator('.todo-card .todo-title').allInnerTexts()).slice(0, 11), [target, ...dropped.slice(0, 9), ...dropped.slice(10, 11)]);
+  // Expanded state is not saved.
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  await button('To-do').click();
+  await open.getByTestId('todo-showing').waitFor();
+  // The column menu: Delete column is off for the three built-in columns, with its reason.
+  for (const c of ['Open', 'In progress', 'Completed']) {
+    await button(`Actions for column ${c}`).click();
+    const item = page.getByRole('menuitem', { name: new RegExp(`^Delete column ${c}`) });
+    assert.equal(await item.getAttribute('aria-disabled'), 'true');
+    assert.match(await item.innerText(), /Built-in column/);
+    await item.click({ force: true }); // does nothing, and the menu stays
+    await page.getByRole('menu', { name: `${c} column actions` }).waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByRole('dialog', { name: 'Delete column' }).count(), 0);
+  }
+  // A custom column called Validation with cards: confirm says how many move; they land in Open.
+  await page.getByLabel('New column name').fill('Validation');
+  await button('Add column').click();
+  await page.locator('.todo-col-head h3', { hasText: 'Validation' }).waitFor();
+  for (const t of ['V1', 'V2']) {
+    await page.getByLabel('To-do title').fill(t);
+    await button('Add to-do').click();
+    await page.getByLabel(`Move ${t}`, { exact: true }).selectOption({ label: 'Validation' });
+    await page.getByRole('region', { name: 'Validation to-dos' }).getByText(t, { exact: true }).waitFor();
+  }
+  await button('Actions for column Validation').focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Move column Validation left' }).waitFor();
+  await page.keyboard.press('ArrowDown'); // Rename
+  await page.keyboard.press('ArrowDown'); // Delete column
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Delete column Validation');
+  await page.keyboard.press('Enter');
+  const del = page.getByRole('dialog', { name: 'Delete column' });
+  assert.match(await del.innerText(), /Its 2 to-dos will move to the bottom of Open\. No to-do is deleted\./);
+  await page.keyboard.press('Escape');
+  await del.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for column Validation'); // focus returns to the menu button
+  await button('Actions for column Validation').click();
+  await page.getByRole('menuitem', { name: 'Delete column Validation' }).click();
+  await del.getByRole('button', { name: 'Delete column' }).click();
+  await page.locator('.todo-col-head h3', { hasText: 'Validation' }).waitFor({ state: 'detached' });
+  await page.getByRole('region', { name: 'Open to-dos' }).getByText('V2', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Open to-dos' }).getByText('V1', { exact: true }).count(), 1);
+  await shot('todo-long-column');
+  // Clean up every card this step made.
+  for (const t of [...all, 'V1', 'V2']) {
+    if (await button(`Actions for ${t}`).count() === 0) {
+      const b = page.getByRole('button', { name: /^Show \d+ more cards in |^Show fewer cards in / });
+      for (let i = 0; i < 4 && await button(`Actions for ${t}`).count() === 0 && await b.count() > 0; i++) await b.first().click();
+    }
+    await cardMenu(t, 'Delete');
+    await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
 }
 
 // ---- Project files ----

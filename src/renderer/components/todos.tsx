@@ -11,6 +11,8 @@ import { Markdown } from './markdown';
 // The whole card is the drag source. A drag never starts from a button, menu or field, and the details text can be selected.
 // Column names are the user's text, shown as plain text only.
 
+/** Each column shows this many cards until "Show more cards" is used (per column, not saved). */
+const COLUMN_LIMIT = 10;
 interface Over { status: TodoStatus; id: string | null; after: boolean } // id null: the column itself (bottom)
 interface ColOver { id: string; after: boolean }
 
@@ -30,6 +32,8 @@ export function Todos({ project }: { project: Project }) {
   const [over, setOver] = useState<Over | null>(null);
   const [colDrag, setColDrag] = useState<string | null>(null);
   const [colOver, setColOver] = useState<ColOver | null>(null);
+  const [expandedCols, setExpandedCols] = useState<Set<string>>(new Set());
+  const toggleExpanded = (id: string) => setExpandedCols((s) => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; });
   const [live, setLive] = useState('');
   const [error, setError] = useState('');
   const col = (s: TodoStatus) => (list ?? []).filter((t) => t.status === s);
@@ -83,6 +87,7 @@ export function Todos({ project }: { project: Project }) {
     key: (t: Todo, delta: number) => {
       const ids = col(t.status).map((x) => x.id), to = ids.indexOf(t.id) + delta;
       if (t.status === 'done' || to < 0 || to >= ids.length) return;
+      if (to >= COLUMN_LIMIT) setExpandedCols((s) => new Set(s).add(t.status)); // the card crosses the 10th place: show all so it stays visible
       void place(t.id, t.status, { status: t.status, id: ids[to] ?? null, after: delta > 0 }, true).then(() => setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-id="${CSS.escape(t.id)}"]`)?.focus(), 150));
     },
   };
@@ -123,6 +128,7 @@ export function Todos({ project }: { project: Project }) {
           void run(async () => {
             await api.todoAdd({ projectId: project.id, title: title.trim(), details });
             setTitle(''); setDetails('');
+            setExpandedCols((s) => new Set(s).add('open')); // a new card goes to the bottom of Open: do not hide it
           });
         }}>
           <input aria-label="To-do title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -145,7 +151,7 @@ export function Todos({ project }: { project: Project }) {
         <div className="todo-cols" data-testid="todo-board">
           {columns.map((c) => {
             const builtin = c.builtin ? ({ open: ['Nothing to do. Add something above.', 'todo-empty-open', 'todo-row'], in_progress: ['Nothing in progress.', 'todo-empty-doing', 'todo-doing-row'], done: ['Nothing completed yet.', 'todo-empty-done', 'todo-done-row'] } as Record<string, string[]>)[c.id] : undefined;
-            return <TodoColumn key={c.id} column={c} status={c.id} heading={c.name} label={`${c.name} to-dos`} items={col(c.id)} empty={builtin?.[0] ?? 'Nothing here yet.'} emptyId={builtin?.[1] ?? 'todo-empty-col'} rowId={builtin?.[2] ?? 'todo-col-row'} {...actions} />;
+            return <TodoColumn key={c.id} column={c} status={c.id} heading={c.name} label={`${c.name} to-dos`} items={col(c.id)} expanded={expandedCols.has(c.id)} toggleExpanded={toggleExpanded} empty={builtin?.[0] ?? 'Nothing here yet.'} emptyId={builtin?.[1] ?? 'todo-empty-col'} rowId={builtin?.[2] ?? 'todo-col-row'} {...actions} />;
           })}
         </div>
         <div className="sr-only" aria-live="polite" role="status">{live}</div>
@@ -201,6 +207,7 @@ interface ColumnProps {
   column: TodoColumn; columns: TodoColumn[]; count: number; colDnd: ColDnd; onRenameCol: (c: TodoColumn) => void; onDeleteCol: (c: TodoColumn) => void;
   status: TodoStatus; heading: string; label: string; items: Todo[]; loaded: boolean; empty: string; emptyId: string; rowId: string;
   busy: boolean; move: (id: string, s: TodoStatus) => unknown; run: (fn: () => Promise<unknown>) => unknown;
+  expanded: boolean; toggleExpanded: (id: string) => void;
   onEdit: (t: Todo) => void; onDelete: (t: Todo) => void; dnd: Dnd;
 }
 
@@ -214,11 +221,15 @@ function TodoColumn(p: ColumnProps) {
   const menu: MenuItem[] = [
     ...(idx > 0 ? [{ label: 'Move left', aria: `Move column ${column.name} left`, run: () => colDnd.move(column.id, -1) }] : []),
     ...(idx < p.columns.length - 1 ? [{ label: 'Move right', aria: `Move column ${column.name} right`, run: () => colDnd.move(column.id, 1) }] : []),
-    ...(column.builtin ? [] : [
-      { label: 'Rename', aria: `Rename column ${column.name}`, run: () => p.onRenameCol(column) },
-      { label: 'Delete', aria: `Delete column ${column.name}`, danger: true, run: () => p.onDeleteCol(column) },
-    ]),
+    ...(column.builtin
+      ? [{ label: 'Delete column', hint: 'Built-in column', aria: `Delete column ${column.name}, not available: built-in column`, danger: true, disabled: true, run: () => undefined }]
+      : [
+        { label: 'Rename', aria: `Rename column ${column.name}`, run: () => p.onRenameCol(column) },
+        { label: 'Delete column', aria: `Delete column ${column.name}`, danger: true, run: () => p.onDeleteCol(column) },
+      ]),
   ];
+  const hidden = p.expanded ? 0 : Math.max(0, p.items.length - COLUMN_LIMIT);
+  const shown = hidden ? p.items.slice(0, COLUMN_LIMIT) : p.items;
   return (
     <div className={`todo-col${targeted ? ' drop-target' : ''}${colDnd.dragging === column.id ? ' col-dragging' : ''}${cd}`} aria-label={p.label} role="region" data-col-id={column.id}
       onDragOver={(e: DragEvent<HTMLElement>) => {
@@ -232,6 +243,9 @@ function TodoColumn(p: ColumnProps) {
         if (!dnd.dragId) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
+        // With cards hidden, "the column itself" means the top (the bottom would be among cards that are not shown).
+        const first = hidden > 0 ? shown[0] : undefined;
+        if (first) { if (dnd.over?.status !== p.status || dnd.over.id !== first.id || dnd.over.after) dnd.setOver({ status: p.status, id: first.id, after: false }); return; }
         if (dnd.over?.status !== p.status || dnd.over.id !== null) dnd.setOver({ status: p.status, id: null, after: true });
       }}
       onDragLeave={(e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { dnd.setOver(null); colDnd.setOver(null); } }}
@@ -258,7 +272,13 @@ function TodoColumn(p: ColumnProps) {
         <PopMenu busy={p.busy} btnLabel={`Actions for column ${column.name}`} menuLabel={`${column.name} column actions`} dataAttr={['data-col-menu', column.id]} btnClass="todo-menu-btn" items={menu} />
       </div>
       {p.loaded && p.items.length === 0 && <p className="hint" data-testid={p.emptyId}>{p.empty}</p>}
-      {p.items.map((t) => <Card key={t.id} t={t} {...p} />)}
+      {shown.map((t) => <Card key={t.id} t={t} {...p} />)}
+      {(hidden > 0 || (p.expanded && p.items.length > COLUMN_LIMIT)) && (<>
+        {hidden > 0 && <small className="todo-showing" data-testid="todo-showing">Showing {COLUMN_LIMIT} of {p.items.length}</small>}
+        <button type="button" className="todo-more" aria-expanded={p.expanded} aria-label={p.expanded ? `Show fewer cards in ${column.name}` : `Show ${hidden} more cards in ${column.name}`} onClick={() => p.toggleExpanded(column.id)}>
+          <Icon name={p.expanded ? 'chevronUp' : 'chevronDown'} /><span>{p.expanded ? 'Show fewer cards' : `Show ${hidden} more card${hidden === 1 ? '' : 's'}`}</span>
+        </button>
+      </>)}
       {targeted && dnd.over?.id === null && p.items.length > 0 && <div className="todo-drop-end" aria-hidden="true" />}
     </div>
   );
@@ -401,7 +421,8 @@ function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean;
     items={[{ label: 'Edit', aria: `Edit ${todo.title}`, run: () => onEdit(todo) }, { label: 'Delete', aria: `Delete ${todo.title}`, danger: true, run: () => onDelete(todo) }]} />;
 }
 
-interface MenuItem { label: string; aria: string; danger?: boolean; disabled?: boolean; run: () => void }
+/** A disabled item stays focusable (aria-disabled) so keyboard users can reach it and hear the reason in `hint`. */
+interface MenuItem { label: string; aria: string; danger?: boolean; disabled?: boolean; hint?: string; run: () => void }
 /** A ⋯ button with a small menu drawn on the page itself. Arrow keys, Home, End, Escape and Tab work as in any menu. */
 function PopMenu({ busy, btnLabel, menuLabel, dataAttr, btnClass, items: menuItems }: { busy: boolean; btnLabel: string; menuLabel: string; dataAttr: [string, string]; btnClass: string; items: MenuItem[] }) {
   const btn = useRef<HTMLButtonElement>(null);
@@ -447,7 +468,7 @@ function PopMenu({ busy, btnLabel, menuLabel, dataAttr, btnClass, items: menuIte
     {open && createPortal(
       <div ref={pop} role="menu" aria-label={menuLabel} className="todo-menu-pop" onKeyDown={onKey}
         style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' }}>
-        {menuItems.map((m) => <button key={m.label} role="menuitem" type="button" className={m.danger ? 'danger' : undefined} disabled={m.disabled} aria-label={m.aria} onClick={() => { close(false); m.run(); }}>{m.label}</button>)}
+        {menuItems.map((m) => <button key={m.label} role="menuitem" type="button" className={m.danger ? 'danger' : undefined} aria-disabled={m.disabled ? true : undefined} aria-label={m.aria} onClick={() => { if (m.disabled) return; close(false); m.run(); }}>{m.label}{m.hint && <small>{m.hint}</small>}</button>)}
       </div>, document.body)}
   </>);
 }
