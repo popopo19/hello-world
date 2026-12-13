@@ -59,6 +59,10 @@ export class Questions {
       audit('blocked', 'too many questions waiting');
       return { text: `Blocked: you already have ${QUESTION_LIMITS.pendingPerAgent} questions waiting for the user. Wait for those answers first.`, isError: true };
     }
+    // Forget runs that have ended, so the map stays small.
+    for (const id of [...this.asked.keys()]) {
+      if (id !== runId && this.store.getRun(id).status !== 'running') this.asked.delete(id);
+    }
     const count = this.asked.get(runId) ?? 0;
     if (count >= QUESTION_LIMITS.perRun) {
       audit('blocked', 'too many questions in this run');
