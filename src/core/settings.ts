@@ -37,6 +37,7 @@ const schema = z.object({
   })).default([]),
   toolPaths: z.array(z.string().startsWith('/')).default([]),
   theme: z.enum(['system', 'light', 'dark']).default('system'),
+  navCollapsed: z.boolean().default(false),
 });
 
 export class SettingsStore {

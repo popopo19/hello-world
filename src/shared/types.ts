@@ -246,6 +246,8 @@ export interface Settings {
   toolPaths: string[];
   /** Light or dark look. "system" follows the computer. */
   theme: 'system' | 'light' | 'dark';
+  /** The side panel is shown as a narrow rail. */
+  navCollapsed: boolean;
 }
 export interface SettingsView {
   settings: Settings;
