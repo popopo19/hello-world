@@ -384,3 +384,9 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .home-totals b { font-size: var(--fs-title); font-weight: 600; letter-spacing: -.02em; }
 .home-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .home-warn { margin-top: 10px; color: var(--wait); font-weight: 500; }
+
+/* New project: a folder that needs git set up, and the files left out of its first commit. */
+.notice { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: var(--fs-small); }
+.notice p { margin: 0 0 6px; }
+.notice .check { color: var(--ink); margin-top: 8px; }
+.skipped { max-height: 40vh; overflow: auto; padding-left: 18px; }
