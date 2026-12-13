@@ -220,7 +220,12 @@ export interface MemoryEntry {
   id: string; instanceId: string; type: 'summary' | 'fact' | 'compacted'; text: string; createdAt: number; updatedAt: number;
 }
 export const TODO_STATUSES = ['open', 'in_progress', 'done'] as const;
-export type TodoStatus = (typeof TODO_STATUSES)[number];
+/** The id of a to-do's column: one of TODO_STATUSES (the three built-in columns) or the id of a custom column the user made. */
+export type TodoStatus = string;
+export const MAX_TODO_COLUMNS = 10;
+export const MAX_TODO_COLUMN_NAME = 40;
+/** A column of a project's to-do board. Built-in ones (open, in_progress, done) cannot be renamed or deleted. Listed in display order. */
+export interface TodoColumn { id: string; name: string; builtin: boolean }
 /** A project's to-do list item. The user edits it in the window; agents with "Edit to-dos" may change it (never delete). */
 export interface Todo {
   id: string; projectId: string; title: string; details: string; position: number;

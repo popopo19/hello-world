@@ -1,35 +1,46 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { Project, Todo, TodoStatus } from '../../shared/types';
+import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME, type Project, type Todo, type TodoColumn, type TodoStatus } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
+import { Icon } from './icons';
 import { Markdown } from './markdown';
-// Columns: Open and In progress are in priority order (drag the card anywhere, or Alt+Up/Down on it); Completed is newest first.
+// Columns: the three built-in ones (Open, In progress, Completed) and up to 7 the user adds. All but Completed are in priority order
+// (drag the card anywhere, or Alt+Up/Down on it); Completed is newest first. Columns reorder by dragging the header or Alt+Left/Right on it.
 // The whole card is the drag source. A drag never starts from a button, menu or field, and the details text can be selected.
+// Column names are the user's text, shown as plain text only.
 
 interface Over { status: TodoStatus; id: string | null; after: boolean } // id null: the column itself (bottom)
+interface ColOver { id: string; after: boolean }
 
 export function Todos({ project }: { project: Project }) {
   const [tick, setTick] = useState(0);
   const list = useLive(`${project.id}:todos:${tick}`, () => api.todoList(project.id));
+  const columns = useLive(`${project.id}:todocols:${tick}`, () => api.todoColumns(project.id)) ?? [];
   const { busy, act } = useAction();
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
+  const [newCol, setNewCol] = useState('');
   const [editing, setEditing] = useState<Todo | null>(null);
   const [deleting, setDeleting] = useState<Todo | null>(null);
+  const [renamingCol, setRenamingCol] = useState<TodoColumn | null>(null);
+  const [deletingCol, setDeletingCol] = useState<TodoColumn | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [over, setOver] = useState<Over | null>(null);
+  const [colDrag, setColDrag] = useState<string | null>(null);
+  const [colOver, setColOver] = useState<ColOver | null>(null);
   const [live, setLive] = useState('');
   const [error, setError] = useState('');
   const col = (s: TodoStatus) => (list ?? []).filter((t) => t.status === s);
+  const colName = (s: TodoStatus) => columns.find((c) => c.id === s)?.name ?? s;
   const reload = () => setTick((n) => n + 1);
   const run = (fn: () => Promise<unknown>) => act(async () => { try { await fn(); } finally { reload(); } });
   const move = (id: string, status: TodoStatus) => run(() => api.todoMove({ id, status }));
   const endDrag = () => { setDragId(null); setOver(null); };
   // A release outside the window, or the window losing focus, must not leave a drag half-started.
   useEffect(() => {
-    const reset = () => { setDragId(null); setOver(null); };
+    const reset = () => { setDragId(null); setOver(null); setColDrag(null); setColOver(null); };
     window.addEventListener('blur', reset);
     window.addEventListener('dragend', reset);
     window.addEventListener('drop', reset);
@@ -55,13 +66,13 @@ export function Todos({ project }: { project: Project }) {
       ids.splice(i < 0 ? ids.length : i + (at?.after ? 1 : 0), 0, id);
       if (t.status !== status) { await api.todoMove({ id, status }); moved = true; }
       else if (ids.join() === col(status).map((x) => x.id).join()) return;
-      if (t.status !== status && ids[ids.length - 1] === id) { setLive(`${t.title} moved to ${status === 'open' ? 'Open' : 'In progress'}`); return; }
+      if (t.status !== status && ids[ids.length - 1] === id) { setLive(`${t.title} moved to ${colName(status)}`); return; }
       await api.todoReorder({ projectId: project.id, ids, status });
       if (announce || t.status !== status) setLive(`${t.title} moved to position ${ids.indexOf(id) + 1} of ${ids.length}`);
     } catch {
       // run() reloads the list afterwards, so the columns show where the card really is.
       setError(moved
-        ? `Could not finish moving “${t.title}”. It is now in ${status === 'open' ? 'Open' : 'In progress'}, but not at the place you chose.`
+        ? `Could not finish moving “${t.title}”. It is now in ${colName(status)}, but not at the place you chose.`
         : `Could not move “${t.title}”. It was not moved.`);
     }
   });
@@ -75,13 +86,37 @@ export function Todos({ project }: { project: Project }) {
       void place(t.id, t.status, { status: t.status, id: ids[to] ?? null, after: delta > 0 }, true).then(() => setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-id="${CSS.escape(t.id)}"]`)?.focus(), 150));
     },
   };
-  const actions = { busy, move, run, onEdit: setEditing, onDelete: setDeleting, dnd, loaded: !!list };
+  /** Put a column before/after another one (drag, or Alt+Left/Right, or the column menu). */
+  const placeCol = (id: string, at: ColOver | null, announce = true) => run(async () => {
+    setError('');
+    const ids = columns.map((c) => c.id).filter((x) => x !== id);
+    const i = at ? ids.indexOf(at.id) : -1;
+    ids.splice(i < 0 ? ids.length : i + (at?.after ? 1 : 0), 0, id);
+    if (ids.join() === columns.map((c) => c.id).join()) return;
+    try {
+      await api.todoColumnReorder({ projectId: project.id, ids });
+      if (announce) setLive(`Column ${colName(id)} moved to position ${ids.indexOf(id) + 1} of ${ids.length}`);
+    } catch (e) { setError(`Could not move the column: ${(e as Error).message}`); }
+  });
+  const moveCol = (id: string, delta: number) => {
+    const ids = columns.map((c) => c.id), to = ids.indexOf(id) + delta;
+    if (to < 0 || to >= ids.length) return;
+    void placeCol(id, { id: ids[to]!, after: delta > 0 }).then(() => setTimeout(() => document.querySelector<HTMLElement>(`[data-col-id="${CSS.escape(id)}"] > .todo-col-head`)?.focus(), 150));
+  };
+  const colDnd: ColDnd = {
+    dragging: colDrag, over: colOver, setOver: setColOver,
+    start: (id) => { setError(''); setTimeout(() => setColDrag(id), 0); },
+    end: () => { setColDrag(null); setColOver(null); },
+    drop: () => { const id = colDrag, at = colOver; setColDrag(null); setColOver(null); if (id) void placeCol(id, at); },
+    move: moveCol,
+  };
+  const actions = { busy, move, run, onEdit: setEditing, onDelete: setDeleting, dnd, loaded: !!list && columns.length > 0, columns, colDnd, count: columns.length, onRenameCol: setRenamingCol, onDeleteCol: setDeletingCol };
 
   return (
     <section className="pane">
       <div className="scroll todos">
         <h2>To-do</h2>
-        <p className="hint">Things to do in this project, highest priority first. Move them between Open, In progress and Completed by dragging or with the Move menu. Agents with the “Read to-dos” permission can read this list, and with “Edit to-dos” they can change it (never delete).</p>
+        <p className="hint">Things to do in this project, highest priority first. Move them between columns by dragging or with the Move menu. Add your own columns below (up to {MAX_TODO_COLUMNS}) and reorder columns by dragging their headings, or with Alt+Left/Right. Agents with the “Read to-dos” permission can read this board, and with “Edit to-dos” they can add, edit and move to-dos, even into your columns, but never delete them or change columns.</p>
         <form className="todo-add" onSubmit={(e) => {
           e.preventDefault();
           setError('');
@@ -96,15 +131,37 @@ export function Todos({ project }: { project: Project }) {
             <button className="primary" disabled={busy || !title.trim()}>Add to-do</button>
           </div>
         </form>
-        <div className="todo-cols">
-          <TodoColumn status="open" heading="Open" label="Open to-dos" items={col('open')} empty="Nothing to do. Add something above." emptyId="todo-empty-open" rowId="todo-row" {...actions} />
-          <TodoColumn status="in_progress" heading="In progress" label="In progress to-dos" items={col('in_progress')} empty="Nothing in progress." emptyId="todo-empty-doing" rowId="todo-doing-row" {...actions} />
-          <TodoColumn status="done" heading="Completed" label="Completed to-dos" items={col('done')} empty="Nothing completed yet." emptyId="todo-empty-done" rowId="todo-done-row" {...actions} />
+        <form className="todo-colform" onSubmit={(e) => {
+          e.preventDefault();
+          setError('');
+          void run(async () => {
+            try { await api.todoColumnAdd({ projectId: project.id, name: newCol.trim() }); setNewCol(''); }
+            catch (err) { setError((err as Error).message); }
+          });
+        }}>
+          <input aria-label="New column name" placeholder={columns.length >= MAX_TODO_COLUMNS ? `At most ${MAX_TODO_COLUMNS} columns` : 'New column name'} maxLength={MAX_TODO_COLUMN_NAME} value={newCol} disabled={columns.length >= MAX_TODO_COLUMNS} onChange={(e) => setNewCol(e.target.value)} />
+          <button disabled={busy || !newCol.trim() || columns.length >= MAX_TODO_COLUMNS}>Add column</button>
+        </form>
+        <div className="todo-cols" data-testid="todo-board">
+          {columns.map((c) => {
+            const builtin = c.builtin ? ({ open: ['Nothing to do. Add something above.', 'todo-empty-open', 'todo-row'], in_progress: ['Nothing in progress.', 'todo-empty-doing', 'todo-doing-row'], done: ['Nothing completed yet.', 'todo-empty-done', 'todo-done-row'] } as Record<string, string[]>)[c.id] : undefined;
+            return <TodoColumn key={c.id} column={c} status={c.id} heading={c.name} label={`${c.name} to-dos`} items={col(c.id)} empty={builtin?.[0] ?? 'Nothing here yet.'} emptyId={builtin?.[1] ?? 'todo-empty-col'} rowId={builtin?.[2] ?? 'todo-col-row'} {...actions} />;
+          })}
         </div>
         <div className="sr-only" aria-live="polite" role="status">{live}</div>
         {error && <div className="reorder-error" role="alert">{error}</div>}
       </div>
-      {editing && <EditTodo todo={editing} onClose={() => { const id = editing.id; setEditing(null); refocusMenu(id); }} onSaved={() => { setEditing(null); reload(); }} />}
+      {renamingCol && <RenameColumn column={renamingCol} projectId={project.id} onClose={() => { const id = renamingCol.id; setRenamingCol(null); refocusColMenu(id); }} onSaved={() => { const id = renamingCol.id; setRenamingCol(null); reload(); refocusColMenu(id); }} />}
+      {deletingCol && (
+        <Dialog title="Delete column" onClose={() => { const id = deletingCol.id; setDeletingCol(null); refocusColMenu(id); }}>
+          <p className="wrap">Delete the column “{deletingCol.name}”? {col(deletingCol.id).length > 0 ? `Its ${col(deletingCol.id).length} to-do${col(deletingCol.id).length === 1 ? '' : 's'} will move to the bottom of Open. No to-do is deleted.` : 'It has no to-dos.'}</p>
+          <div className="actions">
+            <button onClick={() => { const id = deletingCol.id; setDeletingCol(null); refocusColMenu(id); }}>Cancel</button>
+            <button className="primary" disabled={busy} onClick={() => { const c = deletingCol; setDeletingCol(null); void run(async () => { try { await api.todoColumnDelete({ projectId: project.id, id: c.id, confirm: true }); } catch (err) { setError((err as Error).message); } }); }}>Delete column</button>
+          </div>
+        </Dialog>
+      )}
+      {editing && <EditTodo todo={editing} columns={columns} onClose={() => { const id = editing.id; setEditing(null); refocusMenu(id); }} onSaved={() => { setEditing(null); reload(); }} />}
       {deleting && (
         <Dialog title="Delete to-do" onClose={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>
           <p className="wrap">Delete “{deleting.title}”? This cannot be undone.</p>
@@ -119,47 +176,87 @@ export function Todos({ project }: { project: Project }) {
 }
 
 /** The visible, keyboard-reachable way to move a to-do to another column. */
-function MoveSelect({ todo, busy, move }: { todo: Todo; busy: boolean; move: (id: string, s: TodoStatus) => unknown }) {
+function MoveSelect({ todo, busy, move, columns }: { todo: Todo; busy: boolean; move: (id: string, s: TodoStatus) => unknown; columns: TodoColumn[] }) {
   return (
-    <select className="todo-move" title="Move to another column" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value as TodoStatus)}>
-      <StatusOptions />
+    <select className="todo-move" title="Move to another column" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value)}>
+      <StatusOptions columns={columns} />
     </select>
   );
 }
 
-function StatusOptions() {
-  return (<>
-    <option value="open">Open</option>
-    <option value="in_progress">In progress</option>
-    <option value="done">Completed</option>
-  </>);
+/** Every column, as plain-text option labels. */
+function StatusOptions({ columns }: { columns: TodoColumn[] }) {
+  return <>{columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</>;
 }
 
 interface Dnd {
   dragId: string | null; over: Over | null; setOver: (o: Over | null) => void; endDrag: () => void;
   start: (id: string) => void; drop: (status: TodoStatus) => void; key: (t: Todo, delta: number) => void;
 }
+interface ColDnd {
+  dragging: string | null; over: ColOver | null; setOver: (o: ColOver | null) => void;
+  start: (id: string) => void; end: () => void; drop: () => void; move: (id: string, delta: number) => void;
+}
 interface ColumnProps {
+  column: TodoColumn; columns: TodoColumn[]; count: number; colDnd: ColDnd; onRenameCol: (c: TodoColumn) => void; onDeleteCol: (c: TodoColumn) => void;
   status: TodoStatus; heading: string; label: string; items: Todo[]; loaded: boolean; empty: string; emptyId: string; rowId: string;
   busy: boolean; move: (id: string, s: TodoStatus) => unknown; run: (fn: () => Promise<unknown>) => unknown;
   onEdit: (t: Todo) => void; onDelete: (t: Todo) => void; dnd: Dnd;
 }
 
-/** One column. It accepts drops anywhere on it (the bottom of the column unless over a card). */
+/** One column. It accepts card drops anywhere on it (the bottom of the column unless over a card); its heading is the handle for moving the column. */
 function TodoColumn(p: ColumnProps) {
-  const { dnd } = p;
+  const { dnd, colDnd, column } = p;
   const targeted = dnd.dragId !== null && dnd.over?.status === p.status;
+  const headBlocked = useRef(false);
+  const cd = colDnd.over?.id === column.id && colDnd.dragging !== null && colDnd.dragging !== column.id ? (colDnd.over.after ? ' col-drop-after' : ' col-drop-before') : '';
+  const idx = p.columns.findIndex((c) => c.id === column.id);
+  const menu: MenuItem[] = [
+    ...(idx > 0 ? [{ label: 'Move left', aria: `Move column ${column.name} left`, run: () => colDnd.move(column.id, -1) }] : []),
+    ...(idx < p.columns.length - 1 ? [{ label: 'Move right', aria: `Move column ${column.name} right`, run: () => colDnd.move(column.id, 1) }] : []),
+    ...(column.builtin ? [] : [
+      { label: 'Rename', aria: `Rename column ${column.name}`, run: () => p.onRenameCol(column) },
+      { label: 'Delete', aria: `Delete column ${column.name}`, danger: true, run: () => p.onDeleteCol(column) },
+    ]),
+  ];
   return (
-    <div className={`todo-col${targeted ? ' drop-target' : ''}`} aria-label={p.label} role="region"
+    <div className={`todo-col${targeted ? ' drop-target' : ''}${colDnd.dragging === column.id ? ' col-dragging' : ''}${cd}`} aria-label={p.label} role="region" data-col-id={column.id}
       onDragOver={(e: DragEvent<HTMLElement>) => {
+        if (colDnd.dragging) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const box = e.currentTarget.getBoundingClientRect(), after = e.clientX > box.left + box.width / 2;
+          if (colDnd.over?.id !== column.id || colDnd.over.after !== after) colDnd.setOver({ id: column.id, after });
+          return;
+        }
         if (!dnd.dragId) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
         if (dnd.over?.status !== p.status || dnd.over.id !== null) dnd.setOver({ status: p.status, id: null, after: true });
       }}
-      onDragLeave={(e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) dnd.setOver(null); }}
-      onDrop={(e: DragEvent<HTMLElement>) => { if (!dnd.dragId) return; e.preventDefault(); dnd.drop(p.status); }}>
-      <h3>{p.heading} <small>{p.items.length}</small></h3>
+      onDragLeave={(e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { dnd.setOver(null); colDnd.setOver(null); } }}
+      onDrop={(e: DragEvent<HTMLElement>) => {
+        if (colDnd.dragging) { e.preventDefault(); colDnd.drop(); return; }
+        if (!dnd.dragId) return;
+        e.preventDefault(); dnd.drop(p.status);
+      }}>
+      <div className="todo-col-head" data-testid="todo-col-head" tabIndex={0} draggable aria-label={`Column ${column.name}, ${idx + 1} of ${p.columns.length}. Alt+Left or Alt+Right moves it.`}
+        onMouseDown={(e) => { headBlocked.current = !!(e.target as Element).closest('button'); }}
+        onDragStart={(e) => {
+          if (headBlocked.current || e.target !== e.currentTarget) { e.preventDefault(); return; }
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', column.id);
+          colDnd.start(column.id);
+        }}
+        onDragEnd={colDnd.end}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || !e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+          e.preventDefault();
+          colDnd.move(column.id, e.key === 'ArrowLeft' ? -1 : 1);
+        }}>
+        <h3>{p.heading} <small>{p.items.length}</small></h3>
+        <PopMenu busy={p.busy} btnLabel={`Actions for column ${column.name}`} menuLabel={`${column.name} column actions`} dataAttr={['data-col-menu', column.id]} btnClass="todo-menu-btn" items={menu} />
+      </div>
       {p.loaded && p.items.length === 0 && <p className="hint" data-testid={p.emptyId}>{p.empty}</p>}
       {p.items.map((t) => <Card key={t.id} t={t} {...p} />)}
       {targeted && dnd.over?.id === null && p.items.length > 0 && <div className="todo-drop-end" aria-hidden="true" />}
@@ -169,7 +266,7 @@ function TodoColumn(p: ColumnProps) {
 
 const NO_DRAG = 'button, select, input, textarea, a, label';
 
-function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: ColumnProps & { t: Todo }) {
+function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, columns }: ColumnProps & { t: Todo }) {
   const ref = useRef<HTMLDivElement>(null);
   const blocked = useRef(false);
   const { over } = dnd;
@@ -230,7 +327,7 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
           {status === 'done'
             ? <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>
             : <button disabled={busy} aria-label={`Done: ${t.title}`} onClick={() => run(() => api.todoComplete(t.id))}>Done</button>}
-          <MoveSelect todo={t} busy={busy} move={move} />
+          <MoveSelect todo={t} busy={busy} move={move} columns={columns} />
         </div>
       </div>
     </div>
@@ -240,6 +337,32 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd }: Colu
 /** After a dialog opened from a card's ⋯ menu is cancelled, put focus back on that card's ⋯ button (once the dialog has gone). */
 function refocusMenu(id: string) {
   setTimeout(() => document.querySelector<HTMLElement>(`[data-todo-menu="${CSS.escape(id)}"]`)?.focus(), 0);
+}
+function refocusColMenu(id: string) {
+  setTimeout(() => document.querySelector<HTMLElement>(`[data-col-menu="${CSS.escape(id)}"]`)?.focus(), 0);
+}
+
+function RenameColumn({ column, projectId, onClose, onSaved }: { column: TodoColumn; projectId: string; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(column.name);
+  const [error, setError] = useState('');
+  const { busy, act } = useAction();
+  return (
+    <Dialog title="Rename column" onClose={onClose}>
+      <form onSubmit={(e) => {
+        e.preventDefault();
+        setError('');
+        void act(async () => {
+          try { await api.todoColumnRename({ projectId, id: column.id, name: name.trim() }); }
+          catch (err) { setError((err as Error).message); return; }
+          onSaved();
+        });
+      }}>
+        <label className="field"><span>Name</span><input required maxLength={MAX_TODO_COLUMN_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        {error && <div className="reorder-error" role="alert">{error}</div>}
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Save</button></div>
+      </form>
+    </Dialog>
+  );
 }
 
 /** Details longer than this many lines (measured: the rendered text is taller than the collapsed box, see .todo-details.clamped in style.css) show a preview and an Expand button. Expanded state is per card and not saved. */
@@ -265,8 +388,8 @@ function Details({ todo }: { todo: Todo }) {
   return (<>
     <div ref={ref} className={`todo-details${expanded ? '' : ' collapsible'}${clamped ? ' clamped' : ''}`}><Markdown text={todo.details} /></div>
     {long && (
-      <button type="button" className="todo-expand" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} details of ${todo.title}`} onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Collapse' : 'Expand'}
+      <button type="button" className="todo-more" aria-expanded={expanded} aria-label={`${expanded ? 'Show less' : 'Show more'} details of ${todo.title}`} onClick={() => setExpanded(!expanded)}>
+        <Icon name={expanded ? 'chevronUp' : 'chevronDown'} /><span>{expanded ? 'Show less' : 'Show more'}</span>
       </button>
     )}
   </>);
@@ -274,6 +397,13 @@ function Details({ todo }: { todo: Todo }) {
 
 /** The ⋯ button at the top left of a card, with a small menu (Edit, Delete). The menu is drawn on the page itself, so no column or scroll area clips it. */
 function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean; onEdit: (t: Todo) => void; onDelete: (t: Todo) => void }) {
+  return <PopMenu busy={busy} btnLabel={`Actions for ${todo.title}`} menuLabel={`${todo.title} actions`} dataAttr={['data-todo-menu', todo.id]} btnClass="todo-menu-btn"
+    items={[{ label: 'Edit', aria: `Edit ${todo.title}`, run: () => onEdit(todo) }, { label: 'Delete', aria: `Delete ${todo.title}`, danger: true, run: () => onDelete(todo) }]} />;
+}
+
+interface MenuItem { label: string; aria: string; danger?: boolean; disabled?: boolean; run: () => void }
+/** A ⋯ button with a small menu drawn on the page itself. Arrow keys, Home, End, Escape and Tab work as in any menu. */
+function PopMenu({ busy, btnLabel, menuLabel, dataAttr, btnClass, items: menuItems }: { busy: boolean; btnLabel: string; menuLabel: string; dataAttr: [string, string]; btnClass: string; items: MenuItem[] }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -312,18 +442,17 @@ function CardMenu({ todo, busy, onEdit, onDelete }: { todo: Todo; busy: boolean;
     else if (e.key === 'Tab') close(false);
   };
   return (<>
-    <button ref={btn} type="button" className="todo-menu-btn" data-todo-menu={todo.id} disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${todo.title}`}
+    <button ref={btn} type="button" className={btnClass} {...{ [dataAttr[0]]: dataAttr[1] }} disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={btnLabel}
       onClick={() => (open ? close(false) : setOpen(true))}>⋯</button>
     {open && createPortal(
-      <div ref={pop} role="menu" aria-label={`${todo.title} actions`} className="todo-menu-pop" onKeyDown={onKey}
+      <div ref={pop} role="menu" aria-label={menuLabel} className="todo-menu-pop" onKeyDown={onKey}
         style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' }}>
-        <button role="menuitem" type="button" aria-label={`Edit ${todo.title}`} onClick={() => { close(false); onEdit(todo); }}>Edit</button>
-        <button role="menuitem" type="button" className="danger" aria-label={`Delete ${todo.title}`} onClick={() => { close(false); onDelete(todo); }}>Delete</button>
+        {menuItems.map((m) => <button key={m.label} role="menuitem" type="button" className={m.danger ? 'danger' : undefined} disabled={m.disabled} aria-label={m.aria} onClick={() => { close(false); m.run(); }}>{m.label}</button>)}
       </div>, document.body)}
   </>);
 }
 
-function EditTodo({ todo, onClose, onSaved }: { todo: Todo; onClose: () => void; onSaved: () => void }) {
+function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: TodoColumn[]; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(todo.title);
   const [details, setDetails] = useState(todo.details);
   const [status, setStatus] = useState<TodoStatus>(todo.status);
@@ -343,7 +472,7 @@ function EditTodo({ todo, onClose, onSaved }: { todo: Todo; onClose: () => void;
       }}>
         <label className="field"><span>Title</span><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={5} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
-        <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value as TodoStatus)}><StatusOptions /></select></label>
+        <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value)}><StatusOptions columns={columns} /></select></label>
         {error && <div className="reorder-error" role="alert">{error}</div>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Save</button></div>
       </form>
