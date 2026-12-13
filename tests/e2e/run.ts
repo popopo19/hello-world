@@ -93,8 +93,8 @@ try {
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
     assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(21).fill('ask'));
-    await page.locator('.perm', { hasText: 'Edit to-dos' }).waitFor(); // its own permission, apart from Read to-dos
-    await page.locator('.perm', { hasText: 'Read to-dos' }).waitFor();
+    await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
+    await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });
   await step('editing an agent saves a new version', async () => {
     await page.getByLabel('Read files').selectOption('allow');
@@ -457,7 +457,7 @@ try {
     const search = page.getByLabel('Search permissions');
     const rows = page.locator('.perms .perm');
     const total = await rows.count();
-    const todos = page.getByLabel('Read to-dos');
+    const todos = page.getByLabel('Read tasks');
     const todosBefore = await todos.inputValue();
     await search.fill('REMEMBER');
     await page.locator('.perms .perm', { hasText: 'Remember' }).first().waitFor();
@@ -466,8 +466,8 @@ try {
     for (const t of await rows.allInnerTexts()) assert.ok(/remember/i.test(t), `unexpected row: ${t}`);
     await page.getByLabel('Remember').selectOption('deny');
     // Description text matches too.
-    await search.fill("this project's to-do");
-    await page.getByLabel('Read to-dos').waitFor();
+    await search.fill("this project's task");
+    await page.getByLabel('Read tasks').waitFor();
     await search.fill('zzzz-nothing');
     await page.getByText('No matching permissions').waitFor();
     assert.equal(await rows.count(), 0);
@@ -483,7 +483,7 @@ try {
     await button(/^Save as v/).click();
     await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
     assert.equal(await page.getByLabel('Remember').inputValue(), 'deny');
-    assert.equal(await page.getByLabel('Read to-dos').inputValue(), todosBefore);
+    assert.equal(await page.getByLabel('Read tasks').inputValue(), todosBefore);
     assert.equal(await page.getByLabel('Search permissions').inputValue(), '');
   });
   await step('duplicate warns before dropping unsaved edits; copying over team members asks first', async () => {
@@ -1018,12 +1018,12 @@ try {
   await step('reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused', reorderAgentsTest);
   await step('reorder agents by dragging the whole row with the mouse; a click still opens it; order kept', reorderAgentsMouseTest);
   await step('dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip', reorderMenuDragTest);
-  await step('to-do list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
-  await step('to-do cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
-  await step('to-do cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less', todoMenuTest);
-  await step('to-do columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
-  await step('to-do board: a long column shows 10 cards with Show more / fewer and a count, drag and keyboard moves work across the 10th place, Delete column is off for built-in columns and moves a custom column\'s cards to Open', todoLongColumnTest);
-  await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
+  await step('task list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width', todoTest);
+  await step('task cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown', todoDragTest);
+  await step('task cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less', todoMenuTest);
+  await step('task columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
+  await step('task board: a long column shows 10 cards with Show more / fewer and a count, drag and keyboard moves work across the 10th place, Delete column is off for built-in columns and moves a custom column\'s cards to Open', todoLongColumnTest);
+  await step('an agent adds and renames a task: the prompt shows all its text, and the card says who changed it', agentTodoTest);
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Settings does not write back an old side panel state when the theme changes', settingsKeepsRailTest);
@@ -1449,7 +1449,7 @@ async function homeLocalModelsTest(expected: RegExp) {
   await page.getByRole('heading', { name: 'Settings' }).first().waitFor();
 }
 
-// ---- To-dos changed by an agent (asks first; the card shows who) ----
+// ---- Tasks changed by an agent (asks first; the card shows who) ----
 async function agentTodoTest() {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
@@ -1465,8 +1465,8 @@ async function agentTodoTest() {
   await button('Allow once').click();
   await page.getByText('All finished.').last().waitFor();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  const card = page.locator('[data-testid=todo-row]', { hasText: 'Agent to-do, renamed' });
+  await button('Task').click();
+  const card = page.locator('[data-testid=todo-row]', { hasText: 'Agent task, renamed' });
   await card.waitFor();
   await card.getByText('Last changed by Implementer').waitFor();
 }
@@ -1549,27 +1549,27 @@ async function askUserTest() {
   assert.equal(await page.locator('.side .nav', { hasText: 'Dashboard' }).locator('.badge').count(), 0);
 }
 
-/** Open a to-do card's ⋯ menu and choose an item. */
+/** Open a task card's ⋯ menu and choose an item. */
 async function cardMenu(title: string, item: 'Edit' | 'Delete') {
   await button(`Actions for ${title}`).click();
   await page.getByRole('menuitem', { name: `${item} ${title}`, exact: true }).click();
 }
 
-// ---- To-do list ----
+// ---- Task list ----
 async function todoTest() {
   const open = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts();
   const done = () => page.locator('[data-testid=todo-done-row] .todo-title').allInnerTexts();
   const handle = (name: string) => page.getByRole('group', { name, exact: true }); // the whole card
   const add = async (title: string, details = '') => {
-    await page.getByLabel('To-do title').fill(title);
-    if (details) await page.getByLabel('To-do details').fill(details);
-    await button('Add to-do').click();
+    await page.getByLabel('Task title').fill(title);
+    if (details) await page.getByLabel('Task details').fill(details);
+    await button('Add task').click();
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: title }).first().waitFor();
   };
   await page.setViewportSize({ width: 1280, height: 1100 }); // tall: the drag below needs both rows on screen
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  await button('Task').click();
+  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
   await page.getByTestId('todo-empty-open').waitFor();
   await page.getByTestId('todo-empty-done').waitFor();
   await add('First');
@@ -1583,7 +1583,7 @@ async function todoTest() {
   assert.equal(await details.locator('b, img').count(), 0);
   // Edit.
   await cardMenu('Third', 'Edit');
-  const dialog = page.getByRole('dialog', { name: 'Edit to-do' });
+  const dialog = page.getByRole('dialog', { name: 'Edit task' });
   await dialog.getByLabel('Title').fill('Third, edited');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await dialog.waitFor({ state: 'detached' });
@@ -1600,7 +1600,7 @@ async function todoTest() {
   // It was saved: leave and come back.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
+  await button('Task').click();
   await page.getByTestId('todo-row').first().waitFor();
   assert.deepEqual(await open(), ['Third, edited', 'Second', 'First']);
   // Complete one, then another; the newest completed is first.
@@ -1616,7 +1616,7 @@ async function todoTest() {
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Second' }).waitFor();
   assert.deepEqual(await open(), ['Third, edited', 'Second']);
   assert.deepEqual(await done(), ['First']);
-  assert.equal(await page.getByRole('region', { name: 'In progress to-dos' }).count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'In progress tasks' }).count(), 1);
   // In progress column: the Move menu, dragging between columns, and the keyboard.
   const doing = () => page.locator('[data-testid=todo-doing-row] .todo-title').allInnerTexts();
   await page.getByTestId('todo-empty-doing').waitFor();
@@ -1625,7 +1625,7 @@ async function todoTest() {
   assert.deepEqual(await open(), ['Third, edited']);
   assert.deepEqual(await doing(), ['Second']);
   await page.getByTestId('todo-empty-doing').waitFor({ state: 'detached' });
-  await handle('Third, edited').dragTo(page.getByRole('region', { name: 'In progress to-dos' }), { sourcePosition: { x: 10, y: 4 }, targetPosition: { x: 60, y: 10 } });
+  await handle('Third, edited').dragTo(page.getByRole('region', { name: 'In progress tasks' }), { sourcePosition: { x: 10, y: 4 }, targetPosition: { x: 60, y: 10 } });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Third, edited' }).waitFor();
   assert.deepEqual(await doing(), ['Second', 'Third, edited']); // dropped at the bottom
   assert.deepEqual(await open(), []);
@@ -1653,7 +1653,7 @@ async function todoTest() {
   await page.setViewportSize({ width: 760, height: 800 });
   const overflow = await page.evaluate(() => { const s = document.querySelector('.todos')!; const r = s.getBoundingClientRect(); const bad = [...s.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > r.right + 1).slice(0, 4).map((e) => `${e.tagName}.${e.className}`); return { d: s.scrollWidth - s.clientWidth, bad }; });
   if (overflow.d > 0) await shot('todo-narrow');
-  assert.ok(overflow.d <= 0, `to-do list overflows by ${overflow.d}px at 760px:${overflow.bad.join(' | ')}`);
+  assert.ok(overflow.d <= 0, `task list overflows by ${overflow.d}px at 760px:${overflow.bad.join(' | ')}`);
   await shot('todo-narrow');
   // Wider windows use three columns: nothing may overflow and the action buttons stay inside their card.
   for (const w of [1000, 1200]) {
@@ -1665,7 +1665,7 @@ async function todoTest() {
       return { d: s.scrollWidth - s.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth, bad, outside };
     });
     if (wide.d > 0 || wide.page > 0 || wide.outside) await shot(`todo-${w}`);
-    assert.ok(wide.d <= 0 && wide.page <= 0, `to-do list overflows at ${w}px: ${JSON.stringify(wide)}`);
+    assert.ok(wide.d <= 0 && wide.page <= 0, `task list overflows at ${w}px: ${JSON.stringify(wide)}`);
     assert.equal(wide.outside, 0, `.todo-actions leaves its card at ${w}px`);
   }
   await page.setViewportSize({ width: 1280, height: 1100 });
@@ -1677,7 +1677,7 @@ async function todoTest() {
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: /^Second$/ }).waitFor({ state: 'detached' });
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: /^Second$/ }).waitFor();
   await cardMenu('Second', 'Delete');
-  const confirm = page.getByRole('dialog', { name: 'Delete to-do' });
+  const confirm = page.getByRole('dialog', { name: 'Delete task' });
   await confirm.getByRole('button', { name: 'Cancel' }).click();
   await confirm.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for Second'); // focus returns to the ⋯ button
@@ -1701,15 +1701,15 @@ async function todoTest() {
   // A bad call is refused: the window's own call needs confirm: true.
   const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
-  // The add form has no status (new to-dos are Open); the edit dialog has one.
-  assert.equal(await page.getByLabel('To-do status').count(), 0);
-  await page.getByLabel('To-do title').fill('Born done');
-  await button('Add to-do').click();
+  // The add form has no status (new tasks are Open); the edit dialog has one.
+  assert.equal(await page.getByLabel('Task status').count(), 0);
+  await page.getByLabel('Task title').fill('Born done');
+  await button('Add task').click();
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Born done' }).waitFor();
   await page.getByLabel('Move Born done', { exact: true }).selectOption('done');
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Born done' }).waitFor();
   await cardMenu('Born done', 'Edit');
-  const ed = page.getByRole('dialog', { name: 'Edit to-do' });
+  const ed = page.getByRole('dialog', { name: 'Edit task' });
   assert.equal(await ed.getByLabel('Status').inputValue(), 'done'); // starts at the current status
   await ed.getByLabel('Status').selectOption('in_progress');
   await ed.getByLabel('Title').fill('Born done, now doing');
@@ -1723,9 +1723,9 @@ async function todoTest() {
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
-// To-do cards drag from anywhere on the card, with real mouse events (down, move, up), not dragTo.
+// Task cards drag from anywhere on the card, with real mouse events (down, move, up), not dragTo.
 async function todoDragTest() {
-  const titles = async (id: string) => (await page.locator(`[data-testid=${id}] .todo-title`).allInnerTexts()).filter((t) => /^D[xyz]$/.test(t)); // other to-dos from earlier steps are ignored
+  const titles = async (id: string) => (await page.locator(`[data-testid=${id}] .todo-title`).allInnerTexts()).filter((t) => /^D[xyz]$/.test(t)); // other tasks from earlier steps are ignored
   const card = (name: string) => page.getByRole('group', { name, exact: true });
   const mouseDrag = async (from: Locator, to: Locator, at: { x: number; y: number }, mid?: () => Promise<void>) => {
     await from.scrollIntoViewIfNeeded();
@@ -1742,11 +1742,11 @@ async function todoDragTest() {
   };
   await page.setViewportSize({ width: 1280, height: 1100 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  await button('Task').click();
+  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
   for (const t of ['Dx', 'Dy', 'Dz']) {
-    await page.getByLabel('To-do title').fill(t);
-    await button('Add to-do').click();
+    await page.getByLabel('Task title').fill(t);
+    await button('Add task').click();
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: t }).waitFor();
   }
   assert.deepEqual(await titles('todo-row'), ['Dx', 'Dy', 'Dz']);
@@ -1757,11 +1757,11 @@ async function todoDragTest() {
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=todo-row] .todo-title')].map((e) => e.textContent).filter((t) => /^D[xyz]$/.test(t!))[0] === 'Dz');
   assert.deepEqual(await titles('todo-row'), ['Dz', 'Dx', 'Dy']);
   // To another column (onto the column's empty area), then to Completed, then back between two cards.
-  const doing = page.getByRole('region', { name: 'In progress to-dos' });
+  const doing = page.getByRole('region', { name: 'In progress tasks' });
   await mouseDrag(card('Dx'), doing, { x: 80, y: 20 }, async () => { assert.equal(await page.locator('.todo-col.drop-target').count(), 1); });
   await page.locator('[data-testid=todo-doing-row] .todo-title', { hasText: 'Dx' }).waitFor();
   assert.deepEqual(await titles('todo-row'), ['Dz', 'Dy']);
-  await mouseDrag(card('Dy'), page.getByRole('region', { name: 'Completed to-dos' }), { x: 80, y: 20 });
+  await mouseDrag(card('Dy'), page.getByRole('region', { name: 'Completed tasks' }), { x: 80, y: 20 });
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dy' }).waitFor();
   await mouseDrag(card('Dz'), card('Dx'), { x: 60, y: 3 }); // onto the top half of a card in another column: lands before it
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=todo-doing-row]').length === 2);
@@ -1773,7 +1773,7 @@ async function todoDragTest() {
   // Saved: it is still so after a reload of the list.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
+  await button('Task').click();
   await page.getByTestId('todo-doing-row').first().waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dx', 'Dy']);
   // No tooltip over the whole card; a lost window focus mid-drag clears the drag, and the card can be dragged again.
@@ -1791,25 +1791,25 @@ async function todoDragTest() {
   await page.locator('[data-testid=todo-done-row] .todo-title', { hasText: 'Dx' }).waitFor();
   assert.deepEqual(await titles('todo-doing-row'), ['Dz', 'Dy']);
   // Clean up with the user's own delete.
-  for (const t of ['Dz', 'Dy']) { await cardMenu(t, 'Delete'); await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
+  for (const t of ['Dz', 'Dy']) { await cardMenu(t, 'Delete'); await page.getByRole('dialog', { name: 'Delete task' }).getByRole('button', { name: 'Delete', exact: true }).click(); await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' }); }
   await cardMenu('Dx', 'Delete');
-  await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete task' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
-// The ⋯ menu on to-do cards, and long details that collapse.
+// The ⋯ menu on task cards, and long details that collapse.
 async function todoMenuTest() {
   const card = (name: string) => page.getByRole('group', { name, exact: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  await button('Task').click();
+  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
   const lines = Array.from({ length: 14 }, (_, i) => `longline${i + 1}`).join('\n\n');
   for (const [t, d] of [['Mx', 'short text'], ['My', lines]] as [string, string][]) {
-    await page.getByLabel('To-do title').fill(t);
-    await page.getByLabel('To-do details').fill(d);
-    await button('Add to-do').click();
+    await page.getByLabel('Task title').fill(t);
+    await page.getByLabel('Task details').fill(d);
+    await button('Add task').click();
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor();
   }
   const order = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts().then((a) => a.filter((x) => /^M[xy]$/.test(x)));
@@ -1942,23 +1942,23 @@ async function todoMenuTest() {
   await expand.click();
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
+  await button('Task').click();
   await button('Show more details of My').waitFor();
   // Clean up.
   for (const t of ['Mx', 'My']) {
     await cardMenu(t, 'Delete');
-    await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Delete task' }).getByRole('button', { name: 'Delete', exact: true }).click();
     await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
 }
 
-// Custom to-do columns: add, rename, reorder by mouse and keyboard, delete (cards move to Open), the cap, and many columns at a narrow width.
+// Custom task columns: add, rename, reorder by mouse and keyboard, delete (cards move to Open), the cap, and many columns at a narrow width.
 async function todoColumnsTest() {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
+  await button('Task').click();
+  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
   const names = () => page.locator('.todo-col > .todo-col-head h3').evaluateAll((els) => els.map((e) => (e.firstChild?.textContent ?? '').trim()));
   const head = (n: string) => page.locator('.todo-col-head', { has: page.locator('h3', { hasText: n }) }).first();
   const addCol = async (n: string) => { await page.getByLabel('New column name').fill(n); await button('Add column').click(); await page.locator('.todo-col-head h3', { hasText: n }).first().waitFor(); };
@@ -1973,20 +1973,20 @@ async function todoColumnsTest() {
   await page.getByRole('alert').filter({ hasText: /already a column/ }).waitFor();
   await page.getByLabel('New column name').fill('');
   // A card moves into a custom column with the Move menu, and back.
-  await page.getByLabel('To-do title').fill('Colcard');
-  await button('Add to-do').click();
+  await page.getByLabel('Task title').fill('Colcard');
+  await button('Add task').click();
   await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'Colcard' }).waitFor();
   const optionTexts = await page.getByLabel('Move Colcard', { exact: true }).locator('option').allInnerTexts();
   assert.deepEqual(optionTexts, ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
   await page.getByLabel('Move Colcard', { exact: true }).selectOption({ label: 'Review' });
   await page.locator('[data-testid=todo-col-row] .todo-title', { hasText: 'Colcard' }).waitFor();
-  assert.equal(await page.getByRole('region', { name: 'Review to-dos' }).getByText('Colcard').count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'Review tasks' }).getByText('Colcard').count(), 1);
   // Real mouse: drag the Review heading in front of Open. (A wide window, so all five columns are on screen at once.)
   await page.setViewportSize({ width: 1900, height: 1000 });
   const drag = async (from: string, to: string, side: 'left' | 'right') => {
     await head(from).scrollIntoViewIfNeeded(); // the board may be below the fold
     await page.evaluate(() => { for (const el of document.querySelectorAll('.todo-cols')) el.scrollLeft = 0; }); // an earlier step may have scrolled the board sideways
-    const a = (await head(from).locator('h3').boundingBox())!, t = (await page.getByRole('region', { name: `${to} to-dos` }).boundingBox())!;
+    const a = (await head(from).locator('h3').boundingBox())!, t = (await page.getByRole('region', { name: `${to} tasks` }).boundingBox())!;
     await page.mouse.move(a.x + 6, a.y + a.height / 2);
     await page.mouse.down();
     await page.mouse.move(a.x + 20, a.y + a.height / 2 + 6, { steps: 4 });
@@ -1997,7 +1997,7 @@ async function todoColumnsTest() {
   await drag('Review', 'Open', 'left');
   await page.waitForFunction(() => document.querySelector('.todo-col-head h3')?.firstChild?.textContent?.trim() === 'Review');
   assert.deepEqual(await names(), ['Review', 'Open', 'In progress', 'Completed', '<b>QA</b>']);
-  assert.equal(await page.getByRole('region', { name: 'Review to-dos' }).getByText('Colcard').count(), 1); // its card went with it
+  assert.equal(await page.getByRole('region', { name: 'Review tasks' }).getByText('Colcard').count(), 1); // its card went with it
   await drag('Review', 'Completed', 'right'); // a built-in column may be passed too
   await page.waitForFunction(() => document.querySelectorAll('.todo-col-head h3')[3]?.firstChild?.textContent?.trim() === 'Review');
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
@@ -2005,7 +2005,7 @@ async function todoColumnsTest() {
   // The order is saved: leave and come back.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
+  await button('Task').click();
   await page.locator('.todo-col-head h3', { hasText: 'Review' }).waitFor();
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Review', '<b>QA</b>']);
   // Keyboard: Alt+Left / Alt+Right on a focused heading; focus stays on it.
@@ -2039,12 +2039,12 @@ async function todoColumnsTest() {
   await rename.waitFor({ state: 'detached' });
   await page.locator('.todo-col-head h3', { hasText: 'Checking' }).waitFor();
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Checking', '<b>QA</b>']);
-  assert.equal(await page.getByRole('region', { name: 'Checking to-dos' }).getByText('Colcard').count(), 1);
+  assert.equal(await page.getByRole('region', { name: 'Checking tasks' }).getByText('Colcard').count(), 1);
   // Delete: asks first, and says what happens to the cards; cancel changes nothing.
   await button('Actions for column Checking').click();
   await page.getByRole('menuitem', { name: 'Delete column Checking' }).click();
   const del = page.getByRole('dialog', { name: 'Delete column' });
-  assert.match(await del.innerText(), /Its 1 to-do will move to the bottom of Open/);
+  assert.match(await del.innerText(), /Its 1 task will move to the bottom of Open/);
   await del.getByRole('button', { name: 'Cancel' }).click();
   await del.waitFor({ state: 'detached' });
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed', 'Checking', '<b>QA</b>']);
@@ -2072,8 +2072,8 @@ async function todoColumnsTest() {
   }
   await page.setViewportSize({ width: 760, height: 800 });
   await page.evaluate(() => { document.querySelector('[data-testid=todo-board]')!.scrollLeft = 100000; });
-  await page.getByRole('region', { name: 'Extra 6 to-dos' }).scrollIntoViewIfNeeded();
-  assert.ok(await page.getByRole('region', { name: 'Extra 6 to-dos' }).isVisible());
+  await page.getByRole('region', { name: 'Extra 6 tasks' }).scrollIntoViewIfNeeded();
+  assert.ok(await page.getByRole('region', { name: 'Extra 6 tasks' }).isVisible());
   await page.setViewportSize({ width: 1280, height: 900 });
   // Clean up: delete every custom column and the card.
   for (let n = (await names()).length; n > 3; n--) {
@@ -2085,7 +2085,7 @@ async function todoColumnsTest() {
   }
   assert.deepEqual(await names(), ['Open', 'In progress', 'Completed']);
   await cardMenu('Colcard', 'Delete');
-  await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete task' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await page.locator('.todo-title', { hasText: /^Colcard$/ }).waitFor({ state: 'detached' });
 }
 
@@ -2093,15 +2093,15 @@ async function todoColumnsTest() {
 async function todoLongColumnTest() {
   await page.setViewportSize({ width: 1280, height: 2600 }); // tall, so ten cards and the board's top are all on screen for the mouse drags
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
-  await page.getByRole('heading', { name: 'To-do', level: 2 }).waitFor();
-  const open =page.getByRole('region', { name: 'Open to-dos' });
+  await button('Task').click();
+  await page.getByRole('heading', { name: 'Task', level: 2 }).waitFor();
+  const open =page.getByRole('region', { name: 'Open tasks' });
   const all = Array.from({ length: 13 }, (_, i) => `L${String(i + 1).padStart(2, '0')}`);
   const base = Number(await open.locator('.todo-col-head small').innerText()); // cards left by earlier steps stay where they are
   for (const [i, t] of all.entries()) {
-    await page.getByLabel('To-do title').fill(t);
-    await button('Add to-do').click();
-    await page.waitForFunction((n) => document.querySelector('[aria-label="Open to-dos"] .todo-col-head small')?.textContent === String(n), base + i + 1);
+    await page.getByLabel('Task title').fill(t);
+    await button('Add task').click();
+    await page.waitForFunction((n) => document.querySelector('[aria-label="Open tasks"] .todo-col-head small')?.textContent === String(n), base + i + 1);
   }
   const total = base + all.length;
   assert.equal(await open.locator('.todo-card').count(), total); // adding a card opens the column, so the new card is never hidden
@@ -2114,13 +2114,13 @@ async function todoLongColumnTest() {
   assert.equal(await more.innerText(), `Show ${hiddenCount} more cards`);
   const look = await more.evaluate((el) => ({ border: parseFloat(getComputedStyle(el).borderTopWidth), underline: getComputedStyle(el.querySelector('span')!).textDecorationLine, svg: el.querySelectorAll('svg').length }));
   assert.deepEqual(look, { border: 0, underline: 'underline', svg: 1 });
-  assert.equal(await page.getByRole('region', { name: 'In progress to-dos' }).getByTestId('todo-showing').count(), 0); // other columns have nothing hidden
+  assert.equal(await page.getByRole('region', { name: 'In progress tasks' }).getByTestId('todo-showing').count(), 0); // other columns have nothing hidden
   // Keyboard: move the 10th card down across the boundary; the column opens so it stays visible.
   const tenth = (await open.locator('.todo-card .todo-title').allInnerTexts())[9]!;
   await open.getByRole('group', { name: tenth, exact: true }).focus();
   const before = await open.locator('.todo-card .todo-title').allInnerTexts();
   await page.keyboard.press('Alt+ArrowDown');
-  await page.waitForFunction(([n, t]) => document.querySelectorAll('[aria-label="Open to-dos"] .todo-card .todo-title')[10]?.textContent === t && document.querySelectorAll('[aria-label="Open to-dos"] .todo-card').length === n, [total, tenth] as [number, string]);
+  await page.waitForFunction(([n, t]) => document.querySelectorAll('[aria-label="Open tasks"] .todo-card .todo-title')[10]?.textContent === t && document.querySelectorAll('[aria-label="Open tasks"] .todo-card').length === n, [total, tenth] as [number, string]);
   const after = await open.locator('.todo-card .todo-title').allInnerTexts();
   const expected = [...before.slice(0, 9)]; // the 10th and the 11th swap
   const full = after; assert.equal(full.length, total);
@@ -2143,7 +2143,7 @@ async function todoLongColumnTest() {
   await page.mouse.move(to.x + 31, to.y + to.height - 5, { steps: 2 });
   await page.locator('.todo-card.drop-after').first().waitFor({ timeout: 3000 });
   await page.mouse.up();
-  await page.waitForFunction((t) => document.querySelectorAll('[aria-label="Open to-dos"] .todo-card .todo-title')[9]?.textContent === t, dragged);
+  await page.waitForFunction((t) => document.querySelectorAll('[aria-label="Open tasks"] .todo-card .todo-title')[9]?.textContent === t, dragged);
   await more.waitFor();
   await more.click();
   const dropped = await open.locator('.todo-card .todo-title').allInnerTexts();
@@ -2158,19 +2158,19 @@ async function todoLongColumnTest() {
   await page.mouse.move(f2.x + 20, f2.y + 20, { steps: 4 });
   await page.mouse.move(colBox.x + colBox.width / 2, colBox.y + 20, { steps: 10 }); // over the column heading
   await page.mouse.up();
-  await page.waitForFunction((t) => document.querySelector('[aria-label="Open to-dos"] .todo-card .todo-title')?.textContent === t, target);
+  await page.waitForFunction((t) => document.querySelector('[aria-label="Open tasks"] .todo-card .todo-title')?.textContent === t, target);
   await open.getByRole('button', { name: new RegExp(`^Show \\d+ more cards in Open`) }).click();
   assert.deepEqual((await open.locator('.todo-card .todo-title').allInnerTexts()).slice(0, 11), [target, ...dropped.slice(0, 9), ...dropped.slice(10, 11)]);
   // Expanded state is not saved.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('To-do').click();
+  await button('Task').click();
   await open.getByTestId('todo-showing').waitFor();
   // Move menu into a collapsed column with hidden cards: the column opens so the moved card (at the bottom) is visible.
-  await page.getByLabel('To-do title').fill('MV');
-  await button('Add to-do').click();
+  await page.getByLabel('Task title').fill('MV');
+  await button('Add task').click();
   await page.getByLabel('Move MV', { exact: true }).selectOption({ label: 'In progress' });
-  await page.getByRole('region', { name: 'In progress to-dos' }).getByText('MV', { exact: true }).waitFor();
+  await page.getByRole('region', { name: 'In progress tasks' }).getByText('MV', { exact: true }).waitFor();
   await open.getByRole('button', { name: 'Show fewer cards in Open' }).click();
   await open.getByTestId('todo-showing').waitFor();
   await page.getByLabel('Move MV', { exact: true }).selectOption({ label: 'Open' });
@@ -2192,10 +2192,10 @@ async function todoLongColumnTest() {
   await button('Add column').click();
   await page.locator('.todo-col-head h3', { hasText: 'Validation' }).waitFor();
   for (const t of ['V1', 'V2']) {
-    await page.getByLabel('To-do title').fill(t);
-    await button('Add to-do').click();
+    await page.getByLabel('Task title').fill(t);
+    await button('Add task').click();
     await page.getByLabel(`Move ${t}`, { exact: true }).selectOption({ label: 'Validation' });
-    await page.getByRole('region', { name: 'Validation to-dos' }).getByText(t, { exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Validation tasks' }).getByText(t, { exact: true }).waitFor();
   }
   await button('Actions for column Validation').focus();
   await page.keyboard.press('Enter');
@@ -2205,7 +2205,7 @@ async function todoLongColumnTest() {
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Delete column Validation');
   await page.keyboard.press('Enter');
   const del = page.getByRole('dialog', { name: 'Delete column' });
-  assert.match(await del.innerText(), /Its 2 to-dos will move to the bottom of Open\. No to-do is deleted\./);
+  assert.match(await del.innerText(), /Its 2 tasks will move to the bottom of Open\. No task is deleted\./);
   await page.keyboard.press('Escape');
   await del.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Actions for column Validation'); // focus returns to the menu button
@@ -2213,8 +2213,8 @@ async function todoLongColumnTest() {
   await page.getByRole('menuitem', { name: 'Delete column Validation' }).click();
   await del.getByRole('button', { name: 'Delete column' }).click();
   await page.locator('.todo-col-head h3', { hasText: 'Validation' }).waitFor({ state: 'detached' });
-  await page.getByRole('region', { name: 'Open to-dos' }).getByText('V2', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('region', { name: 'Open to-dos' }).getByText('V1', { exact: true }).count(), 1);
+  await page.getByRole('region', { name: 'Open tasks' }).getByText('V2', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('region', { name: 'Open tasks' }).getByText('V1', { exact: true }).count(), 1);
   await shot('todo-long-column');
   // Clean up every card this step made.
   for (const t of [...all, 'V1', 'V2']) {
@@ -2223,7 +2223,7 @@ async function todoLongColumnTest() {
       for (let i = 0; i < 4 && await button(`Actions for ${t}`).count() === 0 && await b.count() > 0; i++) await b.first().click();
     }
     await cardMenu(t, 'Delete');
-    await page.getByRole('dialog', { name: 'Delete to-do' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Delete task' }).getByRole('button', { name: 'Delete', exact: true }).click();
     await page.locator('.todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor({ state: 'detached' });
   }
   await page.setViewportSize({ width: 1280, height: 800 });

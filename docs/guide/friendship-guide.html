@@ -468,7 +468,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h2>The permission gate</h2>
 <p>Every action an agent takes goes through one place, the gate. It decides in a fixed order.</p>
 <ol>
-<li><b>Standalone check.</b> A standalone agent has no project, so git, calls, doc, to-do and project-file actions are refused outright. Nothing, not even YOLO, can grant them.</li>
+<li><b>Standalone check.</b> A standalone agent has no project, so git, calls, doc, task and project-file actions are refused outright. Nothing, not even YOLO, can grant them.</li>
 <li><b>Run still going?</b> If the run was stopped or ended, the action is blocked.</li>
 <li><b>Hard rules</b> (never grantable):
   <ul>
@@ -627,7 +627,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>See the other agents, ask one a question, give one a task, check a task's status.</li>
 <li>Save, search, edit and delete <b>its own</b> memories.</li>
 <li>Edit the project doc (Design and Context replaced; Decisions only added to).</li>
-<li>Read to-dos; with Edit to-dos, add, edit, change status and reorder them.</li>
+<li>Read tasks; with Edit tasks, add, edit, change status and reorder them.</li>
 <li>List, read and write project files (text files only to write).</li>
 <li>Ask you questions with answer options.</li>
 </ul>
@@ -640,11 +640,11 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Write in your project folder.</li>
 <li>Open another agent's worktree, or read another agent's memory.</li>
 <li>Read secret-looking files, or git data, inside a granted folder.</li>
-<li>Delete to-dos (only you can), delete or rename project files.</li>
+<li>Delete tasks (only you can), delete or rename project files.</li>
 <li>Change its own identity, instructions, permissions or YOLO state: no tool exists for it.</li>
 <li>Use the network without permission.</li>
 <li>Grant itself anything: an ungranted action always asks you.</li>
-<li>Standalone agents also cannot use git, branches, the doc, to-dos, project files, or other agents.</li>
+<li>Standalone agents also cannot use git, branches, the doc, tasks, project files, or other agents.</li>
 </ul>
 </div>
 </div>
