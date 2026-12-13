@@ -33,9 +33,10 @@ function wording(r: ApprovalRequest, agent?: AgentInstance): Wording {
   }
 }
 
-/** A merge into a branch other than the default ("merge X into <target>"): "Always allow" would grant every merge, so it is not offered. */
+/** A merge into a branch other than the default (the action carries a `target`): "Always allow" would grant every merge, so it is not offered. */
 function targetMerge(r: ApprovalRequest): boolean {
-  return /^merge .+ into /i.test(r.summary) && (r.kind === 'merge' || ((r.payload.missing as string[] | undefined) ?? []).includes('merge_branch'));
+  const target = (r.payload.action as { target?: string } | undefined)?.target;
+  return typeof target === 'string' && target !== '';
 }
 
 /** What it wants, if this asks for access to a place outside the agent's own folder. */
