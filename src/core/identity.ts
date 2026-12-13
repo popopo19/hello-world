@@ -104,7 +104,7 @@ export class AgentIdentities {
     if (JSON.stringify(before) === JSON.stringify(config)) throw new Error('Nothing has changed.');
     this.store.setInstanceConfig(agentId, config);
     this.store.audit({ instanceId: agentId, runId: null, action: 'identity edited', outcome: 'allowed',
-      detail: `By the user, in the window. ${summary(changes) || 'Allowed commands or minor settings changed.'}${this.isBusy(agentId) ? ' The agent was running; this applies from its next run.' : ''}` });
+      detail: `By the user, in the window. ${summary(changes) || 'Allowed commands or minor settings changed.'}${this.isBusy(agentId) ? ' The agent was running; permission changes apply at once, other settings from its next run.' : ''}` });
     return this.get(agentId);
   }
 
@@ -122,7 +122,7 @@ export class AgentIdentities {
     this.store.setInstanceConfig(agentId, this.templateConfig(lib));
     this.store.setOrigin(agentId, { kind: 'library', templateId: lib.id, version: lib.version, name: lib.name });
     this.store.audit({ instanceId: agentId, runId: null, action: 'identity reset to template', outcome: 'allowed',
-      detail: `By the user, in the window. Reset to “${lib.name}” v${lib.version}. ${summary(changes)}${this.isBusy(agentId) ? ' The agent was running; this applies from its next run.' : ''}` });
+      detail: `By the user, in the window. Reset to “${lib.name}” v${lib.version}. ${summary(changes)}${this.isBusy(agentId) ? ' The agent was running; permission changes apply at once, other settings from its next run.' : ''}` });
     return this.get(agentId);
   }
 }
