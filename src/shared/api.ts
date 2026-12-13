@@ -72,6 +72,8 @@ export interface Api {
   saveDoc(projectId: string, startedFrom: string, content: string, reason: string): void;
   /** Commits the doc to the default branch as PROJECT.md. Returns the commit id. */
   publishDoc(projectId: string): string;
+  /** Open and In progress tasks of every project, projects in project order, each project's tasks in its priority order (window only). Adding uses todoAdd. */
+  dashboardTasks(): { todo: Todo; projectName: string }[];
   /** A project's to-do list (window only; agents can only read it). Open ones by position, then done ones, newest completed first. */
   todoList(projectId: string): Todo[];
   /** Goes to the bottom of the open list. title 1..200 characters (trimmed), details up to 5000. */

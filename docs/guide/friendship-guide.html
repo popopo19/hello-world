@@ -193,7 +193,7 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 
 <section id="hb-dash">
 <h2>Dashboard</h2>
-<p>The landing page. It shows status only: no text about what an agent is doing. Four cards, top to bottom.</p>
+<p>The landing page. It shows status only: no text about what an agent is doing. Cards, top to bottom: Approvals, Running, Tasks, Local models, Usage.</p>
 <h3>Approvals</h3>
 <ul>
 <li>A count badge appears when something waits for you (pending approvals plus overdue runs).</li>
@@ -207,6 +207,14 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 <li><b>Running projects</b>: projects with at least one agent working or waiting, with "N working, N waiting for you". Click opens the project.</li>
 <li><b>Agents up</b>: agents that are working ("Working") or waiting ("Needs you"), waiting ones first. Idle agents are not listed. Standalone agents show the place "Standalone".</li>
 <li>Click an agent to open it (project agent or standalone).</li>
+</ul>
+<h3>Tasks</h3>
+<ul>
+<li>Two columns, <b>Open</b> and <b>In progress</b>, with the tasks of every project. Each row shows the task title and its project name; click it to open that project's Tasks page. Completed tasks and custom columns are not shown.</li>
+<li>Order: projects in project order; inside a project, the priority order you set on its Tasks page.</li>
+<li>Each column shows 10 tasks, then "Showing 10 of N" with Show more / Show fewer.</li>
+<li><b>Add task</b> (top right of the card): pick a project (the last one you used is remembered; the first by default), a title (up to 200 characters) and optional details (up to 5000). The task starts Open, at the bottom. A project holds at most 500 tasks; when full you get an error and nothing is added. With no projects the button is off.</li>
+<li>It updates when tasks change elsewhere. Dragging, editing, deleting and moving are done on the project's Tasks page. Window only: agents have no tool for this.</li>
 </ul>
 <h3>Local models (read-only)</h3>
 <ul>

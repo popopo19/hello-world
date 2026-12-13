@@ -6,6 +6,7 @@ import { useLive } from '../hooks';
 import { money } from '../labels';
 import { localDay, overview, type AgentUp } from '../overview';
 import { ApprovalList } from './approval';
+import { HomeTasks } from './home-tasks';
 
 interface HomeProps {
   state: AppState;
@@ -94,6 +95,9 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
           </ul>
         )}
       </section>
+
+      {/* 'todo' is the project page's Tasks view; the focus value of a project page can be a view name. */}
+      <HomeTasks projects={state.projects} openTasks={(projectId) => openAgent(projectId, 'todo')} />
 
       <LocalModelsCard openSettings={openSettings} />
 

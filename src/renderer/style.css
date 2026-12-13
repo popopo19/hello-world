@@ -447,6 +447,15 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .agent-head > .row { flex: 1 1 220px; justify-content: flex-start; }
 .usage-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; margin-left: auto; min-width: 0; font-size: var(--fs-small); color: var(--soft); }
 .usage-bar .stat { white-space: nowrap; }
+
+/* ===== Dashboard: Tasks card (Open and In progress across projects). Two columns when wide, one when narrow. ===== */
+.home-tasks .home-task-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px 24px; }
+.home-tasks .home-task-col { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.home-tasks .home-task-col h3 { margin-top: 12px; }
+.home-tasks .home-task { min-width: 0; }
+.home-tasks .home-task small.clip { flex: 0 1 40%; margin-left: auto; text-align: right; color: var(--soft); }
+.home-tasks .home-task-showing { font-size: var(--fs-small); opacity: .75; }
+.home-tasks button.link:disabled { opacity: .5; cursor: not-allowed; }
 .usage-bar .stat small { color: var(--soft); margin-right: 2px; }
 .usage-bar .stat[data-near] { color: var(--wait); font-weight: 600; }
 @media (max-width: 900px) { .usage-bar { justify-content: flex-start; margin-left: 0; } }

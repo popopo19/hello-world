@@ -85,6 +85,9 @@ try {
     await page.getByText('No project has an agent working right now.').waitFor();
     await page.getByText('No agents are up.').waitFor();
     await page.getByText('Nothing used yet.').waitFor();
+    // No projects: the Tasks card says so and adding is off.
+    await page.getByText('You have no projects yet. Create a project to add tasks.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Add task' }).isDisabled(), true);
     assert.equal(await side('Dashboard').locator('.badge').count(), 0);
     await shot('dashboard-empty');
   });
@@ -1024,6 +1027,7 @@ try {
   await step('to-do columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px', todoColumnsTest);
   await step('to-do board: a long column shows 10 cards with Show more / fewer and a count, drag and keyboard moves work across the 10th place, Delete column is off for built-in columns and moves a custom column\'s cards to Open', todoLongColumnTest);
   await step('an agent adds and renames a to-do: the prompt shows all its text, and the card says who changed it', agentTodoTest);
+  await step('Dashboard Tasks card: Open and In progress of every project with the project name, link to the project, add task, live update, 10 per column with Show more / fewer, full project error, no overflow', homeTasksTest);
   await step('ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run', askUserTest);
   await step('appearance: System, Light and Dark apply at once and are saved', themeTest);
   await step('Settings does not write back an old side panel state when the theme changes', settingsKeepsRailTest);
@@ -1447,6 +1451,120 @@ async function homeLocalModelsTest(expected: RegExp) {
   await page.setViewportSize({ width: 1100, height: 800 });
   await card.getByRole('button', { name: 'Open in Settings' }).click();
   await page.getByRole('heading', { name: 'Settings' }).first().waitFor();
+}
+
+// ---- Dashboard "Tasks" card: Open and In progress across projects, and adding without opening the project ----
+async function homeTasksTest() {
+  const call = (name: string, args: unknown[]) => page.evaluate(async ([n, a]) => {
+    const r = await (globalThis as any).friendship.invoke(n, a);
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  }, [name, args] as [string, unknown[]]);
+  const mine: string[] = []; // ids to delete at the end
+  const cleanup = async () => { for (const id of mine.splice(0)) await call('todoDelete', [{ id, confirm: true }]).catch(() => undefined); };
+  try {
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    const projects: { id: string; name: string }[] = (await call('getState', [])).projects;
+    const p = projects[0]!;
+    await button(/^Dashboard/).click();
+    const card = page.locator('section.home-card', { has: page.getByRole('heading', { name: 'Tasks', level: 2 }) });
+    await card.waitFor();
+    const openCol = card.getByRole('group', { name: 'Open tasks' });
+    const doingCol = card.getByRole('group', { name: 'In progress tasks' });
+    // Add: the task starts Open, shows at once with its project name, and is on the project's own list.
+    await card.getByRole('button', { name: 'Add task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Add task' });
+    assert.equal(await dialog.getByLabel('Project').inputValue(), p.id); // the first project by default
+    assert.equal(await dialog.getByLabel('Title').getAttribute('maxlength'), '200');
+    assert.equal(await dialog.getByLabel('Details').getAttribute('maxlength'), '5000');
+    await dialog.getByLabel('Title').fill('DT first');
+    await dialog.getByLabel('Details').fill('some **details**');
+    await dialog.getByRole('button', { name: 'Add task' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const row = openCol.getByRole('button', { name: /DT first/ });
+    await row.waitFor();
+    assert.ok((await row.innerText()).includes(p.name));
+    const list: any[] = await call('todoList', [p.id]);
+    const first = list.find((t) => t.title === 'DT first');
+    assert.equal(first.status, 'open');
+    mine.push(first.id);
+    // Live: moving it elsewhere (as another page would) moves it between columns without reloading.
+    await call('todoMove', [{ id: first.id, status: 'in_progress' }]);
+    await doingCol.getByRole('button', { name: /DT first/ }).waitFor();
+    await openCol.getByRole('button', { name: /DT first/ }).waitFor({ state: 'detached' });
+    await call('todoMove', [{ id: first.id, status: 'done' }]);
+    await doingCol.getByRole('button', { name: /DT first/ }).waitFor({ state: 'detached' }); // Completed is not shown
+    await call('todoMove', [{ id: first.id, status: 'open' }]);
+    await openCol.getByRole('button', { name: /DT first/ }).waitFor();
+    // The row opens the project's Tasks page.
+    await row.click();
+    await page.getByRole('heading', { name: /^(To-do|Tasks)$/, level: 2 }).waitFor();
+    assert.equal(await page.locator('.side .nav', { hasText: p.name }).first().getAttribute('aria-current'), 'true');
+    await page.locator('[data-testid=todo-row] .todo-title', { hasText: 'DT first' }).waitFor();
+    await button(/^Dashboard/).click();
+    await card.waitFor();
+    // The last project picked is remembered.
+    if (projects.length > 1) {
+      const q = projects[1]!;
+      await card.getByRole('button', { name: 'Add task' }).click();
+      await dialog.getByLabel('Project').selectOption(q.id);
+      await dialog.getByLabel('Title').fill('DT second');
+      await dialog.getByRole('button', { name: 'Add task' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await card.getByRole('button', { name: 'Add task' }).click();
+      assert.equal(await dialog.getByLabel('Project').inputValue(), q.id);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      mine.push(...(await call('todoList', [q.id]) as any[]).filter((t) => t.title === 'DT second').map((t) => t.id));
+    }
+    // More than 10 in a column: 10 shown, a count, Show more / Show fewer.
+    for (let i = 0; i < 12; i++) mine.push((await call('todoAdd', [{ projectId: p.id, title: `DT many ${i}` }])).id);
+    const total = (await call('dashboardTasks', []) as any[]).filter((r) => r.todo.status === 'open').length;
+    assert.ok(total > 10);
+    const items = openCol.getByRole('listitem');
+    await page.getByTestId('home-tasks-showing').waitFor();
+    assert.equal(await items.count(), 10);
+    assert.equal(await page.getByTestId('home-tasks-showing').innerText(), `Showing 10 of ${total}`);
+    await openCol.getByRole('button', { name: /^Show \d+ more tasks? in Open$/ }).click();
+    assert.equal(await items.count(), total);
+    await page.getByTestId('home-tasks-showing').waitFor({ state: 'detached' });
+    await openCol.getByRole('button', { name: 'Show fewer tasks in Open' }).click();
+    assert.equal(await items.count(), 10);
+    // No horizontal overflow, narrow and wide.
+    for (const width of [760, 1600]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `no overflow at ${width}px`);
+      assert.ok(await card.evaluate((c) => c.scrollWidth <= c.clientWidth + 1), `Tasks card does not overflow at ${width}px`);
+    }
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await shot('dashboard-tasks');
+    // Keyboard: the dialog's fields are reachable and Escape closes it.
+    await card.getByRole('button', { name: 'Add task' }).focus();
+    await page.keyboard.press('Enter');
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    // A full project (500 tasks) gives a clear error, and the dialog stays open with what was typed.
+    const have = (await call('todoList', [p.id]) as any[]).length;
+    await page.evaluate(async ([id, n]) => {
+      for (let i = 0; i < (n as number); i++) await (globalThis as any).friendship.invoke('todoAdd', [{ projectId: id, title: `DT fill ${i}` }]);
+    }, [p.id, 500 - have] as [string, number]);
+    await card.getByRole('button', { name: 'Add task' }).click();
+    await dialog.getByLabel('Project').selectOption(p.id);
+    await dialog.getByLabel('Title').fill('DT one too many');
+    await dialog.getByRole('button', { name: 'Add task' }).click();
+    const alert = dialog.getByRole('alert');
+    await alert.waitFor();
+    assert.match(await alert.innerText(), /at most 500/);
+    assert.equal(await dialog.getByLabel('Title').inputValue(), 'DT one too many');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal((await call('todoList', [p.id]) as any[]).some((t) => t.title === 'DT one too many'), false);
+  } finally {
+    // Remove what this test added (the fill tasks too), so later steps see the lists they expect.
+    const ps: { id: string }[] = (await call('getState', [])).projects;
+    for (const q of ps) for (const t of await call('todoList', [q.id]) as any[]) if (t.title.startsWith('DT ')) await call('todoDelete', [{ id: t.id, confirm: true }]);
+    mine.length = 0;
+    await page.setViewportSize({ width: 1280, height: 900 });
+  }
 }
 
 // ---- To-dos changed by an agent (asks first; the card shows who) ----
