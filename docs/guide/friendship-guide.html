@@ -916,7 +916,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-box" x="205" y="46" width="155" height="34" rx="5"/><text class="f-small" x="345" y="67">⋯</text><text class="f-text" x="215" y="67">Card title</text>
 
 <rect class="f-box" x="380" y="6" width="175" height="170" rx="8"/>
-<rect class="f-ok" x="380" y="6" width="175" height="30" rx="8"/><text class="f-text" x="392" y="26">Completed (newest first)</text><text class="f-small" x="535" y="26">⋯</text>
+<rect class="f-ok" x="380" y="6" width="175" height="30" rx="8"/><text class="f-text" x="392" y="26">Completed</text><text class="f-small" x="462" y="26">newest first</text><text class="f-small" x="535" y="26">⋯</text>
 <rect class="f-box" x="390" y="46" width="155" height="34" rx="5"/><text class="f-small" x="530" y="67">⋯</text><text class="f-text" x="400" y="67">Done card</text>
 
 <rect class="f-box" x="565" y="6" width="185" height="170" rx="8"/>
@@ -1147,9 +1147,9 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-box" x="10" y="240" width="160" height="56" rx="6"/>
 <text class="f-text" x="20" y="262">Agent editor</text><text class="f-small" x="20" y="278">lists installed models</text>
 <rect class="f-accent" x="200" y="240" width="160" height="56" rx="6"/>
-<text class="f-text" x="210" y="262">Tool check</text><text class="f-small" x="210" y="278">Built-in runtime needs tools</text>
+<text class="f-text" x="210" y="262">Tool check</text><text class="f-small" x="210" y="278">Built-in needs tools</text>
 <rect class="f-ok" x="390" y="240" width="160" height="56" rx="6"/>
-<text class="f-text" x="400" y="262">Saved agent</text><text class="f-small" x="400" y="278">cost $0 (server marked free)</text>
+<text class="f-text" x="400" y="262">Saved agent</text><text class="f-small" x="400" y="278">cost $0 if marked free</text>
 <path class="f-line" d="M170 268 L192 268"/><polygon class="f-arrow" points="200,268 192,264 192,272"/>
 <path class="f-line" d="M360 268 L382 268"/><polygon class="f-arrow" points="390,268 382,264 382,272"/>
 <text class="f-small" x="368" y="258">ok</text>
@@ -1211,7 +1211,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h2>Audit log</h2>
 <ul>
 <li>A database table (<code>audit_log</code>) that records what agents did and what was decided.</li>
-<li>Each row: time, agent, run (if any), action text, outcome (<b>allowed</b>, <b>denied</b> or <b>blocked</b>), and detail.</li>
+<li>Each row: time, agent, run (if any), action text, outcome (<b>allowed</b>, <b>approved</b>, <b>denied</b> or <b>blocked</b>), and detail.</li>
 <li>The permission gate writes a row for each action it judges. So do <code>ask_user</code>, identity edits and resets (instructions by length only), deleting a standalone agent, and adding or removing Extra read access.</li>
 <li>Actions allowed automatically by YOLO carry an "auto-allowed" mark in the database.</li>
 <li>It is kept, but <b>there is no screen for it</b> in the window: the "auto-allowed" mark is not shown there.</li>
