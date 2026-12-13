@@ -23,7 +23,7 @@ const PATHS = {
   chevronUp: <path d="M4 9.5l4-4 4 4" />,
   panel: <path d="M2.5 3h11v10h-11zM6.5 3v10" />,
   plus: <path d="M8 3v10M3 8h10" />,
-  copy:<path d="M5.5 5.5h7v8h-7zM3.5 10.5v-8h7" />,
+  copy: <path d="M5.5 5.5h7v8h-7zM3.5 10.5v-8h7" />,
   check: <path d="M3 8.5l3.2 3L13 4.5" />,
   web: <><circle cx="8" cy="8" r="5.5" /><path d="M2.5 8h11M8 2.5c-2 2-2 9 0 11M8 2.5c2 2 2 9 0 11" /></>,
 } satisfies Record<string, ReactNode>;

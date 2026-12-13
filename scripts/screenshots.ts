@@ -50,7 +50,7 @@ try {
   await page.locator('.perm select').first().waitFor();
   await snap('library');
 
-  await button('+ New project').click();
+  await button('New project').click();
   await button('Choose folder…').click();
   await page.getByLabel('Default branch').waitFor();
   await snap('new-project');
@@ -123,7 +123,7 @@ try {
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
   // A second project in YOLO mode, in a narrow window so the bar wraps: the bar must stay solid above an open dialog.
-  await button('+ New project').click();
+  await button('New project').click();
   await button('Choose folder…').click();
   await page.getByLabel('Default branch').waitFor();
   await button('Create project').click();
