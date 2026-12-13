@@ -213,7 +213,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       const fresh = app.store.getProject(project.id);
       await checkMergeTarget(fresh, a.target, source);
       const preApproved = fresh.mergeTargets.includes(a.target);
-      return { ...capability('merge', `merge ${source} into ${a.target}`, a.reason), ...(preApproved ? { preApproved } : {}) };
+      return { ...capability('merge', `merge ${source} into ${a.target}`, a.reason), target: a.target, ...(preApproved ? { preApproved } : {}) };
     },
     run: async (a) => {
       const source = (a.agent ? agentNamed(a.agent) : instance).branch;

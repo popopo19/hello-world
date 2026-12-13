@@ -12,7 +12,7 @@ export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
   | { kind: 'command'; command: string; network: boolean; reason: string }
   /** preApproved: the user's own allow-list covers it, so "ask" passes without a prompt. "Never" still blocks. */
-  | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean }
+  | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean; /** merge_branch with a target: the branch merged into */ target?: string }
   /** Asking to use a folder or file outside the sandbox. Approved once, it is remembered. */
   | { kind: 'access'; path: string; write: boolean; reason: string };
 

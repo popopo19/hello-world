@@ -64,6 +64,7 @@ describe('merge_branch with a target', () => {
     expect(ap.summary).toBe(`merge ${r.agent.branch} into release`);
     expect(ap.reason).toBe('ready');
     expect(ap.instanceId).toBe(r.agent.id);
+    expect((ap.payload as { action: { target?: string } }).action.target).toBe('release');
     expect(r.calls).not.toContain('mergeInto release');
     r.app.approvals.resolve(ap.id, { approved: true, scope: 'once' });
     await r.started.finished;
@@ -97,6 +98,7 @@ describe('merge_branch with a target', () => {
     await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
     const ap = r.app.approvals.list()[0]!;
     expect(ap.summary).toBe(`merge ${r.agent.branch} into ${r.project.defaultBranch}`);
+    expect('target' in (ap.payload as { action: object }).action).toBe(false);
     r.app.approvals.resolve(ap.id, { approved: false });
     await r.started.finished;
     expect(r.calls).toEqual([]);
