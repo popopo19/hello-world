@@ -1728,6 +1728,7 @@ async function todoDragTest() {
   const titles = async (id: string) => (await page.locator(`[data-testid=${id}] .todo-title`).allInnerTexts()).filter((t) => /^D[xyz]$/.test(t)); // other to-dos from earlier steps are ignored
   const card = (name: string) => page.getByRole('group', { name, exact: true });
   const mouseDrag = async (from: Locator, to: Locator, at: { x: number; y: number }, mid?: () => Promise<void>) => {
+    await from.scrollIntoViewIfNeeded();
     const a = (await from.boundingBox())!;
     await page.mouse.move(a.x + 12, a.y + 6);
     await page.mouse.down();
@@ -1812,10 +1813,15 @@ async function todoMenuTest() {
     await page.locator('[data-testid=todo-row] .todo-title', { hasText: new RegExp(`^${t}$`) }).waitFor();
   }
   const order = () => page.locator('[data-testid=todo-row] .todo-title').allInnerTexts().then((a) => a.filter((x) => /^M[xy]$/.test(x)));
-  // No visible Edit or Delete buttons; the ⋯ button sits at the top left of the card.
+  // No visible Edit or Delete buttons; the ⋯ button sits at the top right of the card, with no border.
   assert.equal(await card('Mx').getByRole('button', { name: /^(Edit|Delete)/ }).count(), 0);
   const cb = (await card('Mx').boundingBox())!, mb = (await button('Actions for Mx').boundingBox())!;
-  assert.ok(mb.x - cb.x < 24 && mb.y - cb.y < 24, `⋯ is at the top left of the card: ${JSON.stringify({ cb, mb })}`);
+  assert.ok(cb.x + cb.width - (mb.x + mb.width) < 24 && mb.y - cb.y < 24, `⋯ is at the top right of the card: ${JSON.stringify({ cb, mb })}`);
+  for (const label of ['Actions for Mx', 'Actions for column Open']) {
+    assert.equal(await button(label).evaluate((el) => getComputedStyle(el).borderTopWidth), '0px', `${label} has no border`);
+  }
+  const titleBox = (await card('Mx').locator('.todo-title').boundingBox())!;
+  assert.ok(titleBox.x + titleBox.width <= mb.x + 1, 'the title does not run under the ⋯ button');
   // Keyboard: Enter opens, arrows move, Escape closes and returns focus; Space opens too.
   await button('Actions for Mx').focus();
   await page.keyboard.press('Enter');
@@ -1979,6 +1985,7 @@ async function todoColumnsTest() {
   await page.setViewportSize({ width: 1900, height: 1000 });
   const drag = async (from: string, to: string, side: 'left' | 'right') => {
     await head(from).scrollIntoViewIfNeeded(); // the board may be below the fold
+    await page.evaluate(() => { for (const el of document.querySelectorAll('.todo-cols')) el.scrollLeft = 0; }); // an earlier step may have scrolled the board sideways
     const a = (await head(from).locator('h3').boundingBox())!, t = (await page.getByRole('region', { name: `${to} to-dos` }).boundingBox())!;
     await page.mouse.move(a.x + 6, a.y + a.height / 2);
     await page.mouse.down();
