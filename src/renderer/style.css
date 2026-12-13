@@ -396,6 +396,15 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .home-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .home-warn { margin-top: 10px; color: var(--wait); font-weight: 500; }
 
+/* Agent Identity tab */
+.identity h3 { margin: 16px 0 6px; }
+.identity .hint { overflow-wrap: anywhere; }
+.identity-prompt { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 8px 12px; min-width: 0; overflow-wrap: anywhere; }
+.identity-actions { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; flex-wrap: wrap; gap: 8px; }
+.identity-changes { margin: 8px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.identity .perms { min-width: 0; }
+.identity-actions .links { flex: 0 1 auto; flex-wrap: wrap; }
+
 /* New project: a folder that needs git set up, and the files left out of its first commit. */
 .notice { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; margin: 8px 0; font-size: var(--fs-small); }
 .notice p { margin: 0 0 6px; }

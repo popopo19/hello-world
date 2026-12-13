@@ -5,6 +5,7 @@ import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
+import { AgentIdentityTab } from './agent-identity';
 import { Icon } from './icons';
 import { MemoryTab } from './memory';
 import { PermissionEditor } from './permissions';
@@ -70,7 +71,7 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
 }
 
 export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: StandaloneAgent; state: AppState; yolo: boolean; onDeleted: () => void }) {
-  const [tab, setTab] = useState<'activity' | 'memory' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'memory' | 'permissions' | 'identity'>('activity');
   const [deleting, setDeleting] = useState(false);
   const instance = asInstance(agent);
   const template = state.templates.find((t) => t.id === agent.templateId);
@@ -85,7 +86,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>
           </div>
           <div className="tabs" role="tablist">
-            {(['activity', 'memory', 'permissions'] as const).map((t) => (
+            {(['activity', 'memory', 'permissions', 'identity'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
             ))}
           </div>
@@ -97,6 +98,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
         </div>
       {tab === 'memory' && <MemoryTab agent={instance} />}
       {tab === 'permissions' && <StandalonePermissions agent={agent} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} />}
       </section>
       {deleting && <DeleteStandalone agent={agent} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </main>

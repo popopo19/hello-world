@@ -1,5 +1,5 @@
 import type {
-  AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
+  AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -46,6 +46,15 @@ export interface Api {
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
   setOverrides(agentId: string, overrides: PermissionSet): void;
+  // An agent's Identity tab (project or standalone agent). Window only: no agent tool reaches these, and YOLO does not affect them.
+  /** The agent's own settings, where they came from and whether they can be reset. */
+  agentIdentity(req: { agentId: string }): AgentIdentity;
+  /** Saves on this agent only (never the library template), after the same checks as a library agent. Applies from its next run. */
+  agentIdentitySave(req: { agentId: string; config: TemplateConfig }): AgentIdentity;
+  /** What Reset would change. Refused, saying why, when there is no template to reset to. */
+  agentIdentityResetPreview(req: { agentId: string }): IdentityChange[];
+  /** Copies the source library agent's current settings onto this agent. Needs confirm === true. Never edits the library agent. */
+  agentIdentityReset(req: { agentId: string; confirm: true }): AgentIdentity;
   /** expectedMinutes: when to say it is taking too long. */
   startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number): Run;
   keepWaiting(runId: string): void;

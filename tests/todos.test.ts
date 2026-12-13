@@ -165,7 +165,7 @@ describe('to-dos: in progress column', () => {
     const { migrate } = await import('../src/core/db');
     const db = new Database(':memory:');
     db.pragma('foreign_keys = OFF');
-    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.length - 2)); // the schema before this feature
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('ALTER TABLE todos ADD COLUMN status')))); // the schema before this feature (found by content, so later migrations do not break it)
     db.prepare("INSERT INTO todos VALUES ('o','p','Open one','',0,0,1,NULL), ('d','p','Done one','',1,1,2,3)").run();
     migrate(db);
     expect(db.prepare('SELECT id, status, done, last_changed_agent a FROM todos ORDER BY id').all()).toEqual([

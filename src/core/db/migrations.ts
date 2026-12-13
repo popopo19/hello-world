@@ -217,4 +217,18 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE todos ADD COLUMN last_changed_agent TEXT;
   `,
+  // Where an agent came from, for its Identity tab: origin_kind 'library' | 'team' | 'blank', NULL = unknown (made before this was
+  // recorded). For 'library' the source template's id, and its version and name when the agent was made. Agents already in a project
+  // that use a library template directly are 'library' with no recorded version or name; every other old agent stays unknown.
+  `
+  ALTER TABLE agent_instances ADD COLUMN origin_kind TEXT;
+  ALTER TABLE agent_instances ADD COLUMN source_template_id TEXT;
+  ALTER TABLE agent_instances ADD COLUMN source_template_version INTEGER;
+  ALTER TABLE agent_instances ADD COLUMN source_template_name TEXT;
+  UPDATE agent_instances SET origin_kind = 'library', source_template_id = template_id
+    WHERE template_id IN (SELECT id FROM agent_templates WHERE hidden = 0);
+  -- Standalone agents on a hidden template are the blank ones (only they, and team members, have one; team members are project agents).
+  UPDATE agent_instances SET origin_kind = 'blank'
+    WHERE folder_kind IS NOT NULL AND template_id IN (SELECT id FROM agent_templates WHERE hidden = 1);
+  `,
 ];

@@ -5,6 +5,7 @@ import { api } from '../client';
 import { Dialog, useAction, useOnce } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
+import { AgentIdentityTab } from './agent-identity';
 import { Calls } from './calls';
 import { Doc } from './doc';
 import { Icon } from './icons';
@@ -172,7 +173,7 @@ function AddTeam(props: AddProps) {
 }
 
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions'>('activity');
+  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'permissions' | 'identity'>('activity');
   const template = agent.templateConfig;
   return (
     <section className="pane agent">
@@ -180,7 +181,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
         <small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}</small>
         <div className="tabs" role="tablist">
-          {(['activity', 'changes', 'memory', 'permissions'] as const).map((t) => (
+          {(['activity', 'changes', 'memory', 'permissions', 'identity'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
           ))}
         </div>
@@ -193,6 +194,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
       {tab === 'permissions' && <AgentSettings agent={agent} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} />}
     </section>
   );
 }

@@ -39,6 +39,30 @@ export interface AgentTemplate extends TemplateConfig { id: string; version: num
 
 export interface TemplateVersion { version: number; createdAt: number; config: TemplateConfig }
 
+/** An agent's Identity tab (window only): its own settings, where they came from, and whether they can be reset. */
+export interface AgentIdentity {
+  agentId: string;
+  agentName: string;
+  config: TemplateConfig;
+  /** How many times this agent's own copy has been saved (1 = as made). */
+  configVersion: number;
+  origin: 'library' | 'team' | 'blank' | 'unknown';
+  /** The library template's name and version when the agent was made, if known. */
+  sourceName: string | null;
+  sourceVersion: number | null;
+  /** The source template as it is now; null if it is gone (or there is none). */
+  library: { name: string; version: number } | null;
+  /** Still uses the library template directly, with no copy of its own yet. */
+  linked: boolean;
+  /** Plain sentences about where the agent came from, and what has changed since. */
+  notes: string[];
+  canReset: boolean;
+  resetBlockedReason: string | null;
+  running: boolean;
+}
+/** One line of "what will change": values are short (long text is shown as a length). */
+export interface IdentityChange { field: string; before: string; after: string }
+
 /** A team member is its own full copy of an agent's config (`name` is the member name). Not linked to the library. */
 export interface TeamMember extends TemplateConfig { id: string }
 /** Agents to add to a project together. */

@@ -15,6 +15,7 @@ const PATHS = {
   changes: <path d="M8 3.5v5M5.5 6h5M5.5 12h5" />,
   memory: <><ellipse cx="8" cy="4" rx="5" ry="2" /><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2" /></>,
   permissions: <path d="M8 1.8l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6v-4z" />,
+  identity: <path d="M2.5 3.5h11v9h-11zM4.8 10.5c.3-1.6 3.1-1.6 3.4 0M6.5 5.8h.01M9.5 6h2M9.5 8.5h2" />,
   external: <path d="M9 2.5h4.5V7M13.5 2.5L7.5 8.5M12 9.5V13a.5.5 0 0 1-.5.5h-8A.5.5 0 0 1 3 13V5a.5.5 0 0 1 .5-.5H6.5" />,
   rename: <path d="M10.5 3l2.5 2.5L6 12.5l-3.2.7.7-3.2zM9 4.5L11.5 7" />,
   trash: <path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.8 7v4M9.2 7v4" />,

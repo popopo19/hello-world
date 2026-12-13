@@ -2,23 +2,10 @@ import { useEffect, useState } from 'react';
 import { api } from '../client';
 import { MODELS } from './runtime';
 
-export const LOCAL_OLLAMA = 'ollama';
+export { LOCAL_OLLAMA, isLocalOllama } from '../../shared/local-ollama';
 
 /** True/false when known, null when unknown or the server is down, 'pending' while a check is waiting or running. */
 export type ToolSupport = boolean | null | 'pending';
-
-type Servers = { id: string; baseUrl: string }[];
-
-/** True when the provider is the local Ollama server: the built-in `ollama` id, or a custom server on a loopback address. */
-export function isLocalOllama(provider: string, servers: Servers = []): boolean {
-  if (provider === LOCAL_OLLAMA) return true;
-  const s = servers.find((x) => x.id === provider);
-  if (!s) return false;
-  try {
-    const h = new URL(s.baseUrl.includes('://') ? s.baseUrl : 'http://' + s.baseUrl).hostname.replace(/^\[|\]$/g, '');
-    return (h === 'localhost' || h === '127.0.0.1' || h === '::1') && (new URL(s.baseUrl.includes('://') ? s.baseUrl : 'http://' + s.baseUrl).port || '11434') === '11434';
-  } catch { return false; }
-}
 
 /** Looks up tool support for a model on the local Ollama server. Null while unknown or if the server is down. */
 export function useToolSupport(local: boolean, model: string): ToolSupport {
