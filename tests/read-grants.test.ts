@@ -892,7 +892,9 @@ describe('extra read access: migration', () => {
     expect(raw.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     const store = new Store(raw);
     expect(store.listReadPaths('a')).toEqual([]);
-    expect(store.getInstance('a').overrides).toEqual({ modes: { write_files: 'allow' }, commands: [] });
+    // the old exception is now part of the agent's own settings (see tests/permissions-one-place.test.ts)
+    expect(store.getInstance('a').overrides).toEqual({ modes: {}, commands: [] });
+    expect(store.getInstance('a').templatePermissions.modes).toEqual({ read_project: 'allow', write_files: 'allow' });
     expect(store.getTemplate('t', 1).permissions.modes).toEqual({ read_project: 'allow' });
     store.addReadPath('a', '/x', 'folder');
     expect(store.listReadPaths('a')).toMatchObject([{ path: '/x', kind: 'folder' }]);

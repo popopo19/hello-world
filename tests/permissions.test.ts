@@ -190,7 +190,7 @@ describe('gate', () => {
     expect(r.pending()[0]!.payload.missing).toEqual(['run_commands', 'network']);
     r.answer({ approved: true, scope: 'once', addCommand: 'npm test *' });
     expect(await v).toEqual({ ok: true });
-    expect(r.app.store.getInstance(r.agent.id).overrides).toEqual(perms({}, ['npm test *'])); // and not the network
+    expect(r.app.store.getInstance(r.agent.id).templatePermissions).toEqual(perms({}, ['npm test *'])); // and not the network
     expect(await r.ask(command('npm test b.ts'))).toEqual({ ok: true });
     void r.ask(command('npm test b.ts', true));
     expect(r.pending()[0]!.payload.missing).toEqual(['network']);
@@ -204,7 +204,7 @@ describe('gate', () => {
     const b = r.ask(command('$TOOL -rf *'));
     r.answer({ approved: true, scope: 'always' });
     await b;
-    expect(r.app.store.getInstance(r.agent.id).overrides.commands).toEqual([]);
+    expect(r.app.store.getInstance(r.agent.id).templatePermissions.commands).toEqual([]);
   });
 
   it('always allowing a command allows every use of its programs, but not the network', async () => {
@@ -213,7 +213,7 @@ describe('gate', () => {
     expect(r.pending()[0]!.payload.programs).toEqual(['ls', 'head']);
     r.answer({ approved: true, scope: 'always' });
     await v;
-    expect(r.app.store.getInstance(r.agent.id).overrides).toEqual({ modes: {}, commands: ['ls *', 'head *'] });
+    expect(r.app.store.getInstance(r.agent.id).templatePermissions).toEqual({ modes: {}, commands: ['ls *', 'head *'] });
     expect(await r.ask(command('ls src | head -3'))).toEqual({ ok: true });
   });
   it('tells the agent why it was denied', async () => {
@@ -254,11 +254,11 @@ describe('gate', () => {
     expect(r.pending()).toHaveLength(0);
   });
 
-  it('uses the template version the run started with', async () => {
+  it('reads the agent\'s saved permissions as they are now, not the version the run started with', async () => {
     const r = await running();
     r.app.store.updateTemplate(r.t.id, { permissions: perms({ git_commit: 'allow' }) });
-    void r.ask(commit);
-    expect(r.pending()).toHaveLength(1);
+    expect(await r.ask(commit)).toEqual({ ok: true });
+    expect(r.pending()).toHaveLength(0);
   });
 
   it('cancelling the run denies what it was waiting for', async () => {

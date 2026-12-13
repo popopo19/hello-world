@@ -48,7 +48,7 @@ describe('agent identity: origin', () => {
   it('migration: existing library agents are library-linked, standalone hidden ones blank, other hidden ones unknown', () => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
-    migrate(db, MIGRATIONS.slice(0, -1));
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN origin_kind'))));
     const t = (id: string, hidden: number) => db.prepare('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?,1,?)').run(id, hidden);
     t('lib', 0); t('hid1', 1); t('hid2', 1);
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p','p','p','/x','main',1)`).run();
@@ -146,11 +146,12 @@ describe('agent identity: reset to template', () => {
     expect(() => w.ids.reset(w.agent.id)).toThrow(/already match/);
   });
 
-  it('keeps the exceptions made on the Permissions tab', async () => {
+  it('resets permissions and allowed commands too: they become the library agent\'s', async () => {
     const w = await edited();
-    w.app.setOverrides(w.agent.id, perms({ run_commands: 'allow' }, ['npm test']));
+    w.ids.save(w.agent.id, { ...w.ids.get(w.agent.id).config, permissions: perms({ run_commands: 'allow', read_files: 'deny' }, ['npm test']) });
+    expect(w.ids.previewReset(w.agent.id).map((c) => c.field)).toEqual(expect.arrayContaining(['Permissions', 'Allowed commands']));
     w.ids.reset(w.agent.id);
-    expect(w.app.store.getInstance(w.agent.id).overrides).toEqual(perms({ run_commands: 'allow' }, ['npm test']));
+    expect(w.app.store.getInstance(w.agent.id).templatePermissions).toEqual(perms({ read_files: 'allow' }));
   });
 
   it('keeps Extra read access (agent_read_paths)', async () => {

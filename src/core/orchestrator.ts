@@ -27,7 +27,7 @@ import { ProjectFiles } from './project-files';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
+  CAPABILITIES, DEFAULT_AGENT, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
@@ -389,6 +389,22 @@ export class Orchestrator extends EventEmitter<Events> {
     return this.standaloneYoloList();
   }
 
+  /** For the agent page header: what the agent has spent, from the usage records only. Read-only; nothing here is reachable by an agent. */
+  agentUsage(agentId: string): AgentUsage {
+    const agent = this.store.getInstance(agentId);
+    const latest = this.store.listRuns(agentId, 1)[0];
+    const spent = latest ? this.store.runUsageSum(latest.id) : null;
+    const run = latest ? { running: this.isBusy(agentId), costUsd: spent?.costUsd ?? null, tokens: spent?.tokens ?? null } : null;
+    const all = this.store.agentUsageSum(agentId);
+    const budgetUsd = agent.templateConfig.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd ?? null;
+    return {
+      run, total: latest ? { costUsd: all?.costUsd ?? null, tokens: all?.tokens ?? null } : { costUsd: 0, tokens: 0 },
+      budgetUsd, budgetPercent: budgetUsd !== null && run?.costUsd != null ? (run.costUsd / budgetUsd) * 100 : null,
+    };
+  }
+
+  /** Not reachable from the window any more (permissions live in the agent's Identity settings; see migration "One place for permissions").
+   *  Kept for tests: writes the legacy exceptions, which are still added to the agent's own permissions when it runs. */
   setOverrides(instanceId: string, overrides: PermissionSet): void {
     this.store.setOverrides(instanceId, overrides);
     this.gate.recheckPending();

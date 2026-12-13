@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Orchestrator } from '../core/orchestrator';
-import { parsePermissions, parseTemplate } from '../core/permissions/capabilities';
+import { parseTemplate } from '../core/permissions/capabilities';
 import type { LocalServer } from '../core/localserver';
 import type { createOllamaInstaller } from '../core/ollama-install';
 import type { OllamaModelManager } from '../core/ollama-models';
@@ -131,15 +131,15 @@ export function createHandlers(app: Orchestrator, opts: {
       store.reorderInstances(real(projectId), list);
       opts.changed();
     },
-    setOverrides: (id, overrides) => thenChanged(app.setOverrides(str.parse(id), parsePermissions(overrides))),
     agentIdentity: (...a) => app.identities.get(identitySchemas.id.parse(a)[0].agentId),
     agentIdentitySave: async (...a) => {
       const [r] = identitySchemas.save.parse(a);
       const saved = await app.identities.saveChecked(r.agentId, r.config, (m) => curated.capabilities(m).then((c) => c.supportsTools));
+      app.gate.recheckPending(); // permissions may have changed: a waiting request that is now allowed no longer needs the user
       return thenChanged(saved);
     },
     agentIdentityResetPreview: (...a) => app.identities.previewReset(identitySchemas.id.parse(a)[0].agentId),
-    agentIdentityReset: (...a) => thenChanged(app.identities.reset(identitySchemas.reset.parse(a)[0].agentId)),
+    agentIdentityReset: (...a) => { const v = app.identities.reset(identitySchemas.reset.parse(a)[0].agentId); app.gate.recheckPending(); return thenChanged(v); },
     startRun: (id, input, resume, minutes) => {
       const expected = z.number().positive().optional().parse(minutes);
       return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000).run;
@@ -193,6 +193,7 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     publishDoc: (id) => app.publishDoc(str.parse(id)),
     usage: () => store.usageRows(),
+    agentUsage: (id) => app.agentUsage(str.parse(id)),
     setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(real(id), z.number().positive().nullable().parse(usd))),
     runtimes: () => app.runtimeInfo(),
     getSettings: () => ({ settings: app.settings.get(), keys: opts.keys.providers(), keyProblem: opts.keys.problem() }),

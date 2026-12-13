@@ -1,5 +1,5 @@
 import type {
-  AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo,
+  AgentUsage, AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, CallTimeline, DocRevision, MemoryEntry, Project, Todo,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -45,7 +45,6 @@ export interface Api {
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
-  setOverrides(agentId: string, overrides: PermissionSet): void;
   // An agent's Identity tab (project or standalone agent). Window only: no agent tool reaches these, and YOLO does not affect them.
   /** The agent's own settings, where they came from and whether they can be reset. */
   agentIdentity(req: { agentId: string }): AgentIdentity;
@@ -97,6 +96,8 @@ export interface Api {
   /** Opens a safe copy of an .html/.htm file in the default browser. Window only. */
   projectFilesOpenInBrowser(req: { projectId: string; name: string; confirm: true }): void;
   usage(): UsageRow[];
+  /** One agent's spend and tokens (latest run and in total) and budget use, for its header. Project and standalone agents. */
+  agentUsage(agentId: string): AgentUsage;
   setProjectBudget(projectId: string, usd: number | null): void;
   runtimes(): RuntimeInfo[];
   getSettings(): SettingsView;
@@ -121,7 +122,7 @@ export interface Api {
   // Standalone agents: general agents that belong to no project. They have no repo, branches, Changes tab, project doc,
   // project budget, team or agent-to-agent calls; the core refuses those for them (in both directions).
   // These calls accept a standalone agent's id, as well as a project agent's: startRun, keepWaiting (run id), cancelRun, listRuns,
-  // runEvents, setOverrides, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
+  // runEvents, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
   // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`).
   // They REFUSE a standalone id: deleteAgent (use standaloneDelete), commitAgent, mergeAgent,
   // rebaseAgent, branchChanges. getState().agents and .projects never list standalone agents. Project-id calls (

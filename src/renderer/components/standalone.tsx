@@ -6,10 +6,9 @@ import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
 import { Activity } from './activity';
 import { AgentIdentityTab } from './agent-identity';
+import { AgentUsageBar } from './agent-usage';
 import { Icon } from './icons';
 import { MemoryTab } from './memory';
-import { PermissionEditor } from './permissions';
-import { ReadAccess } from './read-access';
 import { StandaloneYoloSwitch } from './yolo';
 
 /** The shared agent components take an AgentInstance; a standalone agent has no project, branch or worktree, so those stay empty. */
@@ -71,7 +70,7 @@ export function AddStandalone({ state, openLibrary, onClose, onAdded }: { state:
 }
 
 export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: StandaloneAgent; state: AppState; yolo: boolean; onDeleted: () => void }) {
-  const [tab, setTab] = useState<'activity' | 'memory' | 'permissions' | 'identity'>('activity');
+  const [tab, setTab] = useState<'activity' | 'memory' | 'identity'>('activity');
   const [deleting, setDeleting] = useState(false);
   const instance = asInstance(agent);
   const template = state.templates.find((t) => t.id === agent.templateId);
@@ -79,14 +78,17 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
     <main className="split one">
       <section className="pane agent" aria-label={`Standalone agent ${agent.name}`}>
         <header>
-          <div className="row"><h2 className="clip">{agent.name}</h2><span className="status" data-status={agent.status}>{STATUS[agent.status]}</span></div>
+          <div className="agent-head">
+            <div className="row"><h2 className="clip">{agent.name}</h2><span className="status" data-status={agent.status}>{STATUS[agent.status]}</span></div>
+            <AgentUsageBar agentId={agent.id} status={agent.status} />
+          </div>
           <small className="clip" title={agent.folderLabel}>{folderText(agent)}{agent.blank ? ', Blank agent' : template && `, ${template.name} v${template.version}, ${template.model}`}</small>
           <div className="row">
             <StandaloneYoloSwitch agent={agent} on={yolo} />
             <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>
           </div>
           <div className="tabs" role="tablist">
-            {(['activity', 'memory', 'permissions', 'identity'] as const).map((t) => (
+            {(['activity', 'memory', 'identity'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
             ))}
           </div>
@@ -97,37 +99,10 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
         </div>
       {tab === 'memory' && <MemoryTab agent={instance} />}
-      {tab === 'permissions' && <StandalonePermissions agent={agent} />}
       {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} />}
       </section>
       {deleting && <DeleteStandalone agent={agent} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </main>
-  );
-}
-
-/** A standalone agent's grants: what the user changed for it, and its extra read access. It has no template to edit and no project. */
-function StandalonePermissions({ agent }: { agent: StandaloneAgent }) {
-  const base = agent.templatePermissions;
-  const [draft, setDraft] = useState(agent.overrides);
-  // "Always allow" can change these from outside; reload unless there are edits to lose.
-  const [saved, setSaved] = useState(agent.overrides);
-  const [loads, setLoads] = useState(0);
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  if (!same(saved, agent.overrides)) {
-    setSaved(agent.overrides);
-    if (same(draft, saved)) { setDraft(agent.overrides); setLoads(loads + 1); }
-  }
-  const { busy, act } = useAction();
-  const modes = { ...base.modes, ...draft.modes };
-  return (
-    <div className="scroll narrow">
-      <p className="hint">Exceptions for this agent only. They take effect immediately, even while it works.</p>
-      <ReadAccess agent={agent} mode={modes.read_extra ?? 'ask'} network={modes.network ?? 'ask'} />
-      <PermissionEditor key={loads} value={draft} base={base} onChange={setDraft} />
-      <div className="actions">
-        <button className="primary" disabled={busy || same(draft, agent.overrides)} onClick={() => act(() => api.setOverrides(agent.id, draft))}>Save permissions</button>
-      </div>
-    </div>
   );
 }
 

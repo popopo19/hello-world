@@ -183,6 +183,7 @@ describe('YOLO mode', () => {
     await r.ask(command('make'));
     await r.ask(write('a.txt'));
     expect(r.app.store.getInstance(r.agent.id).overrides).toEqual(perms());
+    expect(r.app.store.getInstance(r.agent.id).templatePermissions).toEqual(perms());
     r.app.setYolo(r.project.id, false);
     const v = r.ask(command('make'));
     await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
