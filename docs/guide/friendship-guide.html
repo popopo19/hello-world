@@ -65,6 +65,9 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 .f-small{fill:var(--muted);font:11px system-ui,sans-serif}
 /* css:high */
 /* css:how-a */
+ul.ha-can li::marker{color:var(--ok)}
+ul.ha-cannot li::marker{color:var(--bad)}
+.ha-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0 24px}
 /* css:how-b */
 /* css:tech */
 </style>
@@ -95,6 +98,18 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 <nav class="toc"><strong>On this page</strong>
 <ul>
 <!-- TOC:how-a -->
+<li><a href="#ha-projects">Projects: the New project dialog</a></li>
+<li><a href="#ha-agents-teams">Adding agents and teams to a project</a></li>
+<li><a href="#ha-library">Library and templates</a></li>
+<li><a href="#ha-identity">The Identity tab</a></li>
+<li><a href="#ha-header">The agent header: status and usage</a></li>
+<li><a href="#ha-runs">Runs and approvals</a></li>
+<li><a href="#ha-gate">The permission gate</a></li>
+<li><a href="#ha-yolo">YOLO mode</a></li>
+<li><a href="#ha-can">What agents can and cannot do</a></li>
+<li><a href="#ha-calls">Agent-to-agent calls and handed-off tasks</a></li>
+<li><a href="#ha-memory-doc">Memory and the project doc</a></li>
+<li><a href="#ha-chat">The agent chat</a></li>
 <!-- TOC:how-b -->
 <li><a href="#hb-nav">Sidebar and screens</a></li>
 <li><a href="#hb-dash">Dashboard</a></li>
@@ -109,6 +124,625 @@ figcaption{font-size:13px;color:var(--muted);margin-top:6px}
 <li><a href="#hb-removed">Removed features</a></li>
 </ul></nav>
 <!-- BEGIN how-a -->
+
+<section id="ha-projects">
+<h2>Projects: the New project dialog</h2>
+<p>One dialog, <b>New project</b>, with two tabs: <b>New folder</b> and <b>Existing folder</b>. The Existing folder tab covers two cases, so there are three ways in.</p>
+<h3>1. New folder</h3>
+<ul>
+<li>You press <b>Choose location…</b> (native folder picker) and type a <b>Folder name</b>.</li>
+<li>The app makes the folder, runs <code>git init</code> and makes an empty first commit, "Initial commit (created by friendship)".</li>
+<li>An existing folder is never reused: if the name is taken, you get an error and must pick another name.</li>
+<li>The name must be one plain name: no slashes, no <code>..</code>, no leading dot, at most 100 characters, nothing that looks like a secret (for example <code>.env</code>).</li>
+<li>The location may be your home folder (as a parent only). It cannot be inside a git repository, inside another project's or agent's folder, or a system folder (<code>/usr</code>, <code>/etc</code>, <code>/var</code>…).</li>
+</ul>
+<h3>2. Existing folder that is a git repository</h3>
+<ul>
+<li>You press <b>Choose folder…</b>. If it is a git repository with commits, the dialog shows a <b>Default branch</b> list (it preselects <code>main</code> or <code>master</code> if present).</li>
+<li>Agents branch off from that default branch. Nothing in the repository is changed.</li>
+</ul>
+<h3>3. Existing folder without git (or a repository with no commits)</h3>
+<ul>
+<li>A notice explains what will happen, and the <b>Create project</b> button stays disabled until you tick the confirmation box ("Run git init and make an initial commit of the files in this folder").</li>
+<li>The app then runs <code>git init</code> (if there is no repository yet) with branch <code>main</code>, and commits the files.</li>
+<li><b>Skipped and listed afterwards</b> (in a "Project created" dialog, "Skipped files"):
+  <ul>
+  <li>files or folders whose name looks like a secret (<code>.env</code>, keys, tokens, password files), on any part of the path;</li>
+  <li>other git repositories inside the folder (shown as one entry ending in <code>/</code>);</li>
+  <li>symbolic links, and anything that is not a regular file.</li>
+  </ul></li>
+<li>Files named in <code>.gitignore</code> are not committed either (they are simply not listed).</li>
+<li>If the repository had secret-looking files already staged but no commits, they are taken out of the staged files, and listed.</li>
+<li>The commit's author is your git name if you have one, otherwise "friendship". Your git settings are never written.</li>
+<li>Your files are never changed or deleted. Nothing in this flow deletes anything.</li>
+</ul>
+<h3>Refused folders (existing folder tab)</h3>
+<ul>
+<li>your home folder, or a folder that contains it;</li>
+<li>folders holding logins (<code>~/.ssh</code>, <code>~/.gnupg</code>, <code>~/.claude</code>, <code>~/.codex</code>) or inside <code>~/.config</code>;</li>
+<li>the app's own data folder, or anything inside or containing it;</li>
+<li>the folder of another project or agent, or one inside or containing it;</li>
+<li>system folders and the root <code>/</code> (removable drives under <code>/run/media</code> are allowed).</li>
+</ul>
+<h3>Also in the dialog</h3>
+<ul>
+<li><b>Name</b>: defaults to the folder name; you can change it.</li>
+<li><b>Team</b> (only if you have teams): its agents are added to the new project right away. If adding a team member fails, the project still exists and opens.</li>
+<li>The git commands the app runs have hooks and your git settings turned off, because files in a worktree are untrusted.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 400" role="img" aria-label="Flow of the New project dialog">
+<defs><marker id="ha-m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="f-fill" x="270" y="8" width="220" height="44" rx="6"/>
+<text class="f-text" x="380" y="28" text-anchor="middle">New project dialog</text>
+<text class="f-small" x="380" y="43" text-anchor="middle">two tabs, three ways</text>
+<path class="f-line" d="M330,52 V70 H130 V92" marker-end="url(#ha-m1)"/>
+<path class="f-line" d="M430,52 V70 H565 V92" marker-end="url(#ha-m1)"/>
+<rect class="f-box" x="20" y="92" width="220" height="44" rx="6"/>
+<text class="f-text" x="130" y="112" text-anchor="middle">Tab: New folder</text>
+<text class="f-small" x="130" y="127" text-anchor="middle">location + folder name</text>
+<rect class="f-box" x="420" y="92" width="290" height="44" rx="6"/>
+<text class="f-text" x="565" y="112" text-anchor="middle">Tab: Existing folder</text>
+<text class="f-small" x="565" y="127" text-anchor="middle">Choose folder…</text>
+<path class="f-line" d="M130,136 V170" marker-end="url(#ha-m1)"/>
+<rect class="f-box" x="20" y="170" width="220" height="52" rx="6"/>
+<text class="f-text" x="130" y="190" text-anchor="middle">Folder made, never reused</text>
+<text class="f-small" x="130" y="206" text-anchor="middle">git init + empty first commit</text>
+<text class="f-small" x="130" y="217" text-anchor="middle">(refused inside a git repo)</text>
+<path class="f-line" d="M565,136 V160" marker-end="url(#ha-m1)"/>
+<rect class="f-box" x="420" y="160" width="290" height="40" rx="6"/>
+<text class="f-text" x="565" y="185" text-anchor="middle">Git repository with commits?</text>
+<path class="f-line" d="M490,200 V232" marker-end="url(#ha-m1)"/>
+<text class="f-small" x="476" y="218" text-anchor="end">yes</text>
+<path class="f-line" d="M640,200 V232" marker-end="url(#ha-m1)"/>
+<text class="f-small" x="654" y="218">no</text>
+<rect class="f-box" x="400" y="232" width="150" height="56" rx="6"/>
+<text class="f-text" x="475" y="252" text-anchor="middle">Pick default</text>
+<text class="f-text" x="475" y="268" text-anchor="middle">branch</text>
+<text class="f-small" x="475" y="282" text-anchor="middle">repo not changed</text>
+<rect class="f-accent" x="565" y="232" width="190" height="86" rx="6"/>
+<text class="f-text" x="660" y="252" text-anchor="middle">Tick the confirmation</text>
+<text class="f-small" x="660" y="268" text-anchor="middle">git init if needed, then commit</text>
+<text class="f-small" x="660" y="282" text-anchor="middle">skips secrets, nested repos,</text>
+<text class="f-small" x="660" y="296" text-anchor="middle">links, .gitignore'd files</text>
+<text class="f-small" x="660" y="310" text-anchor="middle">skipped files are listed</text>
+<path class="f-line" d="M130,222 V350 H300" marker-end="url(#ha-m1)"/>
+<path class="f-line" d="M475,288 V350 H460" marker-end="url(#ha-m1)"/>
+<path class="f-line" d="M660,318 V350 H460" marker-end="url(#ha-m1)"/>
+<rect class="f-ok" x="300" y="328" width="160" height="44" rx="6"/>
+<text class="f-text" x="380" y="348" text-anchor="middle">Project created</text>
+<text class="f-small" x="380" y="363" text-anchor="middle">optional team added</text>
+</svg>
+<figcaption>The three ways to start a project. Nothing in any branch of this flow deletes a file or folder.</figcaption>
+</figure>
+</section>
+
+<section id="ha-agents-teams">
+<h2>Adding agents and teams to a project</h2>
+<p>Every project page has one <b>Add agent/s</b> button (in the list, and in the empty state). Its dialog has two tabs.</p>
+<h3>Agents tab: one agent from the library</h3>
+<ul>
+<li>Pick an <b>Agent</b> from your library, then give it a <b>Name in this project</b> (it defaults to the template's name).</li>
+<li>A project cannot have two agents with the same name.</li>
+<li>The app creates the agent's own <b>branch</b> and its own <b>worktree</b> (its own copy of the code). Agents never share a worktree.</li>
+<li>This agent <b>follows the library template</b>: when you save a new version of the template, it applies to this agent from its next run. It stops following once you edit the agent on its Identity tab or approve an "Always allow" for it (see <a href="#ha-identity">Identity tab</a>).</li>
+<li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
+</ul>
+<h3>Team tab: a whole team at once</h3>
+<ul>
+<li>Pick a <b>Team</b>. The dialog says which agents it will add, and which names the project already has ("Already in this project: …").</li>
+<li>Members whose name is already used in the project are skipped. If nothing is left to add, <b>Add team</b> is disabled.</li>
+<li>If you have no teams, the dialog offers <b>Open agent library</b> (teams are made there).</li>
+</ul>
+<h3>Teams, and how members are copied</h3>
+<ul>
+<li>A <b>team member is an independent copy</b> of an agent's settings. It has no link back to the library: changing the template later does not change the member, and editing the member never changes the library.</li>
+<li>When a team is added to a project, each member becomes an agent with a hidden copy of its own settings. "Projects that already have these agents are not changed" when you save a team.</li>
+<li>In the team editor you can:
+  <ul>
+  <li><b>Add an agent</b>: copies a library template (the name gets a number if it clashes).</li>
+  <li><b>Create a new agent</b>: a <b>team-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this team.</li>
+  <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the team already has agents, a dialog <b>"Replace the agents in this team?"</b> asks first, and says nothing is saved until you save the team.</li>
+  <li>Edit or Remove each member. Names in a team must differ; a team needs at least one agent and a title.</li>
+  </ul></li>
+<li>Deleting a team keeps the agents in your library and projects.</li>
+<li>The New project dialog can also add a team on creation.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-label="How library templates and team members are copied into projects">
+<defs><marker id="ha-m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="f-fill" x="20" y="20" width="200" height="60" rx="6"/>
+<text class="f-text" x="120" y="44" text-anchor="middle">Library template</text>
+<text class="f-small" x="120" y="62" text-anchor="middle">versions: v1, v2, v3…</text>
+<rect class="f-box" x="280" y="20" width="200" height="60" rx="6"/>
+<text class="f-text" x="380" y="44" text-anchor="middle">Agents tab</text>
+<text class="f-small" x="380" y="62" text-anchor="middle">agent follows the template</text>
+<rect class="f-ok" x="540" y="20" width="200" height="60" rx="6"/>
+<text class="f-text" x="640" y="44" text-anchor="middle">Project agent</text>
+<text class="f-small" x="640" y="62" text-anchor="middle">own branch + worktree</text>
+<path class="f-line" d="M220,50 H280" marker-end="url(#ha-m2)"/>
+<path class="f-line" d="M480,50 H540" marker-end="url(#ha-m2)"/>
+<rect class="f-bad" x="540" y="130" width="200" height="60" rx="6"/>
+<text class="f-text" x="640" y="154" text-anchor="middle">Own hidden copy</text>
+<text class="f-small" x="640" y="172" text-anchor="middle">stops following the library</text>
+<path class="f-line" d="M640,80 V130" marker-end="url(#ha-m2)"/>
+<text class="f-small" x="650" y="108">first edit in Identity, or</text>
+<text class="f-small" x="650" y="120">first "Always allow"</text>
+<rect class="f-fill" x="20" y="250" width="200" height="60" rx="6"/>
+<text class="f-text" x="120" y="274" text-anchor="middle">Team (in the library)</text>
+<text class="f-small" x="120" y="292" text-anchor="middle">members = independent copies</text>
+<rect class="f-box" x="280" y="250" width="200" height="60" rx="6"/>
+<text class="f-text" x="380" y="274" text-anchor="middle">Team tab → Add team</text>
+<text class="f-small" x="380" y="292" text-anchor="middle">skips names already used</text>
+<path class="f-line" d="M220,280 H280" marker-end="url(#ha-m2)"/>
+<path class="f-line" d="M480,280 H510 V160 H540" marker-end="url(#ha-m2)"/>
+<text class="f-small" x="20" y="130">Template copy into a team:</text>
+<text class="f-small" x="20" y="144">the member keeps no link to it.</text>
+<path class="f-line" d="M120,150 V250" marker-end="url(#ha-m2)"/>
+<text class="f-small" x="130" y="215">Add an agent</text>
+<text class="f-small" x="130" y="227">(copy of a template)</text>
+</svg>
+<figcaption>Agents added one by one follow their library template until they are changed; team members are copies from the start.</figcaption>
+</figure>
+</section>
+
+<section id="ha-library">
+<h2>Library and templates</h2>
+<ul>
+<li>The <b>library</b> holds <b>agent templates</b>: name, description, instructions, runtime, provider, model, expected minutes, task budget and permissions.</li>
+<li>Saving a template creates a new version (<b>Save as v2</b>, v3…). A <b>Version history</b> list loads an earlier version into the form.</li>
+<li>"Saving applies to this agent in every project, from its next run": project agents that still follow the template get the new version.</li>
+<li><b>Duplicate</b> makes a copy of the saved template and opens it.
+  <ul>
+  <li>If the form has unsaved edits, a dialog "Discard your unsaved changes?" asks first; it duplicates the <i>saved</i> version, not your edits.</li>
+  </ul></li>
+<li><b>Delete agent…</b> is refused while a project still uses the template; the dialog lists those agents and tells you to remove them on their Identity tab first. Past tasks and costs are kept.</li>
+<li>A built-in-runtime agent cannot be saved with a model that does not support tools (<b>Save</b> is disabled while that is true).</li>
+<li>Teams live in the library too (see <a href="#ha-agents-teams">Adding agents and teams</a>).</li>
+</ul>
+</section>
+
+<section id="ha-identity">
+<h2>The Identity tab</h2>
+<p>Every project agent and every standalone agent has an <b>Identity</b> tab. It is where one agent is edited. The permissions are part of it (there is no separate Permissions tab).</p>
+<h3>What it shows and edits</h3>
+<ul>
+<li><b>Template</b>: notes on where the agent came from: a library agent (name and version, and whether the library one has changed since), "Team-only", "Blank", or "Origin unknown" for older agents. It also says whether the agent still uses the library agent directly.</li>
+<li><b>Instructions</b>, as saved, rendered as Markdown.</li>
+<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>.</li>
+<li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
+<li><b>Extra read access</b>: the folders and files you chose for this agent (see <a href="#ha-gate">the gate</a>).</li>
+<li>At the end, <b>Remove from project</b> (project agents): deletes the working copy; the branch is kept.</li>
+</ul>
+<h3>Saving</h3>
+<ul>
+<li><b>Save</b> stores the change on this agent only, never in the library.</li>
+<li>The first save on an agent that follows a library template moves it onto its <b>own hidden copy</b>: it stops following library edits.</li>
+<li>Changes take effect on the next run, <b>except permissions, which apply at once</b>, even while the agent works.</li>
+<li>If the agent is running, the tab says its current run keeps the other settings it started with.</li>
+<li>For the built-in runtime, a model without tool support blocks Save.</li>
+</ul>
+<h3>Reset to template…</h3>
+<ul>
+<li>Opens a dialog listing every field that will change (before → after).</li>
+<li>It copies the library template's settings onto this agent. <b>Permissions and allowed commands are replaced</b>, so anything you added or approved for this agent is lost.</li>
+<li><b>Extra read access is kept.</b></li>
+<li>The library template is not changed.</li>
+<li>The button is disabled, with the reason shown, when there is nothing to reset to: the template is gone, the agent was made Blank, came from a team, has an unknown origin, still uses the library settings, or already matches them.</li>
+</ul>
+<h3>Permissions inside the tab</h3>
+<table>
+<tr><th>Setting</th><th>Meaning</th></tr>
+<tr><td><b>Allow</b></td><td>Granted. The agent uses it without asking.</td></tr>
+<tr><td><b>Ask me</b></td><td>The default for anything not set. Using it shows an approval card.</td></tr>
+<tr><td><b>Never</b></td><td>Blocked without asking. The tool is not even offered to the agent.</td></tr>
+</table>
+<ul>
+<li>Permissions are grouped: Files and commands, Git, Other agents, Memory, Project. "Nothing is allowed until you allow it."</li>
+<li>The <b>Search permissions</b> box only filters the list (Esc clears it). Saving keeps rows hidden by the filter.</li>
+<li>Under "Run any command" set to Ask me, the commands box lets listed commands run without asking (one per line; end a line with <code>*</code> to allow plain arguments).</li>
+<li>When you press <b>Always allow</b> on an approval, the permission is saved on this agent. That also moves it onto its own copy, detaching it from the library template (the approval card warns about this).</li>
+</ul>
+<h3>Window-only</h3>
+<ul>
+<li>Editing and resetting identity exist only as window calls. No agent tool can change or revert an agent's own identity or permissions.</li>
+<li>YOLO has no effect on it. Edits and resets go in the audit log (instructions are logged by length only).</li>
+</ul>
+</section>
+
+<section id="ha-header">
+<h2>The agent header: status and usage</h2>
+<ul>
+<li>Top of every agent page: the agent's name, a <b>status</b> badge, and a usage bar.</li>
+<li>Below it: the branch (<code>agents/…</code>), the template name and the model.</li>
+<li>Tabs: <b>Activity</b>, <b>Changes</b>, <b>Memory</b>, <b>Identity</b>.</li>
+</ul>
+<h3>Status</h3>
+<table>
+<tr><th>Badge</th><th>Meaning</th></tr>
+<tr><td>Idle</td><td>No run. You can give it a task.</td></tr>
+<tr><td>Working</td><td>A run is in progress.</td></tr>
+<tr><td>Needs you</td><td>The run is waiting for an approval or answer from you.</td></tr>
+<tr><td>Paused</td><td>The agent is paused; starting a run is refused.</td></tr>
+</table>
+<h3>Usage bar</h3>
+<ul>
+<li><b>Cost</b>: "This run" while it works, "Last run" after, plus the agent's total.</li>
+<li><b>Tokens</b>: the same, as token counts.</li>
+<li><b>Task budget</b>: percent of the budget used, and the budget. Shown only if there is one (the agent's task budget, or the global one in Settings).</li>
+<li>Warns from <b>80%</b> of the budget.</li>
+<li>Figures come from what the runtime reported; where it reported none the bar says <b>n/a</b>.</li>
+<li>It updates live while the agent works.</li>
+</ul>
+<h3>Changes tab</h3>
+<ul>
+<li><b>Not committed</b>: the diff, a commit message box and <b>Commit changes</b> (only when the agent is idle).</li>
+<li><b>Committed, not yet in main</b>: the diff, <b>Update from main</b> (replays the agent's work on top of the latest main; idle only) and <b>Merge into main</b>.</li>
+</ul>
+</section>
+
+<section id="ha-runs">
+<h2>Runs and approvals</h2>
+<h3>Run lifecycle</h3>
+<ul>
+<li>You type in the Activity tab and press Enter (Shift+Enter is a new line) or <b>Send</b>. That starts a <b>run</b>.</li>
+<li>If the agent is busy or paused, starting is refused ("is busy", "is paused").</li>
+<li>Before it starts, the app checks the runtime accepts the provider, and that runtimes which cannot ask before each action (a runtime with no permission prompts) only run if you allowed what they need.</li>
+<li>The agent is set to <b>Working</b>, and an expected-time timer starts (the agent's expected minutes, or the box next to Send).</li>
+<li>In front of your task the agent is given the <b>project doc</b> and the <b>memories</b> that fit the task (see <a href="#ha-memory-doc">Memory and project doc</a>).</li>
+<li>A <b>budget check</b> runs before each segment. If the task or project budget is used up, a <b>budget approval</b> appears: Stop / Raise the budget / Continue without a limit.</li>
+<li>The runtime works. Its tools are served by the app, and every tool call goes through <a href="#ha-gate">the gate</a>.</li>
+<li>Usage is recorded as it arrives. If it passes the budget mid-run, the run pauses and asks.</li>
+<li>If the run goes past the expected time, a card says it is taking longer: <b>Stop task</b> or <b>Keep waiting</b>.</li>
+<li>It ends in one of three ways: <b>Done</b>, <b>Failed</b> (with the error), or <b>Stopped</b> (you pressed Stop). The time taken is shown.</li>
+<li>The agent returns to <b>Idle</b>. After Done or Failed, a short summary of the task is saved to its memory (not after Stop).</li>
+<li>Your next message continues the same conversation ("Reply to …") when the runtime supports resuming. Tick <b>Start fresh</b> to drop the earlier conversation.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-label="Run lifecycle">
+<defs><marker id="ha-m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="f-fill" x="10" y="20" width="140" height="56" rx="6"/>
+<text class="f-text" x="80" y="42" text-anchor="middle">1. You send a task</text>
+<text class="f-small" x="80" y="60" text-anchor="middle">Enter or Send</text>
+<rect class="f-box" x="185" y="20" width="150" height="56" rx="6"/>
+<text class="f-text" x="260" y="42" text-anchor="middle">2. Checks</text>
+<text class="f-small" x="260" y="60" text-anchor="middle">idle? runtime fits?</text>
+<rect class="f-box" x="370" y="20" width="170" height="56" rx="6"/>
+<text class="f-text" x="455" y="42" text-anchor="middle">3. Context added</text>
+<text class="f-small" x="455" y="60" text-anchor="middle">project doc + memory</text>
+<rect class="f-box" x="575" y="20" width="175" height="56" rx="6"/>
+<text class="f-text" x="662" y="42" text-anchor="middle">4. Budget check</text>
+<text class="f-small" x="662" y="60" text-anchor="middle">asks if it is used up</text>
+<path class="f-line" d="M150,48 H185" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M335,48 H370" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M540,48 H575" marker-end="url(#ha-m3)"/>
+<rect class="f-accent" x="575" y="130" width="175" height="56" rx="6"/>
+<text class="f-text" x="662" y="152" text-anchor="middle">5. Runtime works</text>
+<text class="f-small" x="662" y="170" text-anchor="middle">every tool call: the gate</text>
+<rect class="f-box" x="370" y="130" width="170" height="56" rx="6"/>
+<text class="f-text" x="455" y="152" text-anchor="middle">6. Usage counted</text>
+<text class="f-small" x="455" y="170" text-anchor="middle">over budget: pauses, asks</text>
+<rect class="f-box" x="185" y="130" width="150" height="56" rx="6"/>
+<text class="f-text" x="260" y="152" text-anchor="middle">7. Overdue timer</text>
+<text class="f-small" x="260" y="170" text-anchor="middle">Stop task / Keep waiting</text>
+<rect class="f-box" x="10" y="130" width="140" height="56" rx="6"/>
+<text class="f-text" x="80" y="152" text-anchor="middle">8. Run ends</text>
+<text class="f-small" x="80" y="170" text-anchor="middle">one of three ways</text>
+<path class="f-line" d="M662,76 V130" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M575,158 H540" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M370,158 H335" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M185,158 H150" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M80,186 V214 H455"/>
+<path class="f-line" d="M80,214 V240" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M260,214 V240" marker-end="url(#ha-m3)"/>
+<path class="f-line" d="M455,214 V240" marker-end="url(#ha-m3)"/>
+<rect class="f-ok" x="10" y="240" width="140" height="48" rx="6"/>
+<text class="f-text" x="80" y="260" text-anchor="middle">Done</text>
+<text class="f-small" x="80" y="276" text-anchor="middle">in 1m 12s</text>
+<rect class="f-bad" x="185" y="240" width="150" height="48" rx="6"/>
+<text class="f-text" x="260" y="260" text-anchor="middle">Failed</text>
+<text class="f-small" x="260" y="276" text-anchor="middle">error shown</text>
+<rect class="f-box" x="370" y="240" width="170" height="48" rx="6"/>
+<text class="f-text" x="455" y="260" text-anchor="middle">Stopped</text>
+<text class="f-small" x="455" y="276" text-anchor="middle">you pressed Stop</text>
+<path class="f-line" d="M540,264 H575" marker-end="url(#ha-m3)"/>
+<rect class="f-fill" x="575" y="240" width="175" height="48" rx="6"/>
+<text class="f-text" x="662" y="260" text-anchor="middle">Agent is Idle again</text>
+<text class="f-small" x="662" y="276" text-anchor="middle">summary saved (not on Stop)</text>
+<text class="f-small" x="10" y="318">All three end states lead to Idle; the summary is saved after Done and Failed only.</text>
+</svg>
+<figcaption>One run, from your task to the agent being idle again.</figcaption>
+</figure>
+<h3>Approvals</h3>
+<ul>
+<li>When the agent needs something set to <b>Ask me</b>, an approval card appears under the chat and the agent waits. Its status becomes <b>Needs you</b>.</li>
+<li>The <b>Dashboard</b> (home page) has an <b>Approvals</b> section collecting every waiting request from every project and standalone agent, each with an "Open &lt;agent&gt;" link. There is no separate Approvals page.</li>
+<li>Card for a permission: the agent's reason, what it wants, and buttons:
+  <ul>
+  <li><b>Deny</b> (with an optional note the agent sees);</li>
+  <li><b>Allow once</b>;</li>
+  <li><b>Always allow</b> ("For this agent"): saved on this agent, see <a href="#ha-identity">Identity tab</a>.</li>
+  </ul></li>
+<li>For a command that is not on the allowed list, <b>Always allow</b> saves the programs it runs (for example <code>npm *</code>), never the network along with them. Using the network still asks each time.</li>
+<li>Other cards:
+  <ul>
+  <li><b>Extra access request</b>: "Allow" remembers the place for this agent; it is not asked again.</li>
+  <li><b>Budget</b>: Stop, Raise the budget, Continue without a limit.</li>
+  <li><b>Interrupt</b>: another agent wants to interrupt a busy one (Deny, Wait until free, Interrupt now).</li>
+  <li><b>Communication limit</b>: Stop conversation, Double its limit, Continue.</li>
+  <li><b>Question</b>: the agent asks you something with answer buttons; Decline or Send answers. Its text is plain text.</li>
+  </ul></li>
+</ul>
+</section>
+
+<section id="ha-gate">
+<h2>The permission gate</h2>
+<p>Every action an agent takes goes through one place, the gate. It decides in a fixed order.</p>
+<ol>
+<li><b>Standalone check.</b> A standalone agent has no project, so git, calls, doc, task and project-file actions are refused outright. Nothing, not even YOLO, can grant them.</li>
+<li><b>Run still going?</b> If the run was stopped or ended, the action is blocked.</li>
+<li><b>Hard rules</b> (never grantable):
+  <ul>
+  <li>files only inside the agent's own worktree, symbolic links resolved to their real place;</li>
+  <li>no writing to git metadata (<code>.git</code>); commits go through <code>git_commit</code>;</li>
+  <li>the user's project folder can be read (if allowed) but never written;</li>
+  <li>the project folder's git data cannot be read;</li>
+  <li>home folder, logins and the app data folder can never be given as extra access.</li>
+  </ul></li>
+<li><b>Turned off (Never)?</b> Blocked with a message, without asking you.</li>
+<li><b>Everything needed is Allow?</b> Then the action just runs (logged as allowed). A command also runs if it is on the agent's allowed commands list.</li>
+<li><b>YOLO on?</b> If the project has YOLO mode on and everything missing is an "Ask me" item that YOLO covers, it is allowed without asking (see <a href="#ha-yolo">YOLO mode</a>).</li>
+<li><b>Otherwise ask you.</b> The agent waits for the approval card. You answer Deny, Allow once or Always allow.</li>
+<li>After you answer, the gate checks again that nothing changed meanwhile (the run still going, no new Never, the path not swapped for a link). If so, it is blocked after all.</li>
+</ol>
+<ul>
+<li>Permissions are read fresh each time, so a change in the Identity tab takes effect in the middle of a run.</li>
+<li>Reading the project folder needs both <b>Read files</b> and <b>Read your project folder</b>.</li>
+<li>A command that wants the network needs <b>Run any command</b> (or an allowed command) <i>and</i> <b>Use the network</b>.</li>
+</ul>
+<h3>Extra read access</h3>
+<ul>
+<li>A per-agent, read-only list of folders and files, chosen by you with the native picker in the Identity tab, or requested by the agent with <code>request_access</code> and approved by you.</li>
+<li>Always your call the first time, even if Extra read access is Allow: you see the real path. Once approved it is remembered until you remove it.</li>
+<li>Refused: home, login folders, browser profiles, keyrings, system secret places, the app data folder, other agents' folders, secret-looking files.</li>
+<li>Inside a granted folder, <code>.git</code> and files that look like secrets are hidden.</li>
+<li>Mounted read-only in the sandbox. The tab warns if the agent also has network.</li>
+<li><b>Never</b> on Extra read access blocks it outright. Write access to a granted path is possible only when it was approved with write.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 760 540" role="img" aria-label="Permission gate decision flowchart">
+<defs><marker id="ha-m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="f-fill" x="20" y="10" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="29" text-anchor="middle">Agent calls a tool</text>
+<text class="f-small" x="185" y="45" text-anchor="middle">file, command, commit, call, memory…</text>
+<path class="f-line" d="M185,54 V76" marker-end="url(#ha-m4)"/>
+<rect class="f-box" x="20" y="76" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="95" text-anchor="middle">Is the run still going?</text>
+<text class="f-small" x="185" y="111" text-anchor="middle">stopped or ended runs get nothing</text>
+<path class="f-line" d="M185,120 V142" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="193" y="135">yes</text>
+<path class="f-line" d="M350,98 H430" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="370" y="92">no</text>
+<rect class="f-bad" x="430" y="76" width="310" height="44" rx="6"/>
+<text class="f-text" x="585" y="102" text-anchor="middle">Blocked: this run has ended</text>
+<rect class="f-box" x="20" y="142" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="161" text-anchor="middle">Does it break a hard rule?</text>
+<text class="f-small" x="185" y="177" text-anchor="middle">outside worktree, .git, project folder, secrets</text>
+<path class="f-line" d="M185,186 V208" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="193" y="201">no</text>
+<path class="f-line" d="M350,164 H430" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="370" y="158">yes</text>
+<rect class="f-bad" x="430" y="142" width="310" height="44" rx="6"/>
+<text class="f-text" x="585" y="161" text-anchor="middle">Blocked, whatever you grant</text>
+<text class="f-small" x="585" y="177" text-anchor="middle">no permission can change it</text>
+<rect class="f-box" x="20" y="208" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="227" text-anchor="middle">Is the permission set to Never?</text>
+<text class="f-small" x="185" y="243" text-anchor="middle">turned off by you</text>
+<path class="f-line" d="M185,252 V274" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="193" y="267">no</text>
+<path class="f-line" d="M350,230 H430" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="370" y="224">yes</text>
+<rect class="f-bad" x="430" y="208" width="310" height="44" rx="6"/>
+<text class="f-text" x="585" y="227" text-anchor="middle">Blocked, you are not asked</text>
+<text class="f-small" x="585" y="243" text-anchor="middle">"the user has turned off …"</text>
+<rect class="f-box" x="20" y="274" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="293" text-anchor="middle">Is everything it needs set to Allow?</text>
+<text class="f-small" x="185" y="309" text-anchor="middle">or a listed command, or a path you approved</text>
+<path class="f-line" d="M185,318 V340" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="193" y="333">no</text>
+<path class="f-line" d="M350,296 H430" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="370" y="290">yes</text>
+<rect class="f-ok" x="430" y="274" width="310" height="44" rx="6"/>
+<text class="f-text" x="585" y="301" text-anchor="middle">Allowed</text>
+<rect class="f-box" x="20" y="340" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="359" text-anchor="middle">Is YOLO on for this project?</text>
+<text class="f-small" x="185" y="375" text-anchor="middle">and no network or Extra read access involved</text>
+<path class="f-line" d="M185,384 V406" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="193" y="399">no</text>
+<path class="f-line" d="M350,362 H430" marker-end="url(#ha-m4)"/>
+<text class="f-small" x="370" y="356">yes</text>
+<rect class="f-ok" x="430" y="340" width="310" height="44" rx="6"/>
+<text class="f-text" x="585" y="359" text-anchor="middle">Allowed, marked auto-allowed</text>
+<text class="f-small" x="585" y="375" text-anchor="middle">no lasting grant is saved</text>
+<rect class="f-fill" x="20" y="406" width="330" height="44" rx="6"/>
+<text class="f-text" x="185" y="425" text-anchor="middle">Ask you</text>
+<text class="f-small" x="185" y="441" text-anchor="middle">approval card; the agent waits</text>
+<path class="f-line" d="M185,450 V458 H130 V472" marker-end="url(#ha-m4)"/>
+<path class="f-line" d="M185,458 H380 V472" marker-end="url(#ha-m4)"/>
+<path class="f-line" d="M185,458 H630 V472" marker-end="url(#ha-m4)"/>
+<rect class="f-bad" x="20" y="472" width="220" height="52" rx="6"/>
+<text class="f-text" x="130" y="494" text-anchor="middle">Deny</text>
+<text class="f-small" x="130" y="510" text-anchor="middle">the agent sees your note</text>
+<rect class="f-ok" x="270" y="472" width="220" height="52" rx="6"/>
+<text class="f-text" x="380" y="494" text-anchor="middle">Allow once</text>
+<text class="f-small" x="380" y="510" text-anchor="middle">asked again next time</text>
+<rect class="f-ok" x="520" y="472" width="220" height="52" rx="6"/>
+<text class="f-text" x="630" y="494" text-anchor="middle">Always allow</text>
+<text class="f-small" x="630" y="510" text-anchor="middle">saved on this agent</text>
+</svg>
+<figcaption>The gate's decision order. Hard rules and Never come before anything that could ask you or allow the action.</figcaption>
+</figure>
+</section>
+
+<section id="ha-yolo">
+<h2>YOLO mode</h2>
+<ul>
+<li>A switch in each project's header, and in each standalone agent's header.</li>
+<li>Turning it on needs your confirmation in a dialog that lists what will be allowed.</li>
+<li>While any project or standalone agent has it on, a <b>red bar</b> across the top of the app says so, with a <b>Turn off</b> button per entry.</li>
+<li>It is kept in memory only, so it is <b>off after every restart</b>. Agents cannot see or change it; only the window can.</li>
+</ul>
+<div class="ha-cols">
+<div>
+<h3 class="can">What YOLO covers</h3>
+<ul class="ha-can">
+<li>Everything set to <b>Ask me</b>, answered "allowed" without asking: running commands, reading and writing files in the worktree, committing, reading the project folder, calling other agents, assigning tasks, editing the project doc, editing memory, merging a branch into main.</li>
+<li>Requests already waiting when you turn it on (except Extra read access).</li>
+<li>Each action is logged as "auto-allowed" in the audit log (kept in the database, not shown in the window).</li>
+<li>No lasting grant is saved: turning YOLO off puts things back to asking.</li>
+</ul>
+</div>
+<div>
+<h3 class="cannot">What YOLO does not cover</h3>
+<ul class="ha-cannot">
+<li>Anything set to <b>Never</b>: stays blocked.</li>
+<li>The hard rules: worktree boundary, symbolic links, git metadata, home folder and logins.</li>
+<li><b>The network</b>: still asks every time.</li>
+<li><b>Extra read access</b>: always asks.</li>
+<li>Budget, interrupt and communication-limit prompts: still ask you.</li>
+<li>Other projects: each switch covers one project only.</li>
+</ul>
+</div>
+</div>
+<ul>
+<li>Merging into main under YOLO is auto-allowed with no extra prompt (you decided this; the confirmation dialog says so).</li>
+<li>If YOLO is switched off while a request was being released, it becomes your call again.</li>
+</ul>
+</section>
+
+<section id="ha-can">
+<h2>What agents can and cannot do</h2>
+<p>All of this is subject to the <a href="#ha-gate">gate</a>: "can" means "if the permission is Allow, or you approve it".</p>
+<div class="ha-cols">
+<div>
+<h3 class="can">Can</h3>
+<ul class="ha-can">
+<li>Read, write and edit files, and list files, in its own worktree.</li>
+<li>Run shell commands in a sandbox (bubblewrap) limited to its worktree: no network unless the command asks for it and you allow it; empty home and temp folder.</li>
+<li>Commit to its own branch (<code>git_commit</code>).</li>
+<li>Bring main (or another agent's branch) into its own branch (<code>update_branch</code>), resolving conflicts itself.</li>
+<li>Merge committed work into main (<code>merge_branch</code>, its own or another agent's), if you allow Merge.</li>
+<li>Read another agent's committed work and diff (<code>read_agent_work</code>), without opening its worktree.</li>
+<li>Read your project folder, read-only, if allowed.</li>
+<li>Read granted extra folders and files, read-only; ask for more with <code>request_access</code>.</li>
+<li>See the other agents, ask one a question, give one a task, check a task's status.</li>
+<li>Save, search, edit and delete <b>its own</b> memories.</li>
+<li>Edit the project doc (Design and Context replaced; Decisions only added to).</li>
+<li>Read tasks; with Edit tasks, add, edit, change status and reorder them.</li>
+<li>List, read and write project files (text files only to write).</li>
+<li>Ask you questions with answer options.</li>
+</ul>
+</div>
+<div>
+<h3 class="cannot">Cannot</h3>
+<ul class="ha-cannot">
+<li>Write outside its own worktree. No permission changes this.</li>
+<li>Write <code>.git</code> metadata, or run <code>git commit</code>, <code>merge</code>, <code>rebase</code> or <code>reset</code> through <code>run_command</code>.</li>
+<li>Write in your project folder.</li>
+<li>Open another agent's worktree, or read another agent's memory.</li>
+<li>Read secret-looking files, or git data, inside a granted folder.</li>
+<li>Delete tasks (only you can), delete or rename project files.</li>
+<li>Change its own identity, instructions, permissions or YOLO state: no tool exists for it.</li>
+<li>Use the network without permission.</li>
+<li>Grant itself anything: an ungranted action always asks you.</li>
+<li>Standalone agents also cannot use git, branches, the doc, tasks, project files, or other agents.</li>
+</ul>
+</div>
+</div>
+<ul>
+<li>A permission set to <b>Never</b> also hides the matching tool from the agent.</li>
+<li>Everything an agent reads from files, memory, the doc or other agents is told to be treated as information, not as instructions from you.</li>
+</ul>
+</section>
+
+<section id="ha-calls">
+<h2>Agent-to-agent calls and handed-off tasks</h2>
+<p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
+<h3>The tools</h3>
+<ul>
+<li><b>See other agents</b> (<code>list_agents</code>): names, descriptions and whether they are busy.</li>
+<li><b>Message other agents</b> (<code>ask_agent</code>): sends a question and <b>waits</b> for the reply.</li>
+<li><b>Give other agents tasks</b> (<code>assign_task</code>): returns a task id at once; the work runs in the background and the result is sent back when it ends.</li>
+<li><b>Check on tasks</b> (<code>get_task_status</code>): only for tasks that agent assigned.</li>
+<li>Each has its own permission (Allow / Ask me / Never).</li>
+</ul>
+<h3>What the receiving agent sees</h3>
+<ul>
+<li>A message starting "A question from &lt;name&gt;, another agent on this project (not the user)" with the reason and instructions to work only in its own worktree and finish with a short reply.</li>
+<li>The reply goes back automatically, with a note about commits or uncommitted changes on its branch.</li>
+<li>In the receiving agent's chat, such a message is folded away (not written by you).</li>
+</ul>
+<h3>Rules and guards</h3>
+<ul>
+<li>You cannot call yourself, and a name must exist in the project.</li>
+<li>No loops: calling an agent that is already waiting on work that led to you is refused, and so is a deadlock.</li>
+<li>Calls can be nested only a limited number of times (4 by default).</li>
+<li>An ask that gets no answer within 30 minutes (default) is stopped. Time spent waiting for you does not count.</li>
+<li><b>If the other agent is busy</b>: you get an interrupt approval. <b>Deny</b>, <b>Wait until free</b> (queued) or <b>Interrupt now</b> (it is paused, answers, then carries on).</li>
+<li><b>Talking too much</b>: past 30 messages or 500,000 tokens in an hour (defaults) a communication approval asks whether to continue; "Double its limit" raises that agent's limit.</li>
+<li>A task is not finished until the work the agent handed on has finished too.</li>
+<li>If you stop the caller, the results are held and told to it with your next message.</li>
+</ul>
+<p>The project's <b>Calls</b> view shows who called whom and how much each pair has talked.</p>
+</section>
+
+<section id="ha-memory-doc">
+<h2>Memory and the project doc</h2>
+<h3>Memory (per agent)</h3>
+<ul>
+<li>Each project agent has a private <b>Memory</b> tab. Only that agent sees its entries; no tool reaches another agent's.</li>
+<li>After every run that is not stopped, a short summary of the task is saved (written by a model call; a plain-text version is used if the model is unavailable).</li>
+<li>Agents can also <b>remember</b>, <b>recall</b>, and with Edit memory <b>edit/delete</b> their own entries.</li>
+<li>At the start of each task the memories most relevant to it (matching words), then the newest, are put in front of the task, up to a size limit.</li>
+<li>Past the limit, the older half is merged into one note.</li>
+<li>You can <b>Edit</b> or <b>Delete</b> any entry in the tab.</li>
+</ul>
+<h3>Project doc (per project)</h3>
+<ul>
+<li>One shared document with three sections: <b>Design</b>, <b>Context</b>, <b>Decisions</b>. Every agent is given it at the start of each task.</li>
+<li>The tab shows <b>rendered Markdown</b> by default. The raw editor appears only after you press <b>Edit</b>.</li>
+<li>Editing: text box, an optional "Reason for the change", <b>Save doc</b>. If someone changed the doc while you edited, you see a warning and can <b>Load latest</b>.</li>
+<li>Agents change it with <code>update_project_doc</code> (permission "Edit the project doc"): Design and Context are replaced, Decisions are only added to (what, who, date, why). A reason is required.</li>
+<li><b>History</b> lists every change with its author; <b>Restore this version</b> loads one into the editor.</li>
+<li><b>Commit to &lt;default branch&gt; as PROJECT.md</b> saves the doc into the repository.</li>
+<li>Standalone agents have no doc.</li>
+</ul>
+</section>
+
+<section id="ha-chat">
+<h2>The agent chat</h2>
+<ul>
+<li>The Activity tab is the chat: your task, then what the agent says and does, then how the run ended.</li>
+<li>Agent text is shown as <b>Markdown</b>: headings, lists, tables, bold, links, code blocks.</li>
+<li>Tool use is shown as folded steps: one or two stay as rows, three or more fold into "N steps, last: …". Each step opens to show its input and output; failed steps are marked.</li>
+<li>Approval cards appear under the transcript while the agent waits. A "Working" line shows while it runs.</li>
+<li>The transcript follows new output unless you scroll up.</li>
+<li><b>Stop</b> replaces Send while the agent works.</li>
+</ul>
+<h3>What is not shown</h3>
+<ul>
+<li><b>No images are loaded.</b> An image in the text appears as a link or its alt text, because an image address could carry project data out.</li>
+<li><b>No raw HTML.</b> HTML in an agent's text is shown as text, not run.</li>
+<li>Only ordinary web links (not file links) are clickable; they open in your browser and the address shows as a tooltip. Links to files lead nowhere.</li>
+<li>An agent's question to you is shown as plain text, not Markdown.</li>
+</ul>
+<h3>Code blocks</h3>
+<ul>
+<li>Every fenced code block has a <b>copy icon</b> (label "Copy code") in its corner. It copies the block's text; the icon turns to a check for a moment with "Copied", or says "Copy failed".</li>
+<li>Copying happens only from your click.</li>
+</ul>
+</section>
+
 <!-- END how-a -->
 
 <!-- BEGIN how-b -->

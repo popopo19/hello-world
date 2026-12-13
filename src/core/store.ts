@@ -530,12 +530,12 @@ export class Store {
   }
   getTodo(id: string): Todo {
     const r = this.one('SELECT * FROM todos WHERE id = ?', id);
-    if (!r) throw new Error('That to-do no longer exists.');
+    if (!r) throw new Error('That task no longer exists.');
     return this.todoFrom(r);
   }
   addTodo(projectId: string, title: string, details = '', by: string | null = null): Todo {
     const count = (this.one('SELECT COUNT(*) AS n FROM todos WHERE project_id = ?', projectId) as { n: number }).n;
-    if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} to-dos. Delete some to add more.`);
+    if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} tasks. Delete some to add more.`);
     const id = randomUUID();
     this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent) VALUES (?,?,?,?,?,0,?,NULL,?,?)',
       id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by);
@@ -555,8 +555,8 @@ export class Store {
     if (status === 'done') throw new Error('The Completed column is ordered by completion time and cannot be reordered.');
     const colName = this.requireColumn(projectId, status).name;
     const before = this.listTodos(projectId).filter((t) => t.status === status).map((t) => t.id);
-    if (new Set(ids).size !== ids.length) throw new Error('A to-do is listed twice.');
-    if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the to-dos of the “${colName}” column of this project.`);
+    if (new Set(ids).size !== ids.length) throw new Error('A task is listed twice.');
+    if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the tasks of the “${colName}” column of this project.`);
     this.db.transaction(() => ids.forEach((i, n) => {
       this.exec('UPDATE todos SET position = ? WHERE id = ?', n, i);
       if (before[n] !== i) this.exec('UPDATE todos SET last_changed_agent = ? WHERE id = ?', by, i);

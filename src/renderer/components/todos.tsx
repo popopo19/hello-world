@@ -57,7 +57,7 @@ export function Todos({ project }: { project: Project }) {
     };
   }, []);
 
-  /** Put a to-do at a place in a column (before/after another card, or at the bottom). */
+  /** Put a task at a place in a column (before/after another card, or at the bottom). */
   const place = (id: string, status: TodoStatus, at: Over | null, announce = false) => run(async () => {
     const t = (list ?? []).find((x) => x.id === id);
     if (!t) return;
@@ -120,8 +120,8 @@ export function Todos({ project }: { project: Project }) {
   return (
     <section className="pane">
       <div className="scroll todos">
-        <h2>To-do</h2>
-        <p className="hint">Things to do in this project, highest priority first. Move them between columns by dragging or with the Move menu. Add your own columns below (up to {MAX_TODO_COLUMNS}) and reorder columns by dragging their headings, or with Alt+Left/Right. Agents with the “Read to-dos” permission can read this board, and with “Edit to-dos” they can add, edit and move to-dos, even into your columns, but never delete them or change columns.</p>
+        <h2>Task</h2>
+        <p className="hint">Things to do in this project, highest priority first. Move them between columns by dragging or with the Move menu. Add your own columns below (up to {MAX_TODO_COLUMNS}) and reorder columns by dragging their headings, or with Alt+Left/Right. Agents with the “Read tasks” permission can read this board, and with “Edit tasks” they can add, edit and move tasks, even into your columns, but never delete them or change columns.</p>
         <form className="todo-add" onSubmit={(e) => {
           e.preventDefault();
           setError('');
@@ -131,10 +131,10 @@ export function Todos({ project }: { project: Project }) {
             setExpandedCols((s) => new Set(s).add('open')); // a new card goes to the bottom of Open: do not hide it
           });
         }}>
-          <input aria-label="To-do title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
-          <textarea aria-label="To-do details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
+          <input aria-label="Task title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
+          <textarea aria-label="Task details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
           <div className="actions">
-            <button className="primary" disabled={busy || !title.trim()}>Add to-do</button>
+            <button className="primary" disabled={busy || !title.trim()}>Add task</button>
           </div>
         </form>
         <form className="todo-colform" onSubmit={(e) => {
@@ -151,7 +151,7 @@ export function Todos({ project }: { project: Project }) {
         <div className="todo-cols" data-testid="todo-board">
           {columns.map((c) => {
             const builtin = c.builtin ? ({ open: ['Nothing to do. Add something above.', 'todo-empty-open', 'todo-row'], in_progress: ['Nothing in progress.', 'todo-empty-doing', 'todo-doing-row'], done: ['Nothing completed yet.', 'todo-empty-done', 'todo-done-row'] } as Record<string, string[]>)[c.id] : undefined;
-            return <TodoColumn key={c.id} column={c} status={c.id} heading={c.name} label={`${c.name} to-dos`} items={col(c.id)} expanded={expandedCols.has(c.id)} toggleExpanded={toggleExpanded} empty={builtin?.[0] ?? 'Nothing here yet.'} emptyId={builtin?.[1] ?? 'todo-empty-col'} rowId={builtin?.[2] ?? 'todo-col-row'} {...actions} />;
+            return <TodoColumn key={c.id} column={c} status={c.id} heading={c.name} label={`${c.name} tasks`} items={col(c.id)} expanded={expandedCols.has(c.id)} toggleExpanded={toggleExpanded} empty={builtin?.[0] ?? 'Nothing here yet.'} emptyId={builtin?.[1] ?? 'todo-empty-col'} rowId={builtin?.[2] ?? 'todo-col-row'} {...actions} />;
           })}
         </div>
         <div className="sr-only" aria-live="polite" role="status">{live}</div>
@@ -160,7 +160,7 @@ export function Todos({ project }: { project: Project }) {
       {renamingCol && <RenameColumn column={renamingCol} projectId={project.id} onClose={() => { const id = renamingCol.id; setRenamingCol(null); refocusColMenu(id); }} onSaved={() => { const id = renamingCol.id; setRenamingCol(null); reload(); refocusColMenu(id); }} />}
       {deletingCol && (
         <Dialog title="Delete column" onClose={() => { const id = deletingCol.id; setDeletingCol(null); refocusColMenu(id); }}>
-          <p className="wrap">Delete the column “{deletingCol.name}”? {col(deletingCol.id).length > 0 ? `Its ${col(deletingCol.id).length} to-do${col(deletingCol.id).length === 1 ? '' : 's'} will move to the bottom of Open. No to-do is deleted.` : 'It has no to-dos.'}</p>
+          <p className="wrap">Delete the column “{deletingCol.name}”? {col(deletingCol.id).length > 0 ? `Its ${col(deletingCol.id).length} task${col(deletingCol.id).length === 1 ? '' : 's'} will move to the bottom of Open. No task is deleted.` : 'It has no tasks.'}</p>
           <div className="actions">
             <button onClick={() => { const id = deletingCol.id; setDeletingCol(null); refocusColMenu(id); }}>Cancel</button>
             <button className="primary" disabled={busy} onClick={() => { const c = deletingCol; setDeletingCol(null); void run(async () => { try { await api.todoColumnDelete({ projectId: project.id, id: c.id, confirm: true }); } catch (err) { setError((err as Error).message); } }); }}>Delete column</button>
@@ -169,7 +169,7 @@ export function Todos({ project }: { project: Project }) {
       )}
       {editing && <EditTodo todo={editing} columns={columns} onClose={() => { const id = editing.id; setEditing(null); refocusMenu(id); }} onSaved={() => { setEditing(null); reload(); }} />}
       {deleting && (
-        <Dialog title="Delete to-do" onClose={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>
+        <Dialog title="Delete task" onClose={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>
           <p className="wrap">Delete “{deleting.title}”? This cannot be undone.</p>
           <div className="actions">
             <button onClick={() => { const id = deleting.id; setDeleting(null); refocusMenu(id); }}>Cancel</button>
@@ -181,7 +181,7 @@ export function Todos({ project }: { project: Project }) {
   );
 }
 
-/** The visible, keyboard-reachable way to move a to-do to another column. */
+/** The visible, keyboard-reachable way to move a task to another column. */
 function MoveSelect({ todo, busy, move, columns }: { todo: Todo; busy: boolean; move: (id: string, s: TodoStatus) => unknown; columns: TodoColumn[] }) {
   return (
     <select className="todo-move" title="Move to another column" disabled={busy} aria-label={`Move ${todo.title}`} value={todo.status} onChange={(e) => void move(todo.id, e.target.value)}>
@@ -480,7 +480,7 @@ function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: To
   const [error, setError] = useState('');
   const { busy, act } = useAction();
   return (
-    <Dialog title="Edit to-do" onClose={onClose}>
+    <Dialog title="Edit task" onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault();
         setError('');

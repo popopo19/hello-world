@@ -16,7 +16,7 @@ import { ProjectFiles } from './project-files';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { Todos } from './todos';
 
-const VIEWS = { calls: 'Calls', todo: 'To-do', files: 'Files', doc: 'Project doc' } as const;
+const VIEWS = { calls: 'Calls', todo: 'Task', files: 'Files', doc: 'Project doc' } as const;
 const VIEW_ICONS = { calls: 'calls', todo: 'todo', files: 'files', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
