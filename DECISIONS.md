@@ -7,6 +7,9 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Committing is a grant** (`git_commit`). Without it, the agent's request to commit asks you.
 - **Arch Linux only** for now.
 
+## Export and import of agents and teams (2026-12-14)
+- **Window only, files chosen with native dialogs in the main process.** Export builds the file from an explicit allow-list of TemplateConfig fields (no ids, keys, memory, history, paths, Extra read access). Import reads at most 1 MB (no symlinks), validates with a strict schema (unknown keys, oversized strings and more than 20 team members are refused) plus the normal template validation, and returns a preview; nothing is saved until `importCommit` with `confirm: true`. The file stays in main; the window holds only a single-use token (max 5 held, 10 minutes). Missing permissions stay ungranted. A taken name is never overwritten: rename (default "<name> imported", unique) or skip. Imports are new library agents or a new team of independent copies, never attached to a project. Audit log: counts only. Code: `src/core/transfer.ts`.
+
 ## Duplicate an agent in the library (2026-12-12)
 - **A copy is a new, unlinked library agent.** It has the same settings and permissions, its own first version, and the name "<name> copy" (then "copy 2", "copy 3"). No agents, runs or usage are copied, and nothing new is granted. Window-only; hidden (blank-agent) templates cannot be duplicated.
 

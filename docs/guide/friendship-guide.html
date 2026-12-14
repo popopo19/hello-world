@@ -504,6 +504,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>The <b>library</b> holds <b>agent templates</b>: name, description, instructions, runtime, provider, model, expected minutes, task budget and permissions.</li>
 <li>Saving a template creates a new version (<b>Save as v2</b>, v3…). A <b>Version history</b> list loads an earlier version into the form.</li>
 <li>"Saving applies to this agent in every project, from its next run": project agents that still follow the template get the new version.</li>
+<li><b>Export…</b> and <b>Import…</b> (top of the library list) save the agent or team on screen to a JSON file, and read one back. A file holds only name, description, instructions, runtime, provider, model, time estimate, budget limits and permissions: never keys, memory, run history, project paths, extra read access or ids. Import first shows what would be created (names, permissions, instruction length, runtime and model) and saves nothing until you confirm; if the name is taken you rename it (default "&lt;name&gt; imported") or skip, and nothing is overwritten. Files over 1 MB, with unknown fields or more than 20 team members are refused. Imports are new library agents (or a new team of independent copies), never added to a project. Window only; agents cannot reach it.</li>
 <li><b>Duplicate</b> makes a copy of the saved template and opens it.
   <ul>
   <li>If the form has unsaved edits, a dialog "Discard your unsaved changes?" asks first; it duplicates the <i>saved</i> version, not your edits.</li>

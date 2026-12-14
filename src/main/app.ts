@@ -40,6 +40,12 @@ interface AppOptions {
   notify?: (title: string, body: string, onClick: () => void) => void;
 }
 
+function fakeTransferPath(dataDir: string): string | null {
+  const f = path.join(dataDir, 'e2e-transfer-path.txt');
+  if (fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === 'cancel') return null;
+  return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : path.join(dataDir, 'e2e-export.json');
+}
+
 function notifyDesktop(title: string, body: string, onClick: () => void): void {
   if (!Notification.isSupported()) return;
   const n = new Notification({ title, body });
@@ -131,6 +137,15 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
         const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose files', properties: ['openFile', 'multiSelections'] });
         return r.canceled ? [] : r.filePaths;
       }),
+    // Window tests (FRIENDSHIP_E2E=1 only): the "dialogs" use the path in <data dir>/e2e-transfer-path.txt, else <data dir>/e2e-export.json.
+    pickOpenJson: process.env.FRIENDSHIP_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title) => {
+      const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'friendship export (JSON)', extensions: ['json'] }] });
+      return r.canceled ? null : r.filePaths[0] ?? null;
+    },
+    pickSaveJson: process.env.FRIENDSHIP_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title, defaultName) => {
+      const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName, filters: [{ name: 'friendship export (JSON)', extensions: ['json'] }] });
+      return r.canceled ? null : r.filePath ?? null;
+    },
     pickFolder: opts.pickFolder ?? (async (title) => {
       const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose a git repository', properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0] ?? null;
