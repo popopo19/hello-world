@@ -5,6 +5,7 @@ import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
 import { ProjectBranches } from './project-branches';
+import { ProjectDelete } from './project-delete';
 
 export function Doc({ project }: { project: Project }) {
   const doc = useLive(project.id, () => api.getDoc(project.id));
@@ -53,7 +54,8 @@ export function Doc({ project }: { project: Project }) {
           </details>
         ))}
         <ProjectBranches project={project} />
-        {/* Keep any "Danger zone" section (project delete) last, below Branches. */}
+        {/* The "Danger zone" (project delete) stays last, below Branches. */}
+        <ProjectDelete project={project} />
       </div>
     </section>
   );

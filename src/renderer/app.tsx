@@ -8,6 +8,7 @@ import { Icon } from './components/icons';
 import { Library } from './components/library';
 import { NewProject } from './components/new-project';
 import { Settings } from './components/settings';
+import { PROJECT_DELETED_EVENT } from './components/project-delete';
 import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
 import { YoloBar, type YoloEntry } from './components/yolo';
@@ -42,6 +43,13 @@ export function App() {
       if (e.type === 'open-agent') show(e.projectId, e.agentId);
     });
   }, [refresh, refreshYolo, show]);
+
+  // A deleted project: back to the Dashboard, and reload so the sidebar, Tasks card and approvals no longer show it.
+  useEffect(() => {
+    const gone = () => { setFocus(undefined); setPage('home'); void refresh(); void refreshYolo(); };
+    window.addEventListener(PROJECT_DELETED_EVENT, gone);
+    return () => window.removeEventListener(PROJECT_DELETED_EVENT, gone);
+  }, [refresh, refreshYolo]);
 
   const toggleRail = () => {
     const next = !collapsed;
