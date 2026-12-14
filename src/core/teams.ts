@@ -37,5 +37,20 @@ export class Teams {
     return team;
   }
 
+  /** Saves a copy named "<name> copy" (then "copy 2"...). Members get new ids and share nothing with the original. */
+  duplicate(id: string): Team {
+    const all = this.saved();
+    const original = all.find((t) => t.id === id);
+    if (!original) throw new Error('That team no longer exists.');
+    const taken = new Set(all.map((t) => t.name.toLowerCase()));
+    let name = `${original.name} copy`;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${original.name} copy ${n}`;
+    const members: TeamMember[] = structuredClone(original.members).map((m) => ({ ...m, id: randomUUID() }));
+    const team: Team = { id: randomUUID(), name, members };
+    this.store.setSetting('teams', [...all, team]);
+    this.store.audit({ instanceId: '', runId: null, action: `team duplicated: ${original.name}`, outcome: 'allowed', detail: `By the user. New team "${name}" with ${members.length} agent${members.length === 1 ? '' : 's'}.` });
+    return team;
+  }
+
   delete(id: string): void { this.store.setSetting('teams', this.saved().filter((t) => t.id !== id)); }
 }

@@ -25,7 +25,9 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const [open, setOpen] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [pick, setPick] = useState('');
+  const [confirmDup, setConfirmDup] = useState(false);
   const { busy, act } = useAction();
+  const duplicateTeam = (t: Team) => void act(async () => onSaved((await api.duplicateTeam(t.id)).id));
   const { templates } = state;
   const members = rows.map((r) => r.member);
   const dirty = !team || name !== team.name || JSON.stringify(members) !== initial;
@@ -112,6 +114,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
       <footer className="row">
         <small>{team ? 'Projects that already have these agents are not changed.' : ''}</small>
         <span className="links">
+          {team && <button type="button" aria-label={`Duplicate team ${team.name}`} disabled={busy} onClick={() => (dirty ? setConfirmDup(true) : duplicateTeam(team))}>Duplicate</button>}
           {team && <button type="button" className="danger" onClick={() => setDeleting(true)}>Delete team…</button>}
           <button className="primary" disabled={busy || !dirty || !name.trim() || !rows.length || duplicate || blocked}>{team ? 'Save team' : 'Create team'}</button>
         </span>
@@ -123,6 +126,15 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
         <div className="actions">
           <button onClick={() => setReplacing(null)}>Cancel</button>
           <button className="danger" onClick={() => { copy(replacing); setReplacing(null); }}>Replace agents</button>
+        </div>
+      </Dialog>
+    )}
+    {confirmDup && team && (
+      <Dialog title="Discard your unsaved changes?" onClose={() => setConfirmDup(false)}>
+        <p>Duplicating copies the saved {team.name}, not your edits. Your unsaved changes will be lost.</p>
+        <div className="actions">
+          <button type="button" onClick={() => setConfirmDup(false)}>Cancel</button>
+          <button type="button" className="danger" disabled={busy} onClick={() => { setConfirmDup(false); duplicateTeam(team); }}>Discard and duplicate</button>
         </div>
       </Dialog>
     )}

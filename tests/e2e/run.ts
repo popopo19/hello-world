@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
+import { teamDuplicateTest } from './team-duplicate';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -562,6 +563,7 @@ try {
     await button('Delete team…').click();
     await button('Delete team').click();
   });
+  await step('a team can be duplicated: copy named "<name> copy", unsaved edits asked about first, taken name refused', () => teamDuplicateTest(page));
   await step('team members are independent copies: editing one never changes the library, and deleting the template keeps the team', async () => {
     await button('Agent library').click();
     await button('+ New agent').click();
