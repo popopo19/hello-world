@@ -1,0 +1,228 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Store } from './store';
+
+/** A team in a project's organization. Window-only: no agent tool may reach this module. */
+export type OrgTeam = {
+  id: string; projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch: string; doc: string;
+  budget: { usd: number | null }; createdAt: number;
+};
+
+export type OrgDeletePreview = {
+  teams: { id: string; name: string; depth: number }[];
+  agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number }[];
+};
+
+export interface OrgTeamsDeps {
+  /** Removes one agent and its worktree the way deleting an agent does today (the orchestrator's deleteAgent). May throw. */
+  removeAgent(instanceId: string): void | Promise<void>;
+  /** Checks that a folder is a git repository with commits; returns its top folder and default branch. Default: no check, as given. */
+  inspectRepo?(repoPath: string, defaultBranch?: string): Promise<{ path: string; defaultBranch: string }>;
+  /** True while the agent has a live run or is paused (the orchestrator's isBusy). The stored status is checked too. */
+  isBusy?(instanceId: string): boolean;
+}
+
+export const MAX_TEAM_NAME = 100;
+
+/** Absolute, symlinks resolved (for a missing path: the nearest existing ancestor's real path plus the rest), no trailing slash. */
+export function normalisePath(p: string): string {
+  const abs = path.resolve(p);
+  const rest: string[] = [];
+  let cur = abs;
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...rest.reverse()); } catch { /* go up */ }
+    const up = path.dirname(cur);
+    if (up === cur) return abs;
+    rest.push(path.basename(cur));
+    cur = up;
+  }
+}
+
+function related(a: string, b: string): boolean {
+  const within = (x: string, y: string) => x === y || x.startsWith(y.endsWith(path.sep) ? y : y + path.sep);
+  return within(a, b) || within(b, a);
+}
+
+type Row = Record<string, any>;
+
+export class OrgTeams {
+  constructor(private readonly store: Store, private readonly deps: OrgTeamsDeps) {}
+
+  private get db() { return this.store.db; }
+  private all(sql: string, ...a: unknown[]): Row[] { return this.db.prepare(sql).all(...a) as Row[]; }
+  private one(sql: string, ...a: unknown[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined; }
+
+  private from(r: Row): OrgTeam {
+    return { id: r.id, projectId: r.project_id, parentTeamId: r.parent_team_id, name: r.name, repoPath: r.repo_path, defaultBranch: r.default_branch,
+      doc: r.doc, budget: { usd: JSON.parse(r.budget).usd ?? null }, createdAt: r.created_at };
+  }
+
+  list(projectId: string): OrgTeam[] {
+    return this.all('SELECT * FROM org_teams WHERE project_id = ? ORDER BY created_at, rowid', projectId).map((r) => this.from(r));
+  }
+  get(id: string): OrgTeam {
+    const r = this.one('SELECT * FROM org_teams WHERE id = ?', id);
+    if (!r) throw new Error('That team does not exist.');
+    return this.from(r);
+  }
+
+  private cleanName(name: unknown): string {
+    const n = typeof name === 'string' ? name.trim() : '';
+    if (!n) throw new Error('A team needs a name.');
+    if (n.length > MAX_TEAM_NAME) throw new Error(`A team name can be at most ${MAX_TEAM_NAME} characters.`);
+    return n;
+  }
+  private checkSiblingName(projectId: string, parentId: string | null, name: string, selfId?: string): void {
+    const clash = this.all('SELECT id, name FROM org_teams WHERE project_id = ? AND parent_team_id IS ?', projectId, parentId)
+      .some((r) => r.id !== selfId && String(r.name).toLowerCase() === name.toLowerCase());
+    if (clash) throw new Error(`There is already a team named "${name}" here. Names must differ between teams with the same parent.`);
+  }
+  private descendantIds(id: string): string[] {
+    const out: string[] = [];
+    const walk = (t: string) => { for (const r of this.all('SELECT id FROM org_teams WHERE parent_team_id = ?', t)) { out.push(r.id); walk(r.id); } };
+    walk(id);
+    return out;
+  }
+
+  /**
+   * Throws if `folder` equals, is inside, or contains a folder the app already uses: any team (any project), any other project,
+   * a floating agent, a standalone agent. `forAgent`: the folder is for that floating agent (its own record is ignored, and
+   * the agent's own project folder counts too). `projectId`: for a team, its own project's row is skipped (its root team mirrors it).
+   */
+  private checkFolder(folder: string, o: { projectId: string; forAgent?: string; forTeam?: string }): string {
+    const mine = normalisePath(folder);
+    const owners: { path: string; owner: string }[] = [];
+    for (const r of this.all('SELECT id, name, repo_path FROM org_teams')) {
+      if (r.id !== o.forTeam) owners.push({ path: r.repo_path, owner: `the team ${r.name}` });
+    }
+    for (const r of this.all('SELECT id, name, repo_path FROM projects WHERE standalone = 0')) {
+      if (r.id !== o.projectId || o.forAgent) owners.push({ path: r.repo_path, owner: `the project ${r.name}` });
+    }
+    for (const r of this.all(`SELECT id, name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL`)) {
+      if (r.id !== o.forAgent) owners.push({ path: r.repo_path, owner: `the agent ${r.name}` });
+    }
+    for (const r of this.all(`SELECT name, worktree_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL`)) {
+      owners.push({ path: r.worktree_path, owner: `the standalone agent ${r.name}` });
+    }
+    for (const x of owners) {
+      if (x.path && related(mine, normalisePath(x.path))) {
+        throw new Error(`That folder overlaps ${x.owner} (${x.path}). Each team and each floating agent needs its own folder, not inside or around another one.`);
+      }
+    }
+    return mine;
+  }
+
+  private async repo(repoPath: string, branch?: string): Promise<{ path: string; defaultBranch: string }> {
+    if (this.deps.inspectRepo) return this.deps.inspectRepo(repoPath, branch);
+    return { path: repoPath, defaultBranch: branch ?? 'main' };
+  }
+
+  async create(i: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
+    this.store.getRealProject(i.projectId);
+    const name = this.cleanName(i.name);
+    if (i.parentTeamId !== null && this.get(i.parentTeamId).projectId !== i.projectId) throw new Error('The parent team belongs to a different project.');
+    this.checkSiblingName(i.projectId, i.parentTeamId, name);
+    const repo = await this.repo(i.repoPath, i.defaultBranch);
+    // Checked again after the (asynchronous) repository check, so two quick creates cannot share a folder or a name.
+    if (i.parentTeamId !== null) this.get(i.parentTeamId);
+    this.checkSiblingName(i.projectId, i.parentTeamId, name);
+    const folder = this.checkFolder(repo.path, { projectId: i.projectId });
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(id, i.projectId, i.parentTeamId, name, folder, repo.defaultBranch, Date.now());
+    this.store.audit({ instanceId: '', runId: null, action: 'team created', outcome: 'allowed', detail: `By the user. Team ${name} in project ${this.store.getProject(i.projectId).name}. Folder ${folder}.` });
+    return this.get(id);
+  }
+
+  rename(id: string, name: string): OrgTeam {
+    const t = this.get(id);
+    const n = this.cleanName(name);
+    this.checkSiblingName(t.projectId, t.parentTeamId, n, id);
+    this.db.prepare('UPDATE org_teams SET name = ? WHERE id = ?').run(n, id);
+    this.store.audit({ instanceId: '', runId: null, action: 'team renamed', outcome: 'allowed', detail: `By the user. Team ${t.name} is now ${n}.` });
+    return this.get(id);
+  }
+
+  /** The team keeps its folder and agents; only its place in the tree changes. */
+  move(id: string, newParentId: string | null): OrgTeam {
+    const t = this.get(id);
+    if (newParentId !== null) {
+      const parent = this.get(newParentId);
+      if (parent.projectId !== t.projectId) throw new Error('A team can only move inside its own project.');
+      if (newParentId === id || this.descendantIds(id).includes(newParentId)) throw new Error('A team cannot be moved under itself or one of its own sub-teams.');
+    }
+    if (newParentId === t.parentTeamId) return t;
+    this.checkSiblingName(t.projectId, newParentId, t.name, id);
+    this.db.prepare('UPDATE org_teams SET parent_team_id = ? WHERE id = ?').run(newParentId, id);
+    this.store.audit({ instanceId: '', runId: null, action: 'team moved', outcome: 'allowed',
+      detail: `By the user. Team ${t.name} moved under ${newParentId ? this.get(newParentId).name : 'the top level'}. Its folder and agents are unchanged.` });
+    return this.get(id);
+  }
+
+  deletePreview(id: string): OrgDeletePreview {
+    const root = this.get(id);
+    const teams: OrgDeletePreview['teams'] = [];
+    const walk = (t: OrgTeam, depth: number) => {
+      teams.push({ id: t.id, name: t.name, depth });
+      for (const r of this.all('SELECT * FROM org_teams WHERE parent_team_id = ? ORDER BY created_at, rowid', t.id)) walk(this.from(r), depth + 1);
+    };
+    walk(root, 0);
+    const names = new Map(teams.map((t) => [t.id, t.name]));
+    const agents: OrgDeletePreview['agents'] = [];
+    for (const t of teams) {
+      for (const r of this.all('SELECT id, name FROM agent_instances WHERE team_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id', t.id)) {
+        const runCount = (this.one('SELECT COUNT(*) n FROM runs WHERE instance_id = ?', r.id) as { n: number }).n;
+        agents.push({ instanceId: r.id, name: r.name, teamId: t.id, teamName: names.get(t.id)!, runCount });
+      }
+    }
+    return { teams, agents };
+  }
+
+  /** Removes the team, its sub-teams and all their agents. Records only: no folder on disk is touched. */
+  async delete(id: string, opts: { confirm: true }): Promise<OrgDeletePreview> {
+    if (!opts || (opts as { confirm: unknown }).confirm !== true) throw new Error('Deleting a team needs the user to confirm.');
+    const team = this.get(id);
+    if (team.parentTeamId === null && this.all('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL', team.projectId).length === 1) {
+      throw new Error('A project needs at least one top-level team. Add another one first, or delete the whole project instead.');
+    }
+    const preview = this.deletePreview(id);
+    for (const a of preview.agents) {
+      const status = this.one('SELECT status FROM agent_instances WHERE id = ?', a.instanceId)?.status;
+      if (this.deps.isBusy?.(a.instanceId) || (status && status !== 'idle')) throw new Error(`Cannot delete the team: ${a.name} is running or waiting. Stop it first.`);
+    }
+    const done: string[] = [];
+    for (const a of preview.agents) {
+      try { await this.deps.removeAgent(a.instanceId); } catch (e) {
+        throw new Error(`Stopped before deleting the team: ${a.name} could not be removed (${(e as Error).message})${done.length ? `. ${done.length} agent(s) were already removed.` : ''}`);
+      }
+      done.push(a.instanceId);
+    }
+    const ids = preview.teams.map((t) => t.id);
+    this.db.transaction(() => { for (const t of ids) this.db.prepare('DELETE FROM org_teams WHERE id = ?').run(t); })();
+    this.store.audit({ instanceId: '', runId: null, action: 'team deleted', outcome: 'allowed',
+      detail: `By the user. Team ${team.name} with ${ids.length - 1} sub-team(s) and ${preview.agents.length} agent(s). No folder was deleted.` });
+    return preview;
+  }
+
+  /** teamId null = floating: needs its own `repoPath`, which no team, project or other agent may share, contain or sit inside. */
+  async moveAgent(instanceId: string, teamId: string | null, repoPath?: string): Promise<{ instanceId: string; projectId: string; teamId: string | null; repoPath: string | null }> {
+    const inst = this.store.getInstance(instanceId);
+    if (inst.folderKind) throw new Error(`${inst.name} is a standalone agent; it has no team.`);
+    if (this.deps.isBusy?.(instanceId) || inst.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
+    let folder: string | null = null;
+    if (teamId !== null) {
+      if (this.get(teamId).projectId !== inst.projectId) throw new Error('An agent can only move to a team in its own project.');
+    } else {
+      if (!repoPath || !repoPath.trim()) throw new Error('A floating agent needs its own repository folder.');
+      const repo = await this.repo(repoPath);
+      const now = this.store.getInstance(instanceId);
+      if (this.deps.isBusy?.(instanceId) || now.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
+      folder = this.checkFolder(repo.path, { projectId: inst.projectId, forAgent: instanceId });
+    }
+    this.db.prepare('UPDATE agent_instances SET team_id = ?, repo_path = ? WHERE id = ?').run(teamId, folder, instanceId);
+    this.store.audit({ instanceId, runId: null, action: 'agent moved', outcome: 'allowed',
+      detail: `By the user. ${inst.name} moved to ${teamId ? `team ${this.get(teamId).name}` : `floating, folder ${folder}`}. Its worktree is unchanged.` });
+    return { instanceId, projectId: inst.projectId, teamId, repoPath: folder };
+  }
+}

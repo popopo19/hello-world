@@ -128,9 +128,24 @@ export class Store {
   createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
   createProject(p: Omit<Project, 'id' | 'budgetUsd' | 'protectedBranches' | 'mergeTargets'>): Project {
     const id = randomUUID();
-    this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
-      id, p.name, p.slug, p.repoPath, p.defaultBranch, Date.now());
+    const now = Date.now();
+    this.transaction(() => {
+      this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
+        id, p.name, p.slug, p.repoPath, p.defaultBranch, now);
+      this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES (?,?,NULL,?,?,?,?)`,
+        randomUUID(), id, p.name, p.repoPath, p.defaultBranch, now);
+    });
     return { ...p, id, budgetUsd: null, protectedBranches: [], mergeTargets: [] };
+  }
+  /** The project's root team (the oldest team with no parent). Null for standalone rows. */
+  rootTeamId(projectId: string): string | null {
+    return this.one('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL ORDER BY created_at, id LIMIT 1', projectId)?.id ?? null;
+  }
+  /** Keeps the root team mirroring the project's folder and default branch (projects.repo_path stays the source of truth). */
+  syncRootTeam(projectId: string): void {
+    const p = this.getProject(projectId);
+    const root = this.rootTeamId(projectId);
+    if (root) this.exec('UPDATE org_teams SET repo_path = ?, default_branch = ? WHERE id = ?', p.repoPath, p.defaultBranch, root);
   }
   setBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): void {
     this.exec('UPDATE projects SET protected_branches = ?, merge_targets = ? WHERE id = ?',
@@ -152,9 +167,9 @@ export class Store {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
     this.exec(
-      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position)
-       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL))`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId);
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position, team_id)
+       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL), ?)`,
+      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId, this.rootTeamId(i.projectId));
     this.setOrigin(id, origin ?? this.libraryOrigin(i.templateId));
     return this.getInstance(id);
   }

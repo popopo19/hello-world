@@ -1,0 +1,251 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { describe, expect, it } from 'vitest';
+import { migrate } from '../src/core/db';
+import { MIGRATIONS } from '../src/core/db/migrations';
+import { OrgTeams, normalisePath } from '../src/core/org-teams';
+import { makeRepo, setup } from './helpers';
+
+async function world() {
+  const s = await setup({ loop: async () => 'done' });
+  const removed: string[] = [];
+  const teams = new OrgTeams(s.app.store, {
+    removeAgent: async (id) => { removed.push(id); s.app.store.deleteInstance(id); },
+    isBusy: (id) => s.app.isBusy(id),
+  });
+  const root = teams.list(s.project.id)[0]!;
+  const repo = (n: string) => makeRepo(path.join(s.dir, n));
+  return { ...s, teams, root, removed, repo };
+}
+
+describe('root team mirrors the project', () => {
+  it('createProject makes one root team; agents join it', async () => {
+    const w = await world();
+    const list = w.teams.list(w.project.id);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ name: 'Demo', parentTeamId: null, repoPath: w.project.repoPath, defaultBranch: 'main', doc: '', budget: { usd: null } });
+    expect(w.app.store.rootTeamId(w.project.id)).toBe(list[0]!.id);
+    const row = w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(w.agent.id) as { team_id: string };
+    expect(row.team_id).toBe(list[0]!.id);
+    const later = await w.app.addAgent(w.project.id, w.t.id, 'Second');
+    expect((w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(later.id) as any).team_id).toBe(list[0]!.id);
+  });
+  it('syncRootTeam follows projects.repo_path', async () => {
+    const w = await world();
+    w.app.store.db.prepare('UPDATE projects SET repo_path = ?, default_branch = ? WHERE id = ?').run('/elsewhere', 'dev', w.project.id);
+    w.app.store.syncRootTeam(w.project.id);
+    expect(w.teams.get(w.root.id)).toMatchObject({ repoPath: '/elsewhere', defaultBranch: 'dev' });
+  });
+});
+
+describe('create, rename, move', () => {
+  it('creates under a parent, with the same name allowed under different parents', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: ' Alpha ', repoPath: w.repo('a'), defaultBranch: 'main' });
+    expect(a.name).toBe('Alpha');
+    const b = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'Beta', repoPath: w.repo('b') });
+    await w.teams.create({ projectId: w.project.id, parentTeamId: a.id, name: 'Core', repoPath: w.repo('c1') });
+    await w.teams.create({ projectId: w.project.id, parentTeamId: b.id, name: 'core', repoPath: w.repo('c2') });
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: b.id, name: 'CORE', repoPath: w.repo('c3') })).rejects.toThrow(/already a team named/);
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'demo', repoPath: w.repo('c4') })).rejects.toThrow(/already a team named/);
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: null, name: '  ', repoPath: w.repo('c5') })).rejects.toThrow(/needs a name/);
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'x'.repeat(101), repoPath: w.repo('c6') })).rejects.toThrow(/100/);
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: 'missing', name: 'Z', repoPath: w.repo('c7') })).rejects.toThrow(/does not exist/);
+    expect(() => w.teams.rename(b.id, 'alpha')).toThrow(/already a team named/);
+    expect(w.teams.rename(b.id, 'Gamma').name).toBe('Gamma');
+  });
+  it('rejects a parent from another project', async () => {
+    const w = await world();
+    const other = await w.app.createProject('Other', w.repo('o'), 'main');
+    const otherRoot = w.teams.list(other.id)[0]!;
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: otherRoot.id, name: 'X', repoPath: w.repo('x') })).rejects.toThrow(/different project/);
+  });
+  it('rejects cycles', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const b = await w.teams.create({ projectId: w.project.id, parentTeamId: a.id, name: 'B', repoPath: w.repo('b') });
+    expect(() => w.teams.move(a.id, a.id)).toThrow(/under itself/);
+    expect(() => w.teams.move(a.id, b.id)).toThrow(/under itself/);
+    expect(() => w.teams.move(w.root.id, b.id)).toThrow(/under itself/);
+    const moved = w.teams.move(b.id, null);
+    expect(moved.parentTeamId).toBeNull();
+    expect(moved.repoPath).toBe(b.repoPath);
+    expect(() => w.teams.move(a.id, 'nope')).toThrow(/does not exist/);
+  });
+  it('move keeps folder and agents, checks sibling names', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const b = await w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'B', repoPath: w.repo('b') });
+    const a2 = await w.teams.create({ projectId: w.project.id, parentTeamId: b.id, name: 'A', repoPath: w.repo('a2') });
+    expect(() => w.teams.move(a2.id, w.root.id)).toThrow(/already a team named/);
+    await w.teams.moveAgent(w.agent.id, a.id);
+    expect(() => w.teams.move(a.id, b.id)).toThrow(/already a team named/); // "A" under B clashes with a2
+    w.teams.rename(a2.id, 'A2');
+    const moved = w.teams.move(a.id, b.id);
+    expect(moved).toMatchObject({ parentTeamId: b.id, repoPath: a.repoPath });
+    expect((w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(w.agent.id) as any).team_id).toBe(a.id);
+  }, 20000);
+});
+
+describe('folders', () => {
+  it('rejects the same folder, nested folders both ways, symlinks and trailing slashes', async () => {
+    const w = await world();
+    const mk = (p: string) => makeRepo(path.join(w.dir, p));
+    const add = (name: string, repoPath: string) => w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name, repoPath });
+    const base = mk('base');
+    await add('Base', base);
+    await expect(add('Same', base)).rejects.toThrow(/overlaps/);
+    await expect(add('Slash', base + '/')).rejects.toThrow(/overlaps/);
+    await expect(add('Dots', path.join(base, 'sub', '..'))).rejects.toThrow(/overlaps/);
+    const link = path.join(w.dir, 'link');
+    fs.symlinkSync(base, link);
+    await expect(add('Link', link)).rejects.toThrow(/overlaps/);
+    // nested inside another team's folder
+    const inner = mk('base/inner');
+    await expect(add('Inner', inner)).rejects.toThrow(/overlaps/);
+    // containing another team's folder (the project's own folder lives in dir/repo)
+    await expect(add('Outer', w.dir)).rejects.toThrow(/overlaps/);
+    // the project's own folder, also through a symlink
+    await expect(add('Own', w.repo === undefined ? '' : w.project.repoPath)).rejects.toThrow(/overlaps/);
+    // another project's folder
+    const other = await w.app.createProject('Other', mk('other'), 'main');
+    await expect(add('Theirs', other.repoPath)).rejects.toThrow(/overlaps/);
+    // a standalone agent's folder
+    const sa = await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null);
+    expect(sa).toBeTruthy();
+    await expect(add('Solo', path.join(w.dir, 'data', 'standalone'))).rejects.toThrow(/overlaps/);
+  }, 30000);
+  it('normalisePath resolves links, trailing slashes and missing tails', async () => {
+    const w = await world();
+    const real = fs.realpathSync(w.repo('r'));
+    const link = path.join(w.dir, 'l');
+    fs.symlinkSync(real, link);
+    expect(normalisePath(link + '/')).toBe(real);
+    expect(normalisePath(path.join(link, 'x', 'y'))).toBe(path.join(real, 'x', 'y'));
+  });
+  it('uses the inspectRepo dependency for default branch and top folder', async () => {
+    const w = await world();
+    const t = new OrgTeams(w.app.store, {
+      removeAgent: () => {}, inspectRepo: async (p) => ({ path: p, defaultBranch: 'trunk' }),
+    });
+    const x = await t.create({ projectId: w.project.id, parentTeamId: null, name: 'Auto', repoPath: w.repo('auto') });
+    expect(x.defaultBranch).toBe('trunk');
+  });
+});
+
+describe('delete', () => {
+  it('previews every team, sub-team and agent with run counts, needs confirm, and never removes folders', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const b = await w.teams.create({ projectId: w.project.id, parentTeamId: a.id, name: 'B', repoPath: w.repo('b') });
+    const keep = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'Keep', repoPath: w.repo('keep') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    const y = await w.app.addAgent(w.project.id, w.t.id, 'Y');
+    const z = await w.app.addAgent(w.project.id, w.t.id, 'Z');
+    await w.teams.moveAgent(x.id, a.id);
+    await w.teams.moveAgent(y.id, b.id);
+    await w.teams.moveAgent(z.id, keep.id);
+    await w.app.startRun(y.id, 'go').finished;
+    await w.app.startRun(y.id, 'again').finished;
+
+    const p = w.teams.deletePreview(a.id);
+    expect(p.teams).toEqual([{ id: a.id, name: 'A', depth: 0 }, { id: b.id, name: 'B', depth: 1 }]);
+    expect(p.agents).toEqual([
+      { instanceId: x.id, name: 'X', teamId: a.id, teamName: 'A', runCount: 0 },
+      { instanceId: y.id, name: 'Y', teamId: b.id, teamName: 'B', runCount: 2 },
+    ]);
+    await expect(w.teams.delete(a.id, {} as never)).rejects.toThrow(/confirm/);
+    await expect(w.teams.delete(a.id, { confirm: 'yes' } as never)).rejects.toThrow(/confirm/);
+    expect(w.teams.list(w.project.id)).toHaveLength(4);
+    expect(w.removed).toEqual([]);
+
+    const done = await w.teams.delete(a.id, { confirm: true });
+    expect(done).toEqual(p);
+    expect(w.removed.sort()).toEqual([x.id, y.id].sort());
+    expect(w.teams.list(w.project.id).map((t) => t.name).sort()).toEqual(['Demo', 'Keep']);
+    expect(fs.existsSync(path.join(w.dir, 'a', 'a.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(w.dir, 'b', 'a.txt'))).toBe(true);
+    expect(w.app.store.getInstance(z.id).name).toBe('Z');
+  }, 30000);
+  it('refuses while an agent is running, and the only top-level team', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'A', repoPath: w.repo('a') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    await w.teams.moveAgent(x.id, a.id);
+    w.app.store.setInstanceStatus(x.id, 'running');
+    await expect(w.teams.delete(a.id, { confirm: true })).rejects.toThrow(/running/);
+    expect(w.removed).toEqual([]);
+    w.app.store.setInstanceStatus(x.id, 'idle');
+    await w.teams.delete(a.id, { confirm: true });
+    await expect(w.teams.delete(w.root.id, { confirm: true })).rejects.toThrow(/at least one/);
+  }, 30000);
+});
+
+describe('moveAgent', () => {
+  it('moves between teams and to floating with its own folder, with no sharing', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const other = await w.app.createProject('Other', w.repo('o'), 'main');
+    const otherAgent = await w.app.addAgent(other.id, w.t.id, 'Out');
+    const second = await w.app.addAgent(w.project.id, w.t.id, 'Second');
+    const row = (id: string) => w.app.store.db.prepare('SELECT team_id, repo_path FROM agent_instances WHERE id = ?').get(id) as { team_id: string | null; repo_path: string | null };
+
+    expect((await w.teams.moveAgent(w.agent.id, a.id))).toMatchObject({ teamId: a.id, repoPath: null });
+    expect(row(w.agent.id).team_id).toBe(a.id);
+    await expect(w.teams.moveAgent(w.agent.id, w.teams.list(other.id)[0]!.id)).rejects.toThrow(/own project/);
+    await expect(w.teams.moveAgent(otherAgent.id, a.id)).rejects.toThrow(/own project/);
+
+    await expect(w.teams.moveAgent(w.agent.id, null)).rejects.toThrow(/own repository/);
+    const f1 = w.repo('f1');
+    const moved = await w.teams.moveAgent(w.agent.id, null, f1 + '/');
+    expect(moved).toMatchObject({ teamId: null, repoPath: fs.realpathSync(f1) });
+    expect(row(w.agent.id)).toEqual({ team_id: null, repo_path: fs.realpathSync(f1) });
+    // same agent may re-pick its own folder; nobody else may share, nest or contain it
+    await w.teams.moveAgent(w.agent.id, null, f1);
+    await expect(w.teams.moveAgent(second.id, null, f1)).rejects.toThrow(/overlaps/);
+    await expect(w.teams.moveAgent(second.id, null, path.join(f1, 'sub'))).rejects.toThrow(/overlaps/);
+    await expect(w.teams.moveAgent(second.id, null, w.dir)).rejects.toThrow(/overlaps/);
+    // not a team folder, not a project folder
+    await expect(w.teams.moveAgent(second.id, null, a.repoPath)).rejects.toThrow(/overlaps/);
+    await expect(w.teams.moveAgent(second.id, null, w.project.repoPath)).rejects.toThrow(/overlaps/);
+    // a team can't take a floating agent's folder either
+    await expect(w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'F', repoPath: f1 })).rejects.toThrow(/overlaps/);
+    // back into a team clears the folder
+    await w.teams.moveAgent(w.agent.id, w.root.id);
+    expect(row(w.agent.id)).toEqual({ team_id: w.root.id, repo_path: null });
+  }, 30000);
+  it('refuses a running agent', async () => {
+    const w = await world();
+    w.app.store.setInstanceStatus(w.agent.id, 'running');
+    await expect(w.teams.moveAgent(w.agent.id, w.root.id)).rejects.toThrow(/running/);
+    await expect(w.teams.moveAgent(w.agent.id, null, w.repo('f'))).rejects.toThrow(/running/);
+  });
+});
+
+describe('migration', () => {
+  it('creates one root team per real project, assigns agents, leaves standalone alone, and is safe twice', () => {
+    const db = new Database(':memory:');
+    const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
+    expect(at).toBe(MIGRATIONS.length - 1);
+    migrate(db, MIGRATIONS.slice(0, at));
+    db.prepare(`INSERT INTO agent_templates (id, current_version, hidden) VALUES ('t',1,0)`).run();
+    db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p1','One','one','/r1','main',1)`).run();
+    db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p2','Two','two','/r2','dev',2)`).run();
+    db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES ('s1','Solo','standalone-s1','','',1,3)`).run();
+    const ins = (id: string, p: string, kind: string | null) => db.prepare(
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at) VALUES (?,?, 't', ?, '/w','','b','{}',?,1)`).run(id, p, id, kind);
+    ins('a1', 'p1', null); ins('a2', 'p1', null); ins('a3', 'p2', null); ins('sa', 's1', 'private');
+    migrate(db);
+    migrate(db);
+    const teams = db.prepare('SELECT * FROM org_teams ORDER BY project_id').all() as any[];
+    expect(teams.map((t) => [t.project_id, t.name, t.repo_path, t.default_branch, t.parent_team_id, t.doc, t.budget])).toEqual([
+      ['p1', 'One', '/r1', 'main', null, '', '{}'], ['p2', 'Two', '/r2', 'dev', null, '', '{}']]);
+    const team = (p: string) => teams.find((t) => t.project_id === p).id;
+    const get = (id: string) => (db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(id) as any).team_id;
+    expect([get('a1'), get('a2'), get('a3'), get('sa')]).toEqual([team('p1'), team('p1'), team('p2'), null]);
+    // the data part of the migration run again changes nothing
+    db.exec(MIGRATIONS[at]!.slice(MIGRATIONS[at]!.indexOf('INSERT INTO org_teams')));
+    expect((db.prepare('SELECT COUNT(*) n FROM org_teams').get() as any).n).toBe(2);
+  });
+});
