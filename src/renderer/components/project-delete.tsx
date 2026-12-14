@@ -46,7 +46,7 @@ export function ProjectDelete({ project, onDeleted }: { project: Project; onDele
           <ul>
             <li>your repository folder and its files: <code>{project.repoPath}</code></li>
             <li><code>{project.defaultBranch}</code> and any branch the app did not make</li>
-            <li>agent templates in the library, and teams</li>
+            <li>agent templates in the library, and starter packs</li>
           </ul>
           <label className="field"><span>Type the project name <b>{project.name}</b> to confirm</span>
             <input value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>

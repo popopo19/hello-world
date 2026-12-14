@@ -23,10 +23,10 @@ export function Transfer({ templateId, teamId, state }: {
     <div className="actions" role="group" aria-label="Export and import">
       <button disabled={busy || !target} onClick={() => { setSaved(null); setExporting(true); }}>Export…</button>
       <button disabled={busy} onClick={pick}>Import…</button>
-      {done && <small role="status">{done.skipped ? 'Nothing imported.' : `Imported ${done.teams ? `team ${done.name} (${done.agents} agents)` : `agent ${done.name}`}.`}</small>}
+      {done && <small role="status">{done.skipped ? 'Nothing imported.' : `Imported ${done.teams ? `starter pack ${done.name} (${done.agents} agents)` : `agent ${done.name}`}.`}</small>}
       {exporting && target && (
-        <Dialog title={`Export ${target.kind === 'team' ? 'team' : 'agent'} ${target.name}`} onClose={() => setExporting(false)}>
-          <p>This saves a JSON file of {target.kind === 'team' ? `the team "${target.name}" and its ${target.agents.length} agents (${target.agents.join(', ')})` : `the agent "${target.name}"`}.</p>
+        <Dialog title={`Export ${target.kind === 'team' ? 'starter pack' : 'agent'} ${target.name}`} onClose={() => setExporting(false)}>
+          <p>This saves a JSON file of {target.kind === 'team' ? `the starter pack "${target.name}" and its ${target.agents.length} agents (${target.agents.join(', ')})` : `the agent "${target.name}"`}.</p>
           <p>Included: name, description, system instructions, runtime, provider, model, time estimate, budget limits and permissions.</p>
           <p>Not included: API keys, memory, run history, project paths, extra read access, ids or anything else from your data folder.</p>
           {saved && <p role="status">Saved to {saved}</p>}
@@ -57,8 +57,8 @@ function ImportDialog({ preview, onClose, onDone, error, setError }: {
     catch (e) { setError((e as Error).message); }
   });
   return (
-    <Dialog title={isTeam ? `Import ${n} agent${n === 1 ? '' : 's'} and team ${preview.name}?` : `Import agent ${preview.name}?`} onClose={onClose}>
-      <p>Nothing is saved until you confirm. {isTeam ? 'The team and its agents are new copies, not linked to your library.' : 'It is added to your library as a new agent.'} Nothing is overwritten and nothing is added to a project.</p>
+    <Dialog title={isTeam ? `Import ${n} agent${n === 1 ? '' : 's'} and starter pack ${preview.name}?` : `Import agent ${preview.name}?`} onClose={onClose}>
+      <p>Nothing is saved until you confirm. {isTeam ? 'The starter pack and its agents are new copies, not linked to your library.' : 'It is added to your library as a new agent.'} Nothing is overwritten and nothing is added to a project.</p>
       <ul>
         {preview.items.map((it, i) => (
           <li key={i}>
@@ -71,10 +71,10 @@ function ImportDialog({ preview, onClose, onDone, error, setError }: {
           </li>
         ))}
       </ul>
-      <label>{isTeam ? 'Team name' : 'Agent name'}
+      <label>{isTeam ? 'Starter pack name' : 'Agent name'}
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      {preview.clash && <p>{isTeam ? 'A team' : 'An agent'} named "{preview.name}" already exists. Rename the import or skip it.</p>}
+      {preview.clash && <p>{isTeam ? 'A starter pack' : 'An agent'} named "{preview.name}" already exists. Rename the import or skip it.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="actions">
         <button disabled={busy} onClick={() => commit('skip')}>Skip</button>

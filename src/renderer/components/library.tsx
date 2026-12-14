@@ -39,14 +39,14 @@ export function Library({ state }: { state: AppState }) {
           </button>
         ))}
         <button className="nav quiet" aria-current={teamId === undefined && !template} onClick={() => pick(null)}>+ New agent</button>
-        <div className="side-head">Teams</div>
+        <div className="side-head">Starter packs</div>
         {state.teams.map((t) => (
           <button key={t.id} className="item" aria-current={t.id === teamId} onClick={() => setTeamId(t.id)}>
             <b className="clip">{t.name}</b>
             <small className="clip">{t.members.map((m) => m.name).join(', ')}</small>
           </button>
         ))}
-        <button className="nav quiet" aria-current={teamId === null} onClick={() => setTeamId(null)}>+ New team</button>
+        <button className="nav quiet" aria-current={teamId === null} onClick={() => setTeamId(null)}>+ New starter pack</button>
       </section>
       {/* Keyed by version too, so saving reloads the form from what was stored. */}
       {teamId !== undefined
@@ -79,9 +79,9 @@ function DeleteTemplate({ template, state, onClose }: { template: AgentTemplate;
       <p>
         {n === 0 ? 'No project or standalone agents are recorded as made from it.' : `${n} project or standalone agent${n === 1 ? ' was' : 's were'} made from it.`}
         {usage.unknownOrigin > 0 && ' Some older agents may not be counted, because the app did not record where they came from.'}
-        {' '}Teams that include agents copied from it are not counted either.
+        {' '}Starter packs that include agents copied from it are not counted either.
       </p>
-      <p>Those agents and team members are independent copies. They are not deleted or changed, but “Reset to template” will be disabled for them and their origin will say the library agent was deleted. Past tasks and their costs are kept.</p>
+      <p>Those agents and starter pack members are independent copies. They are not deleted or changed, but “Reset to template” will be disabled for them and their origin will say the library agent was deleted. Past tasks and their costs are kept.</p>
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
         <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTemplate(template.id); onClose(); })}>Delete agent</button>

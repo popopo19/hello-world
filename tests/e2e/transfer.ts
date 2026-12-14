@@ -61,18 +61,18 @@ export async function transferTest(page: Page, dataDir: string, button: (n: stri
   fs.writeFileSync(teamFile, JSON.stringify({ format: 'friendship-export', version: 1, kind: 'team', team: { name: 'Squad', members: [member('Sq One', { read_files: 'allow' }), member('Sq Two', {})] } }));
   point(teamFile);
   await button('Import…').click();
-  const tdlg = page.getByRole('dialog', { name: 'Import 2 agents and team Squad?' });
+  const tdlg = page.getByRole('dialog', { name: 'Import 2 agents and starter pack Squad?' });
   await tdlg.getByText(/read_files allow/).waitFor();
   await tdlg.getByText(/none granted/).waitFor();
   await tdlg.getByRole('button', { name: 'Import', exact: true }).click();
-  await page.getByText('Imported team Squad (2 agents).').waitFor();
+  await page.getByText('Imported starter pack Squad (2 agents).').waitFor();
   await button('Squad Sq One, Sq Two').click();
 
   // Export the team.
   fs.rmSync(exportFile, { force: true });
   point(exportFile);
   await button('Export…').click();
-  const tex = page.getByRole('dialog', { name: 'Export team Squad' });
+  const tex = page.getByRole('dialog', { name: 'Export starter pack Squad' });
   await tex.getByText(/Sq One, Sq Two/).waitFor();
   await tex.getByRole('button', { name: 'Choose where to save…' }).click();
   await tex.getByText(/^Saved to /).waitFor();

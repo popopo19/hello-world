@@ -59,15 +59,15 @@ export async function templateDeleteTest(page: Page, button: (name: string | Reg
     await call('saveTeam', [null, 'TD Team', [{ ...cfg, id: null, name: 'TD Member' }]]);
     await button('Agent library').click();
     await button(/^TD Team/).click();
-    await button('Delete team…').click();
+    await button('Delete starter pack…').click();
     dialog = page.getByRole('dialog', { name: 'Delete TD Team?' });
     await dialog.getByText('independent copies', { exact: false }).waitFor();
     await dialog.getByText('not deleted or changed', { exact: false }).waitFor();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.ok((await state()).teams.some((t: any) => t.name === 'TD Team'));
-    await button('Delete team…').click();
-    await dialog.getByRole('button', { name: 'Delete team' }).click();
+    await button('Delete starter pack…').click();
+    await dialog.getByRole('button', { name: 'Delete starter pack' }).click();
     await button(/^TD Team/).waitFor({ state: 'detached' });
     assert.ok((await state()).agents.some((a: any) => a.id === agentId));
   } finally {
