@@ -42,6 +42,8 @@ export interface Api {
   /** id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;
+  /** Saves a copy named "<name> copy" with independent members and returns it. */
+  duplicateTeam(id: string): Team;
   /** Returns the agents it added. */
   addTeam(projectId: string, teamId: string): AgentInstance[];
   deleteAgent(agentId: string, discardUncommitted: boolean): void;

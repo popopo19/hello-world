@@ -510,7 +510,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   </ul></li>
 <li><b>Delete agent…</b> is refused while a project or standalone agent still uses the template directly; the dialog lists those agents and tells you to remove them on their Identity tab first. Otherwise the dialog says how many project and standalone agents were made from it (older agents with no recorded origin may not be counted; team members keep no link, so they are not counted), and that those agents and team members are independent copies: not deleted or changed, but Reset to template is disabled for them and their origin says the library agent was deleted. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or teams. Deleting a team likewise leaves every agent in projects and the library untouched.</li>
 <li>A built-in-runtime agent cannot be saved with a model that does not support tools (<b>Save</b> is disabled while that is true).</li>
-<li>Teams live in the library too (see <a href="#ha-agents-teams">Adding agents and teams</a>).</li>
+<li>Teams live in the library too (see <a href="#ha-agents-teams">Adding agents and teams</a>). A saved team's form has a <b>Duplicate</b> button: it saves a copy named "&lt;name&gt; copy" (then "copy 2"…), with every member an independent copy, and opens it so you can rename it. The original is untouched. With unsaved edits it asks "Discard your unsaved changes?" first and copies the saved team.</li>
 </ul>
 </section>
 

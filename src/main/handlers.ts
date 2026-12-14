@@ -124,6 +124,7 @@ export function createHandlers(app: Orchestrator, opts: {
       thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
     deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
+    duplicateTeam: (id) => thenChanged(app.teams.duplicate(str.parse(id))),
     addTeam: async (projectId, teamId) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId))),
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
