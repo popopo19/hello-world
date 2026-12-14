@@ -4,6 +4,7 @@ import type { AgentTemplate, RuntimeInfo, SettingsView, TemplateConfig, Template
 import { api } from '../client';
 import { Dialog, useAction, useOnce } from '../hooks';
 import { TeamForm } from './team';
+import { Transfer } from './transfer';
 import { ConfigFields, useConfigFields } from './config-fields';
 
 export interface Setup { runtimes: RuntimeInfo[]; view: SettingsView }
@@ -30,6 +31,7 @@ export function Library({ state }: { state: AppState }) {
     <main className="split">
       <section className="list">
         <h1>Agent library</h1>
+        <Transfer state={state} templateId={teamId === undefined ? template?.id ?? null : null} teamId={teamId ?? null} />
         {templates.map((t) => (
           <button key={t.id} className="item" aria-current={teamId === undefined && t.id === template?.id} onClick={() => pick(t.id)}>
             <span className="row"><b className="clip">{t.name}</b><small>v{t.version}</small></span>

@@ -8,6 +8,7 @@ import electronPath from 'electron';
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
 import { templateDeleteTest } from './template-delete';
 import { teamDuplicateTest } from './team-duplicate';
+import { transferTest } from './transfer';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -1070,6 +1071,7 @@ try {
   await step('project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload', projectBranchesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
+  await step('library: export an agent and a team to a file, import with a preview, rename/skip on a name clash, a bad file is refused', () => transferTest(page, path.join(dir, 'data'), button));
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {

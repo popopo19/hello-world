@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import { z } from 'zod';
+import { Transfer, readLimited } from '../core/transfer';
 import type { Orchestrator } from '../core/orchestrator';
 import { parseTemplate } from '../core/permissions/capabilities';
 import type { LocalServer } from '../core/localserver';
@@ -13,7 +15,7 @@ import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
-import type { Api, ApiResult } from '../shared/api';
+import type { Api, ApiResult, ExportResult } from '../shared/api';
 
 type OllamaInstaller = ReturnType<typeof createOllamaInstaller>;
 type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> };
@@ -28,6 +30,10 @@ const decisionSchema = z.discriminatedUnion('approved', [
 export function createHandlers(app: Orchestrator, opts: {
   keys: ApiKeys; pickFolder: (title?: string) => Promise<string | null>; pickFile?: (title?: string, extensions?: string[]) => Promise<string | null>; changed: () => void;
   ollamaImporter?: OllamaImporter;
+  /** Native open dialog for an import file. null = cancelled. */
+  pickOpenJson?: (title: string) => Promise<string | null>;
+  /** Native save dialog. null = cancelled. */
+  pickSaveJson?: (title: string, defaultName: string) => Promise<string | null>;
   /** Native multi-select file picker. [] = cancelled. */
   pickFiles?: (title?: string) => Promise<string[]>;
   /** Opens a path with the system's default app (Electron shell.openPath). Returns '' on success, else an error text. */
@@ -79,6 +85,20 @@ export function createHandlers(app: Orchestrator, opts: {
     if (!pickedFolders.has(str.parse(p))) throw new Error('Choose that folder with the folder picker first.');
     return p;
   };
+  const transfer = new Transfer(store, app.teams);
+  const exportArg = z.tuple([z.strictObject({ id: str, confirm: z.literal(true) })]);
+  const importArg = z.tuple([z.strictObject({
+    token: str, confirm: z.literal(true),
+    choice: z.strictObject({ action: z.enum(['import', 'skip']), name: z.string().max(200).optional() }),
+  })]);
+  /** Asks where to save (native dialog, main process only), then writes. The core never sees the path. */
+  const exportFile = async (file: { json: string; name: string }): Promise<ExportResult> => {
+    if (!opts.pickSaveJson) throw new Error('Saving a file is not available here.');
+    const target = await opts.pickSaveJson('Save export', `${file.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'export'}.friendship.json`);
+    if (!target) return { saved: false };
+    fs.writeFileSync(target, file.json, { encoding: 'utf8', mode: 0o600 });
+    return { saved: true, path: target };
+  };
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
@@ -92,6 +112,15 @@ export function createHandlers(app: Orchestrator, opts: {
     deleteTemplate: (id) => thenChanged(app.deleteTemplate(str.parse(id))),
     templateVersions: (id) => store.templateVersions(str.parse(id)),
     templateUsage: (id) => app.templateUsage(str.parse(id)),
+    exportTemplate: async (...a) => exportFile(transfer.exportAgent(exportArg.parse(a)[0].id)),
+    exportTeam: async (...a) => exportFile(transfer.exportTeam(exportArg.parse(a)[0].id)),
+    importPreview: async (...a) => {
+      none.parse(a);
+      if (!opts.pickOpenJson) throw new Error('Choosing a file is not available here.');
+      const file = await opts.pickOpenJson('Choose an agent or team file to import');
+      return file ? transfer.preview(readLimited(file)) : null;
+    },
+    importCommit: (...a) => thenChanged(transfer.commit(...(([r]) => [r.token, r.choice] as const)(importArg.parse(a)))),
     pickProjectFolder: async () => {
       const folder = await opts.pickFolder('Choose the project folder');
       if (!folder) return null;
