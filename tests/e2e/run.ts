@@ -9,6 +9,7 @@ import { _electron as electron, type ElectronApplication, type Locator, type Pag
 import { templateDeleteTest } from './template-delete';
 import { teamDuplicateTest } from './team-duplicate';
 import { transferTest } from './transfer';
+import { projectDeleteTest } from './project-delete';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -1072,6 +1073,7 @@ try {
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
   await step('library: export an agent and a team to a file, import with a preview, rename/skip on a name clash, a bad file is refused', () => transferTest(page, path.join(dir, 'data'), button));
+  await step('delete a project: Danger zone dialog lists what goes and what stays, needs the typed name, repo folder stays, back on the Dashboard', () => projectDeleteTest(page, newLoc, button));
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {

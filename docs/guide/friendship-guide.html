@@ -1768,7 +1768,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><code>ollama/</code>: only what the app installed; "Remove local models and Ollama" deletes only this. <code>ollama.partial</code> may exist during an install.</li>
 <li>An old <code>snapshots.git</code> folder may remain from the removed checkpoints feature.</li>
 <li>API keys stay in the main process (<code>src/main/keys.ts</code>), never sent to the window.</li>
-<li>Project deletion does not exist yet; whoever adds it must call <code>removeAll</code> for project files.</li>
+<li>Deleting a project (Project tab, "Danger zone") is window-only and needs the typed project name. It is refused while an agent runs. It removes every database row of the project, the <code>projects/&lt;id&gt;/</code> Files copies, the project's folder under <code>worktrees/</code> and the <code>agents/&lt;project&gt;/…</code> branches the app made. The user's repository folder, main and other branches are never touched. The code is <code>src/core/project-delete.ts</code>.</li>
 </ul>
 </section>
 <!-- END tech -->

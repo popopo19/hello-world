@@ -26,6 +26,8 @@ import { Teams } from './teams';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
+import { deleteProject as deleteProjectData } from './project-delete';
+import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
@@ -144,6 +146,17 @@ export class Orchestrator extends EventEmitter<Events> {
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
     return project;
+  }
+
+  /** Window only. See project-delete.ts: the user's repository folder is never touched. */
+  async deleteProject(projectId: string, confirm: unknown): Promise<ProjectDeleteResult> {
+    const result = await deleteProjectData({
+      store: this.store, dataDir: this.opts.dataDir, isBusy: (id) => this.isBusy(id),
+      removeProjectFiles: (id) => this.projectFiles.removeAll(id),
+    }, projectId, confirm);
+    if (this.gate.yolo.forget(projectId)) this.emit('yolo', this.yoloList(), this.standaloneYoloList());
+    this.changed();
+    return result;
   }
 
   async projectBranchSettings(projectId: string) {

@@ -200,9 +200,15 @@ export interface Api {
   importPreview(): ImportPreview | null;
   /** Creates the previewed agent or team as NEW (never overwrites; a taken name is refused). Needs confirm === true. */
   importCommit(req: { token: string; choice: { action: 'import' | 'skip'; name?: string }; confirm: true }): ImportResult;
+  /** Window-only. Deletes the project's app data, Files copies, worktrees and agent branches; never the user's repository folder. Refused while an agent runs. Needs confirm === true. */
+  deleteProject(req: { projectId: string; confirm: true }): Promise<ProjectDeleteResult>;
 }
 
 export interface ExportResult { saved: boolean; path?: string }
+/** What a project delete did. The user's repository folder always remains. */
+export interface ProjectDeleteResult {
+  name: string; repoPath: string; repoKept: true; branchesDeleted: string[]; worktreesRemoved: number; skipped: string[];
+}
 export interface ImportItemPreview {
   name: string; description: string; runtime: string; provider: string; model: string;
   systemPromptLength: number; permissions: PermissionSet; budget: TemplateConfig['budget'];

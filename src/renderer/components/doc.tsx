@@ -4,6 +4,7 @@ import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
+import { ProjectDelete } from './project-delete';
 
 export function Doc({ project }: { project: Project }) {
   const doc = useLive(project.id, () => api.getDoc(project.id));
@@ -50,6 +51,7 @@ export function Doc({ project }: { project: Project }) {
             <button onClick={() => write(r.content)}>Restore this version</button>
           </details>
         ))}
+        <ProjectDelete project={project} />
       </div>
     </section>
   );
