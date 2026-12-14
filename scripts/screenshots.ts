@@ -92,7 +92,8 @@ try {
 
   await side('sample').click();
   await button('Calls').click(); await snap('calls');
-  await button('Project doc').click();
+  await button('Project').click();
+  await button('Edit').click();
   await page.getByLabel('Project doc', { exact: true }).fill('# sample\n\nA small project.\n');
   await button('Save doc').click();
   await page.locator('.doc details').waitFor();

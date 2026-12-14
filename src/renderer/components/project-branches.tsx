@@ -31,13 +31,13 @@ export function ProjectBranches({ project }: { project: Project }) {
   const add = (list: string[], name: string) => (list.includes(name) ? list : [...list, name]);
 
   return (
-    <section className="pane">
-      <div className="scroll pbranches">
-        <h2>Branches</h2>
+    <section className="pbranches" aria-labelledby={`branches-h-${project.id}`}>
+      <div>
+        <h3 id={`branches-h-${project.id}`}>Branches</h3>
         <p className="hint">An agent with the Merge permission can merge its finished work into a branch listed under “Pre-approved merge targets” without asking you. Every other merge into an existing branch asks you each time. Protected branches are never merge targets. The main branch is never touched this way: merging into main works as before.</p>
         {error && <p role="alert" className="wrap error-text" data-testid="branches-error">{error}</p>}
 
-        <h3>Protected branches</h3>
+        <h4>Protected branches</h4>
         <p className="hint">Agents can never merge into these. The built-in ones cannot be removed.</p>
         <ul className="chips" aria-label="Protected branches">
           {(data?.builtIn ?? []).map((b) => (
@@ -60,7 +60,7 @@ export function ProjectBranches({ project }: { project: Project }) {
           <button className="primary" disabled={busy || !prot.trim()}>Add protected branch</button>
         </form>
 
-        <h3>Pre-approved merge targets</h3>
+        <h4>Pre-approved merge targets</h4>
         <p className="hint">Existing branches agents may merge into without asking. Only fast-forward merges are made; no branch is created and no history is rewritten.</p>
         <ul className="chips" aria-label="Pre-approved merge targets">
           {targets.length === 0 && <li className="hint" data-testid="no-targets">None yet.</li>}

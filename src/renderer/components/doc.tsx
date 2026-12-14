@@ -4,6 +4,7 @@ import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
+import { ProjectBranches } from './project-branches';
 
 export function Doc({ project }: { project: Project }) {
   const doc = useLive(project.id, () => api.getDoc(project.id));
@@ -23,7 +24,8 @@ export function Doc({ project }: { project: Project }) {
   return (
     <section className="pane">
       <div className="scroll doc">
-        <div className="row"><h2>Project doc</h2>
+        <h2>Project</h2>
+        <div className="row"><h3>Project doc</h3>
           <button disabled={busy || changed} onClick={() => act(async () => setPublished(await api.publishDoc(project.id)))}>Commit to {project.defaultBranch} as PROJECT.md</button>
         </div>
         <p className="hint">Every agent is given this at the start of each task. {published && `Committed as ${published}.`}</p>
@@ -41,7 +43,7 @@ export function Doc({ project }: { project: Project }) {
               onClick={() => act(async () => { await api.saveDoc(project.id, base, text, reason); setEdit(null); setReason(''); setEditing(false); })}>Save doc</button>
           </div>
         </>}
-        <h3>History</h3>
+        <h4>History</h4>
         {doc.revisions.length === 0 && <p className="hint">No changes yet.</p>}
         {doc.revisions.map((r) => (
           <details key={r.id} className="tool">
@@ -50,6 +52,8 @@ export function Doc({ project }: { project: Project }) {
             <button onClick={() => write(r.content)}>Restore this version</button>
           </details>
         ))}
+        <ProjectBranches project={project} />
+        {/* Keep any "Danger zone" section (project delete) last, below Branches. */}
       </div>
     </section>
   );
