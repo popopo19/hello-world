@@ -149,6 +149,10 @@ export function createHandlers(app: Orchestrator, opts: {
       if (!store.listProjects().some((x) => x.repoPath === p)) pickedOnly(p);
       return thenChanged(await app.createProject(str.parse(name.trim()), p, str.parse(branch)));
     },
+    deleteProject: async (req) => {
+      const r = z.strictObject({ projectId: str, confirm: z.literal(true) }).parse(req);
+      return thenChanged(await app.deleteProject(real(r.projectId), r.confirm));
+    },
     addAgent: async (projectId, templateId, name) =>
       thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),

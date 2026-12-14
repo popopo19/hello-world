@@ -26,6 +26,8 @@ import { Teams } from './teams';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
+import { deleteProject as deleteProjectData } from './project-delete';
+import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
@@ -144,6 +146,22 @@ export class Orchestrator extends EventEmitter<Events> {
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
     return project;
+  }
+
+  /** Window only. See project-delete.ts: the user's repository folder is never touched. */
+  async deleteProject(projectId: string, confirm: unknown): Promise<ProjectDeleteResult> {
+    if (this.deletingProjects.has(projectId)) throw new Error('This project is already being deleted.');
+    this.deletingProjects.add(projectId);
+    let result: ProjectDeleteResult;
+    try {
+      result = await deleteProjectData({
+        store: this.store, dataDir: this.opts.dataDir, isBusy: (id) => this.isBusy(id),
+        removeProjectFiles: (id) => this.projectFiles.removeAll(id),
+      }, projectId, confirm);
+    } finally { this.deletingProjects.delete(projectId); }
+    if (this.gate.yolo.forget(projectId)) this.emit('yolo', this.yoloList(), this.standaloneYoloList());
+    this.changed();
+    return result;
   }
 
   async projectBranchSettings(projectId: string) {
@@ -500,6 +518,9 @@ export class Orchestrator extends EventEmitter<Events> {
 
   // Runs
 
+  /** Projects whose delete is in progress: no agent of them may start. */
+  private deletingProjects = new Set<string>();
+
   isBusy(instanceId: string): boolean {
     return this.active.has(instanceId) || this.store.getInstance(instanceId).status === 'paused';
   }
@@ -577,6 +598,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string }): ActiveRun {
+    if (instance.projectId && this.deletingProjects.has(instance.projectId)) throw new Error('This project is being deleted.');
     if (instance.folderKind) this.verifyFolder(instance);
     const template = this.store.getTemplate(instance.templateId);
     const make = this.runtimes[template.runtime];
