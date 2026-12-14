@@ -191,7 +191,35 @@ export interface Api {
   /** Imports the picked file into the local Ollama (loopback only). Resolves when done. Needs confirm === true. Errors start with a code: BAD_NAME, NAME_EXISTS (call again with overwrite: true), TOO_LARGE, SERVER_NOT_RUNNING, REFUSED, NOT_GGUF, IMPORT_FAILED, CANCELLED. After BAD_NAME, NAME_EXISTS, TOO_LARGE, SERVER_NOT_RUNNING the token stays valid; otherwise it is used up. Progress: AppEvent 'ollama:import-progress'. */
   ollamaImportStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }): OllamaImportResult;
   ollamaImportCancel(): void;
+  // Export / import of library agents and teams as a JSON file (window only; no agent path). The file is chosen and read in the main process.
+  /** Opens the native save dialog and writes one library agent (only its settings: no keys, memory, paths or ids). Needs confirm === true. saved false = cancelled. */
+  exportTemplate(req: { id: string; confirm: true }): ExportResult;
+  /** Same for one team and its members. */
+  exportTeam(req: { id: string; confirm: true }): ExportResult;
+  /** Opens the native open dialog, checks the file (1 MB at most) and returns what would be created. Saves nothing. null = cancelled. */
+  importPreview(): ImportPreview | null;
+  /** Creates the previewed agent or team as NEW (never overwrites; a taken name is refused). Needs confirm === true. */
+  importCommit(req: { token: string; choice: { action: 'import' | 'skip'; name?: string }; confirm: true }): ImportResult;
 }
+
+export interface ExportResult { saved: boolean; path?: string }
+export interface ImportItemPreview {
+  name: string; description: string; runtime: string; provider: string; model: string;
+  systemPromptLength: number; permissions: PermissionSet; budget: TemplateConfig['budget'];
+}
+export interface ImportPreview {
+  /** Single use; held in the main process. */
+  token: string;
+  kind: 'agent' | 'team';
+  /** The agent's or the team's name. */
+  name: string;
+  /** That name is already taken: rename or skip. */
+  clash: boolean;
+  suggestedName: string;
+  /** One agent, or the team's members. */
+  items: ImportItemPreview[];
+}
+export interface ImportResult { agents: number; teams: number; skipped: boolean; name: string }
 
 export interface LocalServerStatus {
   state: 'not-installed' | 'installed' | 'running';
