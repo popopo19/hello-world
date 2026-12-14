@@ -41,6 +41,7 @@ export function ProjectDelete({ project, onDeleted }: { project: Project; onDele
             <li>the worktrees and agent branches (<code>agents/{project.slug}/…</code>) the app made</li>
             <li>approvals and calls between agents</li>
           </ul>
+          <p><b>Agent commits that were never merged are lost permanently</b> when their branches are deleted.</p>
           <p>These are <b>not</b> touched:</p>
           <ul>
             <li>your repository folder and its files: <code>{project.repoPath}</code></li>

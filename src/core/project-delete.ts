@@ -36,64 +36,28 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
   const db = store.db;
   const all = (sql: string, ...a: unknown[]) => db.prepare(sql).all(...a) as Record<string, any>[];
 
+  // Everything the disk and git steps need is read first, so they can run after the database is done.
   const instances = all('SELECT id, name, status, worktree_path, branch, deleted_at FROM agent_instances WHERE project_id = ?', projectId);
-  for (const i of instances) {
-    if (i.deleted_at !== null) continue;
-    if (deps.isBusy(i.id) || i.status !== 'idle') throw new Error(`Cannot delete the project: ${i.name} is running or waiting. Stop it first.`);
-  }
-  if (all(`SELECT 1 FROM runs WHERE status = 'running' AND instance_id IN (SELECT id FROM agent_instances WHERE project_id = ?)`, projectId).length) {
-    throw new Error('Cannot delete the project: a run is still in progress. Stop it first.');
-  }
+  const slug = project.slug;
+  const busyCheck = () => {
+    for (const i of instances) {
+      if (i.deleted_at !== null) continue;
+      const status = (db.prepare('SELECT status FROM agent_instances WHERE id = ?').get(i.id) as { status: string } | undefined)?.status;
+      if (deps.isBusy(i.id) || status !== 'idle') throw new Error(`Cannot delete the project: ${i.name} is running or waiting. Stop it first.`);
+    }
+    if (all(`SELECT 1 FROM runs WHERE status = 'running' AND instance_id IN (SELECT id FROM agent_instances WHERE project_id = ?)`, projectId).length) {
+      throw new Error('Cannot delete the project: a run is still in progress. Stop it first.');
+    }
+  };
+  busyCheck();
 
   const skipped: string[] = [];
   const result: ProjectDeleteResult = {
     name: project.name, repoPath: project.repoPath, repoKept: true, branchesDeleted: [], worktreesRemoved: 0, skipped,
   };
 
-  // 1. Disk: worktrees. Only real folders directly under <data dir>/worktrees/<slug>/ for this project.
-  const slug = project.slug;
-  const safeSlug = slug === slugify(slug) && !slug.startsWith('standalone-');
-  let worktreeRoot: string | null = null;
-  try { worktreeRoot = path.join(fs.realpathSync(path.join(dataDir, 'worktrees')), slug); } catch { /* no worktrees folder */ }
-  if (worktreeRoot && safeSlug) {
-    switch (removeExactly(worktreeRoot, worktreeRoot)) {
-      case 'removed': result.worktreesRemoved = instances.filter((i) => i.worktree_path.startsWith(worktreeRoot + path.sep)).length; break;
-      case 'refused': skipped.push(`Worktree folder ${worktreeRoot} is not a plain folder where the app made it; left alone.`); break;
-    }
-  } else if (worktreeRoot) skipped.push('The project has an unusual name, so its worktree folder was left alone.');
-  // What the app keeps for each agent outside its worktree.
-  try {
-    const agentsRoot = path.join(fs.realpathSync(dataDir), 'agents');
-    for (const i of instances) if (UUID.test(i.id)) removeExactly(path.join(agentsRoot, i.id), path.join(agentsRoot, i.id));
-  } catch { /* nothing kept */ }
-
-  // 2. Git: forget the removed worktrees, then delete exactly this project's recorded agent branches. Never the repo folder.
-  const repoOk = project.repoPath && fs.existsSync(path.join(project.repoPath, '.git'));
-  if (!repoOk) {
-    skipped.push(`The repository folder ${project.repoPath} is missing or moved, so its agent branches were not deleted.`);
-  } else {
-    const protectedNames = new Set(['main', 'master', project.defaultBranch, ...project.protectedBranches]);
-    const prefix = `agents/${slug}/`;
-    const wanted = [...new Set(instances.map((i) => String(i.branch)))].filter(
-      (b) => b.startsWith(prefix) && !protectedNames.has(b) && /^agents\/[a-z0-9-]+\/[a-z0-9]+(-[a-z0-9]+)*$/.test(b));
-    try {
-      await git(['worktree', 'prune'], { cwd: project.repoPath });
-      for (const b of wanted) {
-        try {
-          await git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], { cwd: project.repoPath });
-        } catch { continue; } // already gone
-        try {
-          await git(['branch', '-D', '--', b], { cwd: project.repoPath });
-          result.branchesDeleted.push(b);
-        } catch (e) { skipped.push(`Branch ${b} was not deleted: ${(e as Error).message}`); }
-      }
-    } catch (e) { skipped.push(`Git could not be used in ${project.repoPath}: ${(e as Error).message}`); }
-  }
-
-  // 3. Files copies (exactly <data dir>/projects/<id>).
-  try { deps.removeProjectFiles(projectId); } catch (e) { skipped.push(`Files copies were not removed: ${(e as Error).message}`); }
-
-  // 4. Database: every row that belongs to the project, in one transaction. The audit log is kept.
+  // 1. Database first: every row that belongs to the project, in one transaction. The audit log is kept.
+  // The busy check runs again right before it with nothing asynchronous in between. If this throws, nothing on disk was touched.
   const ids = (sql: string) => `(${sql})`;
   const inst = ids('SELECT id FROM agent_instances WHERE project_id = :p');
   const runs = ids(`SELECT id FROM runs WHERE instance_id IN ${inst}`);
@@ -118,6 +82,7 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
     `DELETE FROM project_files WHERE project_id = :p`,
   ];
   db.transaction(() => {
+    busyCheck();
     const hiddenTemplates = (db.prepare(`SELECT DISTINCT template_id t FROM agent_instances WHERE project_id = :p AND template_id IN (SELECT id FROM agent_templates WHERE hidden = 1)
       AND NOT EXISTS (SELECT 1 FROM agent_instances o WHERE o.template_id = agent_instances.template_id AND o.project_id <> :p)`).all({ p: projectId }) as { t: string }[])
       .map((r) => r.t);
@@ -133,5 +98,52 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
     store.audit({ instanceId: '', runId: null, action: 'project deleted', outcome: 'allowed',
       detail: `By the user. Project ${project.name} (${projectId}). The repository folder ${project.repoPath} was kept.` });
   })();
+
+  // 2. Disk and git cleanup. The project is already gone, so a failure here is reported, not thrown.
+  // Worktrees: only real folders directly under <data dir>/worktrees/<slug>/ for this project.
+  try {
+    const safeSlug = slug === slugify(slug) && !slug.startsWith('standalone-');
+    let worktreeRoot: string | null = null;
+    try { worktreeRoot = path.join(fs.realpathSync(path.join(dataDir, 'worktrees')), slug); } catch { /* no worktrees folder */ }
+    if (worktreeRoot && safeSlug) {
+      const root: string = worktreeRoot;
+      const before = instances.filter((i) => String(i.worktree_path).startsWith(root + path.sep) && fs.existsSync(i.worktree_path)).length;
+      switch (removeExactly(root, root)) {
+        case 'removed': result.worktreesRemoved = before; break;
+        case 'refused': skipped.push(`Worktree folder ${root} is not a plain folder where the app made it; left alone.`); break;
+      }
+    } else if (worktreeRoot) skipped.push('The project has an unusual name, so its worktree folder was left alone.');
+    // What the app keeps for each agent outside its worktree.
+    try {
+      const agentsRoot = path.join(fs.realpathSync(dataDir), 'agents');
+      for (const i of instances) if (UUID.test(i.id)) removeExactly(path.join(agentsRoot, i.id), path.join(agentsRoot, i.id));
+    } catch { /* nothing kept */ }
+  } catch (e) { skipped.push(`Worktrees were not removed: ${(e as Error).message}`); }
+
+  // Git: forget the removed worktrees, then delete exactly this project's recorded agent branches. Never the repo folder.
+  const repoOk = project.repoPath && fs.existsSync(path.join(project.repoPath, '.git'));
+  if (!repoOk) {
+    skipped.push(`The repository folder ${project.repoPath} is missing or moved, so its agent branches were not deleted.`);
+  } else {
+    const protectedNames = new Set(['main', 'master', project.defaultBranch, ...project.protectedBranches]);
+    const prefix = `agents/${slug}/`;
+    const wanted = [...new Set(instances.map((i) => String(i.branch)))].filter(
+      (b) => b.startsWith(prefix) && !protectedNames.has(b) && /^agents\/[a-z0-9-]+\/[a-z0-9]+(-[a-z0-9]+)*$/.test(b));
+    try {
+      await git(['worktree', 'prune'], { cwd: project.repoPath });
+      for (const b of wanted) {
+        try {
+          await git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], { cwd: project.repoPath });
+        } catch { continue; } // already gone
+        try {
+          await git(['branch', '-D', '--', b], { cwd: project.repoPath });
+          result.branchesDeleted.push(b);
+        } catch (e) { skipped.push(`Branch ${b} was not deleted: ${(e as Error).message}`); }
+      }
+    } catch (e) { skipped.push(`Git could not be used in ${project.repoPath}: ${(e as Error).message}`); }
+  }
+
+  // Files copies (exactly <data dir>/projects/<id>).
+  try { deps.removeProjectFiles(projectId); } catch (e) { skipped.push(`Files copies were not removed: ${(e as Error).message}`); }
   return result;
 }

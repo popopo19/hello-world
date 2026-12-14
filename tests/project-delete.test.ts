@@ -53,6 +53,11 @@ describe('delete project', () => {
     expect(branches(w.repo)).toContain(w.agent.branch);
     expect(fs.existsSync(w.agent.worktreePath)).toBe(true);
 
+    const n = (sql: string, ...a: unknown[]) => (w.db.prepare(sql).get(...a) as { n: number }).n;
+    w.app.store.audit({ instanceId: w.agent.id, runId: null, action: 'x', outcome: 'allowed', detail: 'old' });
+    const auditBefore = n('SELECT COUNT(*) n FROM audit_log WHERE instance_id = ?', w.agent.id);
+    const auditTotalBefore = n('SELECT COUNT(*) n FROM audit_log');
+    expect(auditBefore).toBeGreaterThan(0);
     const result = await w.raw.deleteProject({ projectId: w.project.id, confirm: true });
 
     expect(result.repoKept).toBe(true);
@@ -77,7 +82,9 @@ describe('delete project', () => {
     expect(count('SELECT COUNT(*) n FROM projects WHERE id = ?', w.project.id)).toBe(0);
     // The audit log keeps its entries and gains one.
     expect(count(`SELECT COUNT(*) n FROM audit_log WHERE action = 'project deleted' AND detail LIKE ?`, `%${w.project.id}%`)).toBe(1);
-    expect(count('SELECT COUNT(*) n FROM audit_log WHERE instance_id = ?', iid)).toBeGreaterThanOrEqual(0);
+    expect(count('SELECT COUNT(*) n FROM audit_log WHERE instance_id = ?', iid)).toBe(auditBefore);
+    expect(count('SELECT COUNT(*) n FROM audit_log')).toBe(auditTotalBefore + 1);
+    expect(result.worktreesRemoved).toBe(1);
     // The other project is intact.
     expect(w.app.store.getProject(other.id).name).toBe('Other');
     expect(w.app.store.getInstance(otherAgent.id).name).toBe('Helper');
@@ -116,6 +123,55 @@ describe('delete project', () => {
     expect(result.skipped.join(' ')).toMatch(/missing or moved/);
     expect(fs.existsSync(`${w.repo}-moved/a.txt`)).toBe(true);
     expect(w.app.store.listProjects()).toEqual([]);
+  });
+
+  it('leaves a project whose name starts the same way alone ("a" vs "a-b")', async () => {
+    const s = await setup({ loop: async () => 'done' });
+    const repoA = makeRepo(path.join(s.dir, 'repoA'));
+    const repoB = makeRepo(path.join(s.dir, 'repoB'));
+    const a = await s.app.createProject('a', repoA, 'main');
+    const ab = await s.app.createProject('a-b', repoB, 'main');
+    const ia = await s.app.addAgent(a.id, s.t.id, 'One');
+    const iab = await s.app.addAgent(ab.id, s.t.id, 'Two');
+    const raw = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} }) as any;
+    const result = await raw.deleteProject({ projectId: a.id, confirm: true });
+    expect(result.branchesDeleted).toEqual([ia.branch]);
+    expect(fs.existsSync(ia.worktreePath)).toBe(false);
+    expect(branches(repoB)).toContain(iab.branch);
+    expect(fs.existsSync(iab.worktreePath)).toBe(true);
+    expect(s.app.store.getInstance(iab.id).name).toBe('Two');
+  });
+
+  it('reports a branch that cannot be deleted (checked out) without failing', async () => {
+    const w = await world();
+    fs.rmSync(w.agent.worktreePath, { recursive: true, force: true });
+    sh(w.repo, 'worktree', 'prune');
+    sh(w.repo, 'checkout', w.agent.branch);
+    const result = await w.raw.deleteProject({ projectId: w.project.id, confirm: true });
+    expect(result.branchesDeleted).toEqual([]);
+    expect(result.worktreesRemoved).toBe(0);
+    expect(result.skipped.join(' ')).toContain(`Branch ${w.agent.branch} was not deleted`);
+    expect(w.app.store.listProjects()).toEqual([]);
+    expect(branches(w.repo)).toContain(w.agent.branch);
+  });
+
+  it('refuses to start an agent of a project that is being deleted', async () => {
+    const w = await world();
+    const pending = w.app.deleteProject(w.project.id, true);
+    expect(() => w.app.startRun(w.agent.id, 'more')).toThrow();
+    await expect(w.app.deleteProject(w.project.id, true)).rejects.toThrow();
+    await pending;
+    expect(w.app.store.listProjects()).toEqual([]);
+  });
+
+  it('touches nothing on disk when the database step fails', async () => {
+    const w = await world();
+    w.db.exec(`CREATE TRIGGER block_delete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT, 'blocked'); END`);
+    await expect(w.raw.deleteProject({ projectId: w.project.id, confirm: true })).rejects.toThrow(/blocked/);
+    expect(fs.existsSync(w.agent.worktreePath)).toBe(true);
+    expect(branches(w.repo)).toContain(w.agent.branch);
+    expect(fs.existsSync(w.filesDir)).toBe(true);
+    expect(w.app.store.getProject(w.project.id).name).toBe('Demo');
   });
 
   it('never follows a link: a worktree folder that is a symlink is left alone', async () => {
