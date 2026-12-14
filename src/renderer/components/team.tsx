@@ -128,7 +128,8 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
     )}
     {deleting && team && (
       <Dialog title={`Delete ${team.name}?`} onClose={() => setDeleting(false)}>
-        <p>The agents in your library and projects stay.</p>
+        <p>This removes the team and its {team.members.length === 1 ? 'one agent setting' : `${team.members.length} agent settings`} from your teams list. It cannot be undone.</p>
+        <p>Agents already added to projects from this team are independent copies: they are not deleted or changed, and neither are the agents in your library. The app does not record which projects got copies, so they cannot be counted. Past tasks and their costs are kept.</p>
         <div className="actions">
           <button onClick={() => setDeleting(false)}>Cancel</button>
           <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTeam(team.id); onDeleted(); })}>Delete team</button>

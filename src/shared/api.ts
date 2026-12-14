@@ -27,6 +27,8 @@ export interface Api {
   /** Refused while a project uses it. */
   deleteTemplate(id: string): void;
   templateVersions(id: string): TemplateVersion[];
+  /** Read-only, window-only counts for the delete dialog. `using` = agents still pointing at it (they block the delete). */
+  templateUsage(id: string): { agents: number; using: string[]; unknownOrigin: number };
   /** Opens a folder picker for an existing folder. null = cancelled. A folder that is not a git repository (or has no commits) comes back as 'plain'. */
   pickProjectFolder(): FolderPick | null;
   /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */

@@ -256,11 +256,33 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Removes an agent from the library. Projects must stop using it first. */
   deleteTemplate(id: string): void {
     this.store.requireTemplate(id);
-    const users = [...this.store.listInstances(), ...this.store.listStandalone()].filter((i) => i.templateId === id);
-    if (users.length) {
-      throw new Error(`Remove it from its projects first: ${users.map((i) => i.folderKind ? `${i.name} (standalone)` : `${i.name} in ${this.store.getProject(i.projectId).name}`).join(', ')}.`);
-    }
+    const { using } = this.templateUsage(id);
+    if (using.length) throw new Error(`Remove it from its projects first: ${using.join(', ')}.`);
+    const name = this.store.getTemplate(id).name;
+    const { agents } = this.templateUsage(id);
+    // (counted before archiving: templateUsage refuses a deleted one)
     this.store.archiveTemplate(id);
+    this.store.audit({ instanceId: '', runId: null, action: `delete library agent: ${name}`, outcome: 'allowed',
+      detail: `By the user. Agents made from it (${agents}) and team members were not changed.` });
+  }
+
+  /**
+   * Read-only, for the delete dialog. `agents`: project and standalone agents recorded as made from this library agent.
+   * `using`: those still pointing at it directly (these block the delete). `unknownOrigin`: older agents whose origin was never
+   * recorded, so they may or may not have come from it. Team members keep no link to the library, so they cannot be counted.
+   */
+  templateUsage(id: string): { agents: number; using: string[]; unknownOrigin: number } {
+    this.store.requireTemplate(id);
+    let agents = 0;
+    let unknownOrigin = 0;
+    const using: string[] = [];
+    for (const i of [...this.store.listInstances(), ...this.store.listStandalone()]) {
+      const o = this.store.getOrigin(i.id);
+      if (o.kind === 'library' && o.templateId === id) agents++;
+      if (o.kind === null) unknownOrigin++;
+      if (i.templateId === id) using.push(i.folderKind ? `${i.name} (standalone)` : `${i.name} in ${this.store.getProject(i.projectId).name}`);
+    }
+    return { agents, using, unknownOrigin };
   }
 
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {

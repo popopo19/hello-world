@@ -37,5 +37,10 @@ export class Teams {
     return team;
   }
 
-  delete(id: string): void { this.store.setSetting('teams', this.saved().filter((t) => t.id !== id)); }
+  /** Only the saved team goes. Agents already added to projects are separate copies and are not touched. Audit-logged. */
+  delete(id: string): void {
+    const team = this.saved().find((t) => t.id === id);
+    this.store.setSetting('teams', this.saved().filter((t) => t.id !== id));
+    if (team) this.store.audit({ instanceId: '', runId: null, action: `delete team: ${team.name}`, outcome: 'allowed', detail: `By the user. ${team.members.length} member settings removed from the team; no agent in any project was changed.` });
+  }
 }

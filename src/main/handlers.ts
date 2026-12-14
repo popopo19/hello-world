@@ -91,6 +91,7 @@ export function createHandlers(app: Orchestrator, opts: {
     duplicateTemplate: (id) => thenChanged(store.duplicateTemplate(str.parse(id))),
     deleteTemplate: (id) => thenChanged(app.deleteTemplate(str.parse(id))),
     templateVersions: (id) => store.templateVersions(str.parse(id)),
+    templateUsage: (id) => app.templateUsage(str.parse(id)),
     pickProjectFolder: async () => {
       const folder = await opts.pickFolder('Choose the project folder');
       if (!folder) return null;

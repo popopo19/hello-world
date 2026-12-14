@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import electronPath from 'electron';
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright-core';
+import { templateDeleteTest } from './template-delete';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -1043,6 +1044,7 @@ try {
   await step('Dashboard shows the local model server as running, started by the app, with a model count',() => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
+  await step('deleting a library agent or team: dialogs say what happens with counts; agents in use are refused; project agents and team copies are untouched; origin says deleted', () => templateDeleteTest(page, button));
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
