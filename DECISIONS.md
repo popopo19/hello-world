@@ -7,6 +7,10 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Committing is a grant** (`git_commit`). Without it, the agent's request to commit asks you.
 - **Arch Linux only** for now.
 
+## Project page (2026-12-14)
+
+The project tab "Project doc" is now "Project". It holds sections: Project doc, then Branches (moved from its own tab), and any Danger zone last. The YOLO switch stays in the sidebar, where its red bar and confirmation are tied to it. Behaviour, permissions, storage and internal names (`update_project_doc`, `doc` view key, `ProjectBranches`) are unchanged.
+
 ## Deleting a library agent or a team (2026-12-14)
 - **Window-only, audit-logged, never touches agents.** Deleting a library agent only archives it (runs keep pointing at it). Agents made from it (their own copies) and team members are not changed; their Identity tab says the library agent is gone and Reset to template is disabled with a reason. An agent that still uses it directly blocks the delete (including standalone agents). The dialog's counts come from the recorded origin (`templateUsage`, read-only); older agents with no recorded origin are noted as possibly uncounted, and team members and team-added project copies keep no link, so they cannot be counted. Deleting a team removes only the saved team. No agent tool can delete either.
 - **The seeded example agents (Implementer, Reviewer, Lead) may be deleted like any other**: they are only seeded on first launch and are never re-created, even after deletion.

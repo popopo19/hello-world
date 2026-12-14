@@ -328,7 +328,7 @@ try {
     await page.getByText('Up to date with main.').waitFor();
   });
   await step('the project doc saves, warns about a conflict, and can be committed', async () => {
-    await button('Project doc').click();
+    await button('Project').click();
     const box = page.getByLabel('Project doc', { exact: true });
     // Reading comes first: rendered Markdown, no text box until Edit is clicked.
     assert.equal(await page.locator('textarea[aria-label="Project doc"]').count(), 0);
@@ -683,7 +683,7 @@ try {
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
     await side('sample').click();
-    for (const view of ['Calls', 'Project doc']) {
+    for (const view of ['Calls', 'Project']) {
       await button(view).click();
       await bar.getByText('YOLO MODE: sample').waitFor();
     }
@@ -743,7 +743,7 @@ try {
     // Only the tabs that apply; the project-only parts are absent, not disabled.
     assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Identity']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
-    for (const gone of ['Project doc', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
+    for (const gone of ['Project', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
@@ -2357,7 +2357,7 @@ async function todoLongColumnTest() {
 // ---- Project files ----
 async function docScaleTest() {
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Project doc').click();
+  await button('Project').click();
   await button('Edit').click();
   const long = 'x'.repeat(400);
   await page.getByLabel('Project doc', { exact: true }).fill(`# scale\n\n${long}\n\n\`\`\`\n${long}\n\`\`\`\n`);
@@ -2528,8 +2528,8 @@ async function projectFilesTest() {
 async function projectBranchesTest() {
   const open = async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    await button('Branches').click();
-    await page.getByRole('heading', { name: 'Branches', level: 2 }).waitFor();
+    await button('Project').click();
+    await page.getByRole('heading', { name: 'Branches', level: 3 }).waitFor();
   };
   const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();
   await open();
@@ -2723,7 +2723,7 @@ async function navRailTest() {
 // ---- Copy button on code blocks ----
 async function copyCodeTest() {
   await page.locator('.side .nav', { hasText: 'sample' }).click();
-  await button('Project doc').click();
+  await button('Project').click();
   await button('Edit').click();
   const code = 'line one\n  indented <b>two</b>\n\nlast';
   await page.getByLabel('Project doc', { exact: true }).fill(`# copy\n\nSome \`inline\` text and ![x](http://example.invalid/x.png)\n\n\`\`\`\n${code}\n\`\`\`\n\n\`\`\`sh\nnpm test\n\`\`\`\n`);

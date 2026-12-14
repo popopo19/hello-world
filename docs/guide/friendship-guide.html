@@ -181,7 +181,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-ok" x="200" y="130" width="510" height="110" rx="8"/>
 <text class="f-text" x="455" y="154" text-anchor="middle">Project page</text>
 <text class="f-small" x="212" y="178">Team and agents (Activity, Changes, Memory, Identity tabs)</text>
-<text class="f-small" x="212" y="198">Calls, Tasks, Files, Project doc</text>
+<text class="f-small" x="212" y="198">Calls, Tasks, Files, Project</text>
 <text class="f-small" x="212" y="218">YOLO switch, Add agent/s</text>
 <rect class="f-box" x="200" y="260" width="510" height="60" rx="8"/>
 <text class="f-text" x="455" y="284" text-anchor="middle">Standalone agent page</text>
@@ -212,7 +212,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
 <li>One "Add agent/s" button, with an Agents tab and a Team tab. A team member is an independent copy of a template.</li>
 <li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
-<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Branches</b> (protected branches and pre-approved merge targets), <b>Project doc</b> (rendered Markdown; Edit opens the raw editor).</li>
+<li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project</b> (sections: Project doc, as rendered Markdown with Edit for the raw editor, and Branches, with protected branches and pre-approved merge targets).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
 <li>The chat, calls and project doc use the full window width.</li>
 </ul>
@@ -931,7 +931,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Project doc (per project)</h3>
 <ul>
 <li>One shared document with three sections: <b>Design</b>, <b>Context</b>, <b>Decisions</b>. Every agent is given it at the start of each task.</li>
-<li>The tab shows <b>rendered Markdown</b> by default. The raw editor appears only after you press <b>Edit</b>.</li>
+<li>It lives in the <b>Project</b> tab, which also holds the <b>Branches</b> section.</li>
+<li>The doc section shows <b>rendered Markdown</b> by default. The raw editor appears only after you press <b>Edit</b>.</li>
 <li>Editing: text box, an optional "Reason for the change", <b>Save doc</b>. If someone changed the doc while you edited, you see a warning and can <b>Load latest</b>.</li>
 <li>Agents change it with <code>update_project_doc</code> (permission "Edit the project doc"): Design and Context are replaced, Decisions are only added to (what, who, date, why). A reason is required.</li>
 <li><b>History</b> lists every change with its author; <b>Restore this version</b> loads one into the editor.</li>
@@ -994,7 +995,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Inside a project</h3>
 <ul>
 <li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete), then <b>+ Add agent/s</b>.</li>
-<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Branches</b>, <b>Project doc</b>.</li>
+<li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project</b> (the project doc and Branches).</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
 <li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
 </ul>
@@ -1023,7 +1024,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-box" x="300" y="149" width="220" height="36" rx="6"/>
 <text class="f-text" x="310" y="164">Settings</text><text class="f-small" x="310" y="178">theme, keys, Ollama, limits</text>
 <rect class="f-box" x="300" y="185" width="220" height="60" rx="6"/>
-<text class="f-text" x="310" y="204">Project page</text><text class="f-small" x="310" y="220">agents list; Calls, Tasks, Files,</text><text class="f-small" x="310" y="234">Project doc</text>
+<text class="f-text" x="310" y="204">Project page</text><text class="f-small" x="310" y="220">agents list; Calls, Tasks, Files,</text><text class="f-small" x="310" y="234">Project</text>
 <rect class="f-box" x="300" y="268" width="220" height="44" rx="6"/>
 <text class="f-text" x="310" y="286">Standalone agent page</text><text class="f-small" x="310" y="302">Activity, Memory, Identity</text>
 

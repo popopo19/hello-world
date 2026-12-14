@@ -401,7 +401,7 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .pfile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
 .pfile-actions { display: flex; gap: 4px; flex: none; }
 .pfile .icon-btn { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
-.pbranches { max-width: 840px; }
+.pbranches { max-width: 840px; margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); }
 .pbranches .chips { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .pbranches .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 4px 8px; }
 .pbranches .chip .icon-btn { width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
