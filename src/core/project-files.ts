@@ -225,6 +225,22 @@ export class ProjectFiles {
     this.store.deleteProjectFile(projectId, name);
   }
 
+  /** The whole content of one file (for a chat attachment). Never follows a link. */
+  bytes(projectId: string, name: string): Buffer {
+    const p = this.at(this.folder(projectId), name);
+    let fd: number;
+    try { fd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { throw new Error(`There is no file named "${name}" in this project.`); }
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw new Error(`There is no file named "${name}" in this project.`);
+      if (st.size > PROJECT_FILE_LIMITS.maxFileBytes) throw new Error(`Too large: a file can be at most ${kb(PROJECT_FILE_LIMITS.maxFileBytes)}.`);
+      const buf = Buffer.alloc(st.size);
+      let n = 0;
+      for (let r = 1; r > 0 && n < buf.length;) { r = fs.readSync(fd, buf, n, buf.length - n, null); n += r; }
+      return buf.subarray(0, n);
+    } finally { fs.closeSync(fd); }
+  }
+
   /** Text for a reader, at most maxBytes. Binary files (a NUL byte, or not valid UTF-8) are not shown. */
   read(projectId: string, name: string, maxBytes: number): { text: string; truncated: boolean; binary: boolean; size: number } {
     const folder = this.folder(projectId);

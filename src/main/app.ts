@@ -137,6 +137,13 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
         const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose files', properties: ['openFile', 'multiSelections'] });
         return r.canceled ? [] : r.filePaths;
       }),
+    // Window tests (FRIENDSHIP_E2E=1 only): the attach "picker" returns the JSON array of absolute paths in <data dir>/e2e-attach-paths.json.
+    pickAttachments: process.env.FRIENDSHIP_E2E === '1'
+      ? async () => { const f = path.join(dataDir, 'e2e-attach-paths.json'); return fs.existsSync(f) ? z.array(z.string()).parse(JSON.parse(fs.readFileSync(f, 'utf8'))) : []; }
+      : async (title) => {
+        const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose files', properties: ['openFile', 'multiSelections'] });
+        return r.canceled ? [] : r.filePaths;
+      },
     // Window tests (FRIENDSHIP_E2E=1 only): the "dialogs" use the path in <data dir>/e2e-transfer-path.txt, else <data dir>/e2e-export.json.
     pickOpenJson: process.env.FRIENDSHIP_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title) => {
       const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'friendship export (JSON)', extensions: ['json'] }] });

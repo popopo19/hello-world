@@ -76,7 +76,7 @@ try {
   await launch();
   await step('the window cannot reach Node, only the typed bridge', async () => {
     assert.deepEqual(await page.evaluate(() => [typeof (globalThis as any).require, typeof (globalThis as any).process, Object.keys((globalThis as any).friendship).sort()]),
-      ['undefined', 'undefined', ['invoke', 'onEvent']]);
+      ['undefined', 'undefined', ['invoke', 'onEvent', 'pathForFile']]);
     const r = await page.evaluate(() => Promise.all([['constructor', []], ['nope', []], ['startRun', [{}, 1]], ['createTemplate', [{ name: 'x' }]]]
       .map(([m, a]) => (globalThis as any).friendship.invoke(m, a))));
     assert.ok(r.every((x: any) => x.ok === false));
@@ -1050,6 +1050,7 @@ try {
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
   await step('deleting a library agent or team: dialogs say what happens with counts; agents in use are refused; project agents and team copies are untouched; origin says deleted', () => templateDeleteTest(page, button));
+  await step('chat attachments: from the Files tab and the picker, refusals shown, chips removable, shown in the sent message, read for that message only, none lent afterwards; drop of a non-file refused', chatAttachTest);
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -2580,6 +2581,95 @@ async function projectFilesTest() {
   await page.getByRole('tab', { name: 'Activity' }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'Files' }).count(), 0);
   assert.equal(await button('Files').count(), 0);
+  // Chat attachments for a standalone agent: no Files-tab source, so the button goes straight to the picker.
+  const picks = path.join(dir, 'data', 'e2e-attach-paths.json');
+  fs.writeFileSync(picks, JSON.stringify([readFile]));
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await button('Attach files').click();
+  assert.equal(await page.locator('.attach-menu').count(), 0);
+  await page.getByRole('list', { name: 'Attached files' }).getByText('spec.txt').waitFor();
+  await button('Remove spec.txt').click();
+  await page.getByRole('list', { name: 'Attached files' }).waitFor({ state: 'detached' });
+  fs.rmSync(picks);
+}
+
+// ---- Chat attachments ----
+async function chatAttachTest() {
+  const data = path.join(dir, 'data');
+  const attachDir = path.join(dir, 'attach-src');
+  fs.mkdirSync(attachDir, { recursive: true });
+  fs.writeFileSync(path.join(attachDir, 'extra.txt'), 'EXTRA');
+  fs.writeFileSync(path.join(attachDir, '.env'), 'KEY=1');
+  fs.symlinkSync(path.join(attachDir, 'extra.txt'), path.join(attachDir, 'alias.txt'));
+  const picks = path.join(data, 'e2e-attach-paths.json');
+  fs.writeFileSync(picks, JSON.stringify(['extra.txt', '.env', 'alias.txt'].map((n) => path.join(attachDir, n))));
+  const seenFile = path.join(data, 'e2e-attach-seen.json');
+  fs.rmSync(seenFile, { force: true });
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
+  // Some project files to attach (the fake picker adds the usual set); removed again at the end.
+  const projectId: string = await page.evaluate(async () => (await (globalThis as any).friendship.invoke('getState', [])).value.projects[0].id);
+  const call = (m: string, arg: unknown) => page.evaluate(([m, arg]) => (globalThis as any).friendship.invoke(m, [arg]), [m, arg] as const);
+  assert.equal((await call('projectFilesAdd', projectId) as any).ok, true);
+  await page.locator('.item', { hasText: 'Implementer' }).click();
+  await page.getByRole('tab', { name: 'Activity' }).click();
+  await page.getByText(/^Up to 5 files, 20 MB each\./).waitFor();
+  // From the project's Files tab.
+  await button('Attach files').click();
+  await page.getByRole('menuitem', { name: "From the project's Files tab…" }).click();
+  await page.getByRole('list', { name: 'Project files' }).getByRole('button', { name: /^notes\.md/ }).click();
+  const chips = page.getByRole('list', { name: 'Attached files' }).last();
+  await chips.getByText('notes.md').waitFor();
+  // From the picker: one good file; the secret and the link are refused with a reason.
+  await button('Attach files').click();
+  await page.getByRole('menuitem', { name: 'From this computer…' }).click();
+  await chips.getByText('extra.txt').waitFor();
+  const alerts = await page.getByRole('alert').allInnerTexts();
+  assert.ok(alerts.some((t) => t.startsWith('.env:')), alerts.join('|'));
+  assert.ok(alerts.some((t) => t.startsWith('alias.txt:') && t.includes('link')), alerts.join('|'));
+  assert.equal(await chips.locator('li').count(), 2);
+  // A drop of something that is not a file on disk is refused.
+  await page.locator('.composer').evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['x'], 'ghost.txt'));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.getByRole('alert').filter({ hasText: 'not a file on this computer' }).waitFor();
+  assert.equal(await chips.locator('li').count(), 2);
+  // Remove one chip, then send.
+  await button('Remove notes.md').click();
+  await page.getByRole('list', { name: 'Attached files' }).getByText('notes.md').waitFor({ state: 'detached' });
+  await shot('chat-attach');
+  await send('look at the file');
+  const task = page.locator('.run').last().locator('.task');
+  await task.getByText('extra.txt').waitFor();
+  assert.ok((await task.innerText()).startsWith('look at the file'));
+  assert.equal(await page.locator('.composer .attached').count(), 0); // chips cleared after sending
+  await page.locator('.run').last().getByText(/^Done in/).waitFor();
+  for (let i = 0; i < 50 && !fs.existsSync(seenFile); i++) await new Promise((r) => setTimeout(r, 100));
+  const seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'));
+  assert.deepEqual(seen, { seen: [['extra.txt', 'EXTRA']], mentioned: true });
+  // Afterwards: no copy left, no lasting grant, the original untouched.
+  const runs = path.join(data, 'attachments', 'runs');
+  assert.deepEqual(fs.existsSync(runs) ? fs.readdirSync(runs).filter((n) => fs.readdirSync(path.join(runs, n)).length) : [], []);
+  assert.equal(fs.readFileSync(path.join(attachDir, 'extra.txt'), 'utf8'), 'EXTRA');
+  const grants = await page.evaluate(async () => {
+    const f = (globalThis as any).friendship;
+    const state = (await f.invoke('getState', [])).value;
+    return Promise.all(state.agents.map(async (a: any) => (await f.invoke('readGrantList', [a.id])).value.map((g: any) => g.path)));
+  });
+  assert.ok(grants.flat().every((p: string) => !p.includes('extra.txt') && !p.includes('attachments')), JSON.stringify(grants));
+  // The window cannot attach a path the app refuses, nor with a stray key.
+  const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('attachmentsDrop', [{ agentId: 'x', paths: ['/etc/passwd'], extra: 1 }]));
+  assert.equal(bad.ok, false);
+  fs.rmSync(picks);
+  const rm = await page.evaluate(async (id) => {
+    const f = (globalThis as any).friendship;
+    const list = (await f.invoke('projectFilesList', [id])).value.files as { name: string }[];
+    for (const x of list) await f.invoke('projectFilesRemove', [{ projectId: id, name: x.name, confirm: true }]);
+    return list.length;
+  }, projectId);
+  assert.ok(rm > 0);
+  await page.locator('.side .nav', { hasText: 'sample' }).click();
 }
 
 // ---- Project Branches settings (protected branches and pre-approved merge targets) ----

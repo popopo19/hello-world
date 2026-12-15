@@ -247,6 +247,21 @@ export interface Call {
 }
 /** due = tell the caller now. later = the user stopped it, so mention it next time they talk. given = told. */
 export type CallReport = 'due' | 'later' | 'given';
+/** Files attached to one chat message: read-only for that message only. */
+export const ATTACH_MAX_FILES = 5;
+export const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
+/** The last line of a task that had files attached: this, then a JSON array of the file names. */
+export const ATTACHED_PREFIX = 'Attached files (read-only, this message only): ';
+export interface StagedAttachment { id: string; name: string; size: number }
+/** What a task's text says was attached, for the window to show as chips. null = nothing. */
+export function parseAttached(input: string): { text: string; names: string[] } | null {
+  const i = input.lastIndexOf(`\n\n${ATTACHED_PREFIX}`);
+  if (i < 0) return null;
+  try {
+    const names: unknown = JSON.parse(input.slice(i + 2 + ATTACHED_PREFIX.length));
+    return Array.isArray(names) && names.every((n) => typeof n === 'string') ? { text: input.slice(0, i), names: names as string[] } : null;
+  } catch { return null; }
+}
 /** Starts a message the app sends an agent, so the window can tell it from the user's. */
 export const REPORT_PREFIX = 'Automatic report, not from the user: ';
 

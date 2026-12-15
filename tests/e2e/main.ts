@@ -16,6 +16,11 @@ class ScriptedAgent implements RuntimeAdapter {
   async *run(input: string, c: RuntimeContext, resumed?: string): AsyncGenerator<RuntimeEvent> {
     // The project doc, memory and news come before the task.
     const task = input.includes(REPORT_PREFIX) ? 'report' : input.includes('another agent on this project') ? 'answer' : input.trim().split('\n').at(-1)!;
+    // Files attached to the message: record what the agent could read, to check against after the run.
+    if (input.includes('The user attached these files to this message.')) {
+      const seen = (c.readPaths ?? []).filter((r) => r.path.includes('/attachments/runs/')).flatMap((r) => (r.kind === 'folder' ? fs.readdirSync(r.path).map((n) => [n, fs.readFileSync(path.join(r.path, n), 'utf8')]) : []));
+      fs.writeFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'e2e-attach-seen.json'), JSON.stringify({ seen, mentioned: input.includes('/attachments/runs/') }));
+    }
     yield { type: 'session', sessionId: resumed ?? 'e2e-session' };
     yield { type: 'text', text: resumed ? 'Picking up where I left off.' : 'Starting.' };
     if (task === 'markdown') {

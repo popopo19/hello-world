@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Approvals } from './approvals';
+import { Attachments } from './attachments';
+import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls } from './calls';
 import { emptyDoc } from './context/doc';
@@ -65,6 +67,8 @@ interface ActiveRun {
   finished: Promise<Run>;
   /** The run this one interrupted. */
   parent?: ActiveRun;
+  /** Tells the agent where the files attached to this message are. */
+  attachNote?: string;
 }
 
 export interface OrchestratorOptions {
@@ -97,6 +101,7 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly gate: PermissionGate;
   /** Extra read access (read-only folders and files), per agent. Only the user changes them. */
   readonly readGrants: ReadGrants;
+  readonly attachments: Attachments;
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
@@ -132,6 +137,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.questions = new Questions(this.store, this.approvals);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
+    this.attachments = new Attachments(this.store, opts.dataDir, this.projectFiles, this.readGrants);
     this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);
     this.calls = new Calls(this, this.store, this.approvals, this.settings);
     this.runtimes = opts.runtimes ?? {
@@ -758,14 +764,15 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** Starts a run and returns at once. Pass resumeRunId to continue an earlier run's session. */
-  startRun(instanceId: string, input: string, resumeRunId?: string, expectedMs?: number): { run: Run; finished: Promise<Run> } {
+  startRun(instanceId: string, input: string, resumeRunId?: string, expectedMs?: number, attachmentIds: string[] = []): { run: Run; finished: Promise<Run> } {
     const instance = this.store.getInstance(instanceId);
+    if (attachmentIds.length) this.attachments.check(instanceId, attachmentIds);
     if (this.active.has(instanceId)) throw new Error(`${instance.name} is busy.`);
     if (instance.status === 'paused') throw new Error(`${instance.name} is paused.`);
     const previous = resumeRunId ? this.store.getRun(resumeRunId) : undefined;
     if (previous && (previous.instanceId !== instanceId || !previous.sessionId)) throw new Error('That run cannot be resumed.');
     const missed = this.calls.missed(instanceId);
-    const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text });
+    const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text, attachmentIds });
     missed?.given();
     return { run: entry.run, finished: entry.finished };
   }
@@ -816,7 +823,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.db.close();
   }
 
-  private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string }): ActiveRun {
+  private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string; attachmentIds?: string[] }): ActiveRun {
     if (instance.projectId && this.deletingProjects.has(instance.projectId)) throw new Error('This project is being deleted.');
     // Every team in a deleted subtree is marked, so the agent's own team is enough to check.
     if (instance.teamId && this.orgTeams.isTeamDeleting(instance.teamId)) throw new Error(`${instance.name}'s team is being deleted.`);
@@ -834,12 +841,19 @@ export class Orchestrator extends EventEmitter<Events> {
       throw new Error(`${caps.label} cannot ask before each action, so it only runs if you allow: ${lacking.map((c) => c.replaceAll('_', ' ')).join(', ')}.`);
     }
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
+    // Files attached to this message: the run's input names them (the window shows them); the agent is also told where they are.
+    const attach = o.attachmentIds?.length ? this.attachments.check(instance.id, o.attachmentIds).map((f) => f.name) : null;
+    const shownInput = attach ? `${input}\n\n${ATTACHED_PREFIX}${JSON.stringify(attach)}` : input;
     const entry: ActiveRun = {
-      run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
+      run: this.store.createRun(instance.id, template, shownInput, expectedMs), instance, template,
       abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, waived: new Set<string>(),
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
+    if (attach) {
+      entry.attachNote = this.attachments.take(instance.id, entry.run.id, o.attachmentIds!).note;
+      this.store.audit({ instanceId: instance.id, runId: entry.run.id, action: 'files attached to a message', outcome: 'allowed', detail: `By the user, read-only for this message only: ${attach.join(', ')}` });
+    }
     this.active.set(instance.id, entry);
     this.setStatus(instance.id, 'running');
     this.startTimer(entry);
@@ -852,7 +866,7 @@ export class Orchestrator extends EventEmitter<Events> {
     let result: Done | undefined;
     let error: string | null = null;
     try {
-      let next = { message: this.context(instance, run.input) + missed + run.input, sessionId: entry.sessionId };
+      let next = { message: this.context(instance, run.input) + missed + run.input + (entry.attachNote ?? ''), sessionId: entry.sessionId };
       let stalled = 0;
       for (;;) {
         while (entry.interruptions.length && !abort.signal.aborted) await entry.interruptions.shift()!.run();
@@ -889,6 +903,7 @@ export class Orchestrator extends EventEmitter<Events> {
       error = (e as Error).message;
     }
     clearTimeout(entry.timer);
+    if (entry.attachNote) this.attachments.release(run.id); // access to the attached files ends with the message
     for (const i of entry.interruptions) i.reject(new Error(`${instance.name} was stopped.`));
     error ??= result?.error ?? (result ? null : 'The runtime stopped without a result.');
     const status = abort.signal.aborted ? 'cancelled' : result?.ok && !error ? 'succeeded' : 'failed';
