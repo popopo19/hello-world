@@ -57,13 +57,13 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
   return (
     <div className="team-row" style={{ paddingLeft: depth * 14 }}>
       <div className="row">
-        <button type="button" className="chev" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${team.name}`} aria-expanded={expanded} onClick={onToggle}>{expanded ? '▾' : '▸'}</button>
         <button type="button" className="item" aria-label={`Team ${team.name}`} aria-current={selected} aria-haspopup="menu" aria-expanded={open}
           onClick={onSelect}
           onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setOpen(true); } }}
           onContextMenu={(e) => { e.preventDefault(); setOpen(true); }}>
           <b className="clip">{team.name}</b>
         </button>
+        <button type="button" className="chev" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${team.name}`} aria-expanded={expanded} onClick={onToggle}>{expanded ? '▾' : '▸'}</button>
       </div>
       <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); wrap.current?.parentElement?.querySelector<HTMLElement>('.item')?.focus(); } }}>
         {open && (

@@ -32,7 +32,6 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const orgTeams = useOrgTeams(project.id);
   const teams = orgTeams ?? [];
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
-  const teamName = (a: AgentInstance) => (a.teamId ? teams.find((t) => t.id === a.teamId)?.name : 'No team');
   // A team selection whose team is gone (or never existed) counts as no selection.
   const sel = selected?.startsWith('team:') && orgTeams && !teamSel ? undefined : selected;
   const [skipped, setSkipped] = useState<string[] | null>(null);
@@ -59,8 +58,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
         aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
         onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
-        <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-        <small className="clip">{a.templateConfig.name}{teamName(a) ? ` · ${teamName(a)}` : ''}</small>
+        <span className="row"><b className="clip agent-name">{a.name}</b><Status agent={a} /></span>
       </button>
       <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} onMove={() => { setMenuFor(null); setMovingAgent(a); }} />
     </ReorderRow>

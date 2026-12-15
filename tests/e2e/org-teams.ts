@@ -59,7 +59,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await row('orgs').waitFor();
   assert.equal(await button('Teams').count(), 0);
   assert.equal(await page.locator('.side [role=tree], .side .team-tree').count(), 0);
-  assert.ok((await page.locator('.item', { hasText: 'Newcomer' }).first().boundingBox())!.x > (await page.getByRole('button', { name: 'Collapse orgs', exact: true }).boundingBox())!.x);
+  assert.ok((await page.locator('.item', { hasText: 'Newcomer' }).first().boundingBox())!.x < (await page.getByRole('button', { name: 'Collapse orgs', exact: true }).boundingBox())!.x); // the chevron sits at the right end of the team row
   // Toggle: collapsing the team hides its agents; expanding shows them again.
   await page.getByRole('button', { name: 'Collapse orgs', exact: true }).click();
   await page.locator('.item', { hasText: 'Newcomer' }).first().waitFor({ state: 'hidden' });
