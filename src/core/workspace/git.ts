@@ -47,6 +47,12 @@ export function git(args: string[], opts: { cwd: string; input?: string; env?: R
 
 export interface Identity { name: string; email: string }
 
+/**
+ * The repository an agent works against: a Project whose repoPath, defaultBranch, protectedBranches and mergeTargets are those of the agent's
+ * team (or, for a floating agent, its own repository). `teamSlug` is set for every team except the project's root team (see Workspaces.create).
+ */
+export type RepoView = Project & { teamId: string | null; teamSlug?: string };
+
 export const agentIdentity = (name: string): Identity =>
   ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}@friendship.invalid` });
 
@@ -125,13 +131,19 @@ export class Workspaces {
     return { path, branches, current: branches.includes(current) ? current : branches[0]! };
   }
 
-  async create(project: Project, agentName: string): Promise<Tree> {
-    const refs = await git(['for-each-ref', '--format=%(refname)', `refs/heads/agents/${project.slug}/`], { cwd: project.repoPath });
+  /**
+   * A new worktree and branch in the repository `project` names (for an agent: the view from store.repoFor, so its team's or its own repo).
+   * Branch names: the project's first (root) team and floating agents keep `agents/<project>/<agent>`; any other team uses
+   * `agents/<project>/<team>.t/<agent>`. Slugs never contain a dot, so a team part can never equal an agent's name.
+   */
+  async create(project: Project | RepoView, agentName: string): Promise<Tree> {
+    const sub = 'teamSlug' in project && project.teamSlug ? `${project.teamSlug}.t/` : '';
+    const refs = await git(['for-each-ref', '--format=%(refname)', `refs/heads/agents/${project.slug}/${sub}`], { cwd: project.repoPath });
     const branches = new Set(refs.split('\n'));
-    const dir = (slug: string) => path.join(this.root, project.slug, slug);
+    const dir = (slug: string) => path.join(this.root, project.slug, ...(sub ? [sub.slice(0, -1)] : []), slug);
     // Deleting an agent keeps its branch, so a reused name gets a fresh one.
-    const slug = uniqueSlug(agentName, (s) => branches.has(`refs/heads/agents/${project.slug}/${s}`) || fs.existsSync(dir(s)));
-    const branch = `agents/${project.slug}/${slug}`;
+    const slug = uniqueSlug(agentName, (s) => branches.has(`refs/heads/agents/${project.slug}/${sub}${s}`) || fs.existsSync(dir(s)));
+    const branch = `agents/${project.slug}/${sub}${slug}`;
     fs.mkdirSync(path.dirname(dir(slug)), { recursive: true, mode: 0o700 });
     await git(['worktree', 'add', '--no-track', '-b', branch, dir(slug), `refs/heads/${project.defaultBranch}`], { cwd: project.repoPath });
     const worktreePath = fs.realpathSync(dir(slug));
@@ -343,6 +355,15 @@ export class Workspaces {
       await inTree(t, ['rebase', '--abort']).catch(() => {});
       throw new Error(`Could not update from ${project.defaultBranch}; nothing was changed. ${(e as Error).message}`);
     }
+  }
+
+  /** Deletes one agent branch (never main, master, the default or a protected branch, and only names under agents/). Missing is fine. */
+  async deleteBranch(project: Project, branch: string): Promise<boolean> {
+    if (!branch.startsWith('agents/') || protectedBranches(project).includes(branch)) throw new Error(`${branch} is not an agent branch; it was not deleted.`);
+    const there = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: project.repoPath }).then(() => true, () => false);
+    if (!there) return false;
+    await git(['branch', '-D', '--', branch], { cwd: project.repoPath });
+    return true;
   }
 
   /** Removes the worktree and keeps the branch. Refuses to lose uncommitted work unless told to. */

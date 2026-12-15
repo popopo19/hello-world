@@ -13,6 +13,24 @@ export interface OrgTeamsDeps {
   inspectRepo?(repoPath: string, defaultBranch?: string): Promise<{ path: string; defaultBranch: string }>;
   /** True while the agent has a live run or is paused (the orchestrator's isBusy). The stored status is checked too. */
   isBusy?(instanceId: string): boolean;
+  /** Unmerged commits and uncommitted files of the agent's current worktree (the orchestrator's git check). Default: nothing to lose. */
+  assessMove?(instanceId: string): Promise<MoveLoss>;
+  /** Makes the agent's fresh worktree and branch in the target repository, points the record at it, then removes the old worktree and branch. */
+  relocate?(instanceId: string, to: { teamId: string | null; repoPath: string | null; defaultBranch: string | null }, loss: MoveLoss): Promise<void>;
+}
+
+/** What a move would throw away. */
+export interface MoveLoss { ahead: number; dirty: boolean }
+export function describeLoss(l: MoveLoss): string {
+  return [l.ahead && `${l.ahead} commit${l.ahead === 1 ? '' : 's'} not yet merged`, l.dirty && 'uncommitted changes'].filter(Boolean).join(' and ');
+}
+/** Thrown when a move would lose work and the user has not confirmed. `loss` says what; send the request again with confirmLoss: true to go on. */
+export class MoveNeedsConfirmation extends Error {
+  constructor(agent: string, readonly loss: MoveLoss) {
+    super(`Moving would lose work: ${agent} has ${describeLoss(loss)} on its current branch (loss: ${loss.ahead} commit${loss.ahead === 1 ? '' : 's'} ahead, ${loss.dirty ? 'uncommitted changes' : 'no uncommitted changes'}). Moving gives it a fresh branch in the new repository and removes the old branch and worktree. Merge or copy the work first, or confirm to discard it.`);
+    this.name = 'MoveNeedsConfirmation';
+  }
+  toJSON() { return { name: this.name, message: this.message, loss: this.loss }; }
 }
 
 export const MAX_TEAM_NAME = 100;
@@ -104,12 +122,32 @@ export class OrgTeams {
     for (const r of this.all(`SELECT name, worktree_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL`)) {
       owners.push({ path: r.worktree_path, owner: `the standalone agent ${r.name}` });
     }
+    // Folders promised to a floating agent that is still being placed or moved (not in the database yet).
+    for (const [, r] of this.reserved) if (r.agent !== o.forAgent) owners.push({ path: r.folder, owner: 'a floating agent being set up' });
     for (const x of owners) {
       if (x.path && related(mine, normalisePath(x.path))) {
         throw new Error(`That folder overlaps ${x.owner} (${x.path}). Each team and each floating agent needs its own folder, not inside or around another one.`);
       }
     }
     return mine;
+  }
+
+  /** For a floating agent's own repository: throws if the folder overlaps a team, project, another floating agent or a standalone agent. Returns the normalised folder. */
+  checkAgentFolder(folder: string, projectId: string, forAgent: string): string {
+    return this.checkFolder(folder, { projectId, forAgent });
+  }
+
+  /** Folders held by floating agents that are being added or moved, until their record is written (in memory only). */
+  private readonly reserved = new Map<symbol, { folder: string; agent: string }>();
+  /**
+   * Checks the folder and, in the same synchronous step, holds it so a concurrent add or move cannot take it too.
+   * Call `release()` when the agent's record has been written or the attempt failed.
+   */
+  reserveAgentFolder(folder: string, projectId: string, forAgent: string): { folder: string; release: () => void } {
+    const mine = this.checkFolder(folder, { projectId, forAgent });
+    const key = Symbol('reservation');
+    this.reserved.set(key, { folder: mine, agent: forAgent });
+    return { folder: mine, release: () => { this.reserved.delete(key); } };
   }
 
   private async repo(repoPath: string, branch?: string): Promise<{ path: string; defaultBranch: string }> {
@@ -185,9 +223,7 @@ export class OrgTeams {
   async delete(id: string, opts: { confirm: true }): Promise<OrgDeletePreview> {
     if (!opts || (opts as { confirm: unknown }).confirm !== true) throw new Error('Deleting a team needs the user to confirm.');
     const team = this.get(id);
-    if (team.parentTeamId === null && this.all('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL', team.projectId).length === 1) {
-      throw new Error('A project needs at least one top-level team. Add another one first, or delete the whole project instead.');
-    }
+    // (Phase 2: deleting a project's last top-level team is allowed. A project with no teams is valid; teams can be created again.)
     const preview = this.deletePreview(id);
     for (const a of preview.agents) {
       const status = this.one('SELECT status FROM agent_instances WHERE id = ?', a.instanceId)?.status;
@@ -232,25 +268,55 @@ export class OrgTeams {
     }
   }
 
-  /** teamId null = floating: needs its own `repoPath`, which no team, project or other agent may share, contain or sit inside. */
-  async moveAgent(instanceId: string, teamId: string | null, repoPath?: string): Promise<{ instanceId: string; projectId: string; teamId: string | null; repoPath: string | null }> {
+  /**
+   * What moving this agent would lose: commits on its branch that are not in its team's default branch, and uncommitted files.
+   * The old worktree and branch are removed by a move; nothing else is touched.
+   */
+  async previewMoveAgent(instanceId: string): Promise<MoveLoss> {
+    const r = await this.deps.assessMove?.(instanceId);
+    return { ahead: r?.ahead ?? 0, dirty: r?.dirty ?? false };
+  }
+
+  /**
+   * teamId null = floating: needs its own `repoPath`, which no team, project or other agent may share, contain or sit inside.
+   * Refused while the agent is running or paused. The agent gets a fresh worktree and branch in the new repository and the old worktree
+   * and branch are removed (the old repository and folder never are). If the old branch has commits that were never merged, or the old
+   * worktree has uncommitted files, nothing happens unless `confirmLoss` is true; the refusal is a MoveNeedsConfirmation saying what would be lost.
+   */
+  async moveAgent(instanceId: string, teamId: string | null, repoPath?: string, opts: { confirmLoss?: boolean } = {}):
+    Promise<{ instanceId: string; projectId: string; teamId: string | null; repoPath: string | null }> {
     const inst = this.store.getInstance(instanceId);
     if (inst.folderKind) throw new Error(`${inst.name} is a standalone agent; it has no team.`);
     if (this.deps.isBusy?.(instanceId) || inst.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
     let folder: string | null = null;
+    let branch: string | null = null;
+    let release = () => {};
+    try {
     if (teamId !== null) {
       if (this.get(teamId).projectId !== inst.projectId) throw new Error('An agent can only move to a team in its own project.');
       if (this.deleting.has(teamId)) throw new Error('That team is being deleted.');
+      if (inst.teamId === teamId) return { instanceId, projectId: inst.projectId, teamId, repoPath: null };
     } else {
       if (!repoPath || !repoPath.trim()) throw new Error('A floating agent needs its own repository folder.');
       const repo = await this.repo(repoPath);
       const now = this.store.getInstance(instanceId);
       if (this.deps.isBusy?.(instanceId) || now.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
-      folder = this.checkFolder(repo.path, { projectId: inst.projectId, forAgent: instanceId });
+      const held = this.reserveAgentFolder(repo.path, inst.projectId, instanceId);
+      release = held.release;
+      folder = held.folder;
+      branch = repo.defaultBranch;
     }
-    this.db.prepare('UPDATE agent_instances SET team_id = ?, repo_path = ? WHERE id = ?').run(teamId, folder, instanceId);
+    const loss = await this.previewMoveAgent(instanceId);
+    if ((loss.ahead || loss.dirty) && opts.confirmLoss !== true) throw new MoveNeedsConfirmation(inst.name, loss);
+    if (this.deps.relocate) {
+      await this.deps.relocate(instanceId, { teamId, repoPath: folder, defaultBranch: branch }, loss);
+    } else {
+      this.db.prepare('UPDATE agent_instances SET team_id = ?, repo_path = ?, repo_default_branch = ? WHERE id = ?').run(teamId, folder, branch, instanceId);
+    }
     this.store.audit({ instanceId, runId: null, action: 'agent moved', outcome: 'allowed',
-      detail: `By the user. ${inst.name} moved to ${teamId ? `team ${this.get(teamId).name}` : `floating, folder ${folder}`}. Its worktree is unchanged.` });
+      detail: `By the user. ${inst.name} moved to ${teamId ? `team ${this.get(teamId).name}` : `floating, folder ${folder}`}. ` +
+        `${this.deps.relocate ? 'It got a fresh worktree and branch; the old ones were removed' : 'Its worktree is unchanged'}${loss.ahead || loss.dirty ? ` (discarded, as confirmed: ${describeLoss(loss)})` : ''}.` });
     return { instanceId, projectId: inst.projectId, teamId, repoPath: folder };
+    } finally { release(); }
   }
 }

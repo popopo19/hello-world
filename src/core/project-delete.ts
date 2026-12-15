@@ -37,7 +37,24 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
   const all = (sql: string, ...a: unknown[]) => db.prepare(sql).all(...a) as Record<string, any>[];
 
   // Everything the disk and git steps need is read first, so they can run after the database is done.
-  const instances = all('SELECT id, name, status, worktree_path, branch, deleted_at FROM agent_instances WHERE project_id = ?', projectId);
+  const instances = all('SELECT id, name, status, worktree_path, branch, deleted_at, team_id, repo_path, repo_default_branch FROM agent_instances WHERE project_id = ?', projectId);
+  // The repositories this project's agents work in: each team's folder and a floating agent's own, plus the project's legacy folder.
+  // Read now: the team rows go with the database step.
+  const teamRows = new Map(all('SELECT id, repo_path, default_branch, protected_branches FROM org_teams WHERE project_id = ?', projectId).map((t) => [t.id as string, t]));
+  const repos = new Map<string, { path: string; protectedNames: Set<string>; branches: Set<string> }>();
+  const repoOf = (p: string, extraProtected: string[]) => {
+    let r = repos.get(p);
+    if (!r) repos.set(p, (r = { path: p, protectedNames: new Set(['main', 'master']), branches: new Set() }));
+    for (const b of extraProtected) r.protectedNames.add(b);
+    return r;
+  };
+  repoOf(project.repoPath, [project.defaultBranch, ...project.protectedBranches]);
+  for (const t of teamRows.values()) repoOf(t.repo_path, [t.default_branch, ...JSON.parse(t.protected_branches ?? '[]')]);
+  for (const i of instances) {
+    const t = i.team_id ? teamRows.get(i.team_id) : undefined;
+    const r = t ? repoOf(t.repo_path, []) : i.repo_path ? repoOf(i.repo_path, i.repo_default_branch ? [i.repo_default_branch] : []) : repoOf(project.repoPath, []);
+    if (i.branch) r.branches.add(String(i.branch));
+  }
   const slug = project.slug;
   const busyCheck = () => {
     for (const i of instances) {
@@ -122,26 +139,29 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
   } catch (e) { skipped.push(`Worktrees were not removed: ${(e as Error).message}`); }
 
   // Git: forget the removed worktrees, then delete exactly this project's recorded agent branches. Never the repo folder.
-  const repoOk = project.repoPath && fs.existsSync(path.join(project.repoPath, '.git'));
-  if (!repoOk) {
-    skipped.push(`The repository folder ${project.repoPath} is missing or moved, so its agent branches were not deleted.`);
-  } else {
-    const protectedNames = new Set(['main', 'master', project.defaultBranch, ...project.protectedBranches]);
+  // Every repository involved is cleaned the same way: only this project's recorded agent branches, in that repository.
+  for (const repo of repos.values()) {
+    const repoOk = repo.path && fs.existsSync(path.join(repo.path, '.git'));
+    if (!repoOk) {
+      if (repo.branches.size || repo.path === project.repoPath) skipped.push(`The repository folder ${repo.path} is missing or moved, so its agent branches were not deleted.`);
+      continue;
+    }
     const prefix = `agents/${slug}/`;
-    const wanted = [...new Set(instances.map((i) => String(i.branch)))].filter(
-      (b) => b.startsWith(prefix) && !protectedNames.has(b) && /^agents\/[a-z0-9-]+\/[a-z0-9]+(-[a-z0-9]+)*$/.test(b));
+    // agents/<project>/<agent> or agents/<project>/<team>.t/<agent>
+    const wanted = [...repo.branches].filter(
+      (b) => b.startsWith(prefix) && !repo.protectedNames.has(b) && /^agents\/[a-z0-9-]+\/([a-z0-9]+(-[a-z0-9]+)*\.t\/)?[a-z0-9]+(-[a-z0-9]+)*$/.test(b));
     try {
-      await git(['worktree', 'prune'], { cwd: project.repoPath });
+      await git(['worktree', 'prune'], { cwd: repo.path });
       for (const b of wanted) {
         try {
-          await git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], { cwd: project.repoPath });
+          await git(['rev-parse', '--verify', '--quiet', `refs/heads/${b}`], { cwd: repo.path });
         } catch { continue; } // already gone
         try {
-          await git(['branch', '-D', '--', b], { cwd: project.repoPath });
+          await git(['branch', '-D', '--', b], { cwd: repo.path });
           result.branchesDeleted.push(b);
         } catch (e) { skipped.push(`Branch ${b} was not deleted: ${(e as Error).message}`); }
       }
-    } catch (e) { skipped.push(`Git could not be used in ${project.repoPath}: ${(e as Error).message}`); }
+    } catch (e) { skipped.push(`Git could not be used in ${repo.path}: ${(e as Error).message}`); }
   }
 
   // Files copies (exactly <data dir>/projects/<id>).

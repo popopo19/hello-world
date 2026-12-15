@@ -167,7 +167,7 @@ export class PermissionGate {
 
   private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>): PathCheck {
     // A standalone agent has no project folder to read: only its own folder.
-    const shared = instance.folderKind ? null : projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath);
+    const shared = instance.folderKind ? null : projectFolder(this.store.repoFor(instance).repoPath, instance.worktreePath);
     // Read-only grants chosen by the user for this agent, checked fresh on every action.
     return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id));
   }
