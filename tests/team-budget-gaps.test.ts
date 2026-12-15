@@ -21,7 +21,8 @@ class TripsFirst extends FakeRuntime {
 
 describe('runtime trips over budget before any level is used up', () => {
   it('only a team budget applies: asks about the tightest level and does not throw', async () => {
-    const s = await setup({ runtime: () => new TripsFirst() });
+    const rt = new TripsFirst();
+    const s = await setup({ runtime: () => rt });
     const root = s.app.orgTeams.list(s.project.id)[0]!;
     const A = await s.app.orgTeams.create({ projectId: s.project.id, parentTeamId: root.id, name: 'A', repoPath: makeRepo(path.join(s.dir, 'A')) });
     await s.app.orgTeams.moveAgent(s.agent.id, A.id);
@@ -39,6 +40,9 @@ describe('usage_records team backfill migration', () => {
     const db = new Database(':memory:');
     migrate(db, MIGRATIONS.slice(0, -1));
     const ins = (sql: string, ...a: unknown[]) => db.prepare(sql).run(...a);
+    ins("INSERT INTO agent_templates (id, current_version) VALUES ('t', 1)");
+    ins("INSERT INTO template_versions (template_id, version, config, created_at) VALUES ('t', 1, '{}', 1)");
+    ins("INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p', 'P', 'p', '/r', 'main', 1)");
     ins("INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES ('root','p',NULL,'Root','/r','main',1)");
     ins("INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES ('mid','p','root','Mid','/m','main',1)");
     ins("INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES ('leaf','p','mid','Leaf','/l','main',1)");
