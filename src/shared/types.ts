@@ -281,6 +281,8 @@ export interface Todo {
   done: boolean; status: TodoStatus; createdAt: number; completedAt: number | null;
   /** The agent that last changed it, or null when the user did. */
   lastChangedByAgent: string | null;
+  /** Optional free-text label (max 40 characters), set in the window only. Empty when none. Shown as plain text. */
+  subcategory: string;
 }
 /** Files the user keeps for one project, in an app-owned folder (not in the repo). Agents reach them only through gated tools. */
 export interface ProjectFileInfo {

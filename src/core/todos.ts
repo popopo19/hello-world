@@ -4,6 +4,9 @@ import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME, type Todo, type TodoColumn } fr
 /** The limits for a to-do's text. The window and the agent tools share them. */
 export const todoTitle = z.string().trim().min(1).max(200);
 export const todoDetails = z.string().max(5000);
+/** A task's optional subcategory: free plain text, trimmed, at most 40 characters (empty = none). Window only. */
+export const MAX_TODO_SUBCATEGORY = 40;
+export const todoSubcategory = z.string().trim().max(MAX_TODO_SUBCATEGORY);
 /** A column id: a built-in one ('open', 'in_progress', 'done') or a custom column's id. The store checks it exists in the project. */
 export const todoStatus = z.string().min(1).max(100);
 /** Same, for tools that order a column: Completed is ordered by time, so it is refused later with a clear message. */
@@ -15,8 +18,8 @@ export const columnName = z.string().trim().min(1).max(MAX_TODO_COLUMN_NAME).reg
 const id = z.string().min(1).max(100);
 export const todoSchemas = {
   list: z.tuple([id]),
-  add: z.tuple([z.strictObject({ projectId: id, title: todoTitle, details: todoDetails.optional() })]),
-  edit: z.tuple([z.strictObject({ id, title: todoTitle, details: todoDetails })]),
+  add: z.tuple([z.strictObject({ projectId: id, title: todoTitle, details: todoDetails.optional(), subcategory: todoSubcategory.optional() })]),
+  edit: z.tuple([z.strictObject({ id, title: todoTitle, details: todoDetails, subcategory: todoSubcategory.optional() })]),
   delete: z.tuple([z.strictObject({ id, confirm: z.literal(true) })]),
   reorder: z.tuple([z.strictObject({ projectId: id, ids: z.array(id).max(5000), status: todoColumn.optional() })]),
   move: z.tuple([z.strictObject({ id, status: todoStatus })]),

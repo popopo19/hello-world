@@ -533,6 +533,7 @@ export class Store {
     return {
       id: r.id, projectId: r.project_id, title: r.title, details: r.details, position: r.position, done: r.status === 'done', status: r.status,
       createdAt: r.created_at, completedAt: r.completed_at, lastChangedByAgent: r.last_changed_agent ?? null,
+      subcategory: r.subcategory ?? '',
     };
   }
   private nextTodoPosition(projectId: string, status: TodoStatus): number {
@@ -606,17 +607,18 @@ export class Store {
     if (!r) throw new Error('That task no longer exists.');
     return this.todoFrom(r);
   }
-  addTodo(projectId: string, title: string, details = '', by: string | null = null): Todo {
+  addTodo(projectId: string, title: string, details = '', by: string | null = null, subcategory = ''): Todo {
     const count = (this.one('SELECT COUNT(*) AS n FROM todos WHERE project_id = ?', projectId) as { n: number }).n;
     if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} tasks. Delete some to add more.`);
     const id = randomUUID();
-    this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent) VALUES (?,?,?,?,?,0,?,NULL,?,?)',
-      id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by);
+    this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent, subcategory) VALUES (?,?,?,?,?,0,?,NULL,?,?,?)',
+      id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by, subcategory);
     return this.getTodo(id);
   }
-  editTodo(id: string, title: string, details: string, by: string | null = null): Todo {
-    this.getTodo(id);
-    this.exec('UPDATE todos SET title = ?, details = ?, last_changed_agent = ? WHERE id = ?', title, details, by, id);
+  editTodo(id: string, title: string, details: string, by: string | null = null, subcategory?: string): Todo {
+    const old = this.getTodo(id);
+    // Left out (agents, or a window call without it) keeps the current subcategory.
+    this.exec('UPDATE todos SET title = ?, details = ?, last_changed_agent = ?, subcategory = ? WHERE id = ?', title, details, by, subcategory ?? old.subcategory, id);
     return this.getTodo(id);
   }
   deleteTodo(id: string): void {

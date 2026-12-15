@@ -531,3 +531,6 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .md .codeblock .copy { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--soft); border-radius: var(--r-sm); }
 .md .codeblock .copy:hover { color: var(--ink); }
 .md .codeblock .copy .ico { color: inherit; }
+
+/* Task subcategory label: plain text under the card title. */
+.todo-subcategory { color: var(--soft); overflow-wrap: anywhere; }

@@ -23,6 +23,7 @@ export function Todos({ project }: { project: Project }) {
   const { busy, act } = useAction();
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
+  const [subcategory, setSubcategory] = useState('');
   const [newCol, setNewCol] = useState('');
   const [editing, setEditing] = useState<Todo | null>(null);
   const [deleting, setDeleting] = useState<Todo | null>(null);
@@ -126,13 +127,14 @@ export function Todos({ project }: { project: Project }) {
           e.preventDefault();
           setError('');
           void run(async () => {
-            await api.todoAdd({ projectId: project.id, title: title.trim(), details });
-            setTitle(''); setDetails('');
+            await api.todoAdd({ projectId: project.id, title: title.trim(), details, subcategory: subcategory.trim() });
+            setTitle(''); setDetails(''); setSubcategory('');
             setExpandedCols((s) => new Set(s).add('open')); // a new card goes to the bottom of Open: do not hide it
           });
         }}>
           <input aria-label="Task title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea aria-label="Task details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
+          <input aria-label="Subcategory" placeholder="Subcategory (optional)" maxLength={40} value={subcategory} onChange={(e) => setSubcategory(e.target.value)} />
           <div className="actions">
             <button className="primary" disabled={busy || !title.trim()}>Add task</button>
           </div>
@@ -340,6 +342,7 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, column
           <b className="todo-title">{t.title}</b>
           <CardMenu todo={t} busy={busy} onEdit={onEdit} onDelete={onDelete} />
         </div>
+        {t.subcategory && <small className="todo-subcategory">{t.subcategory}</small>}
         {t.details && <Details todo={t} />}
         {status === 'done' && <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>}
         {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
@@ -476,6 +479,7 @@ function PopMenu({ busy, btnLabel, menuLabel, dataAttr, btnClass, items: menuIte
 function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: TodoColumn[]; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(todo.title);
   const [details, setDetails] = useState(todo.details);
+  const [subcategory, setSubcategory] = useState(todo.subcategory);
   const [status, setStatus] = useState<TodoStatus>(todo.status);
   const [error, setError] = useState('');
   const { busy, act } = useAction();
@@ -485,7 +489,7 @@ function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: To
         e.preventDefault();
         setError('');
         void act(async () => {
-          try { await api.todoEdit({ id: todo.id, title: title.trim(), details }); }
+          try { await api.todoEdit({ id: todo.id, title: title.trim(), details, subcategory: subcategory.trim() }); }
           catch (err) { setError((err as Error).message); return; } // keep the dialog open so nothing typed is lost
           try { if (status !== todo.status) await api.todoMove({ id: todo.id, status }); }
           finally { onSaved(); } // text is saved; the list reloads, so it shows what was really saved
@@ -493,6 +497,7 @@ function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: To
       }}>
         <label className="field"><span>Title</span><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={5} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
+        <label className="field"><span>Subcategory</span><input maxLength={40} placeholder="Optional" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} /></label>
         <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value)}><StatusOptions columns={columns} /></select></label>
         {error && <div className="reorder-error" role="alert">{error}</div>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Save</button></div>
