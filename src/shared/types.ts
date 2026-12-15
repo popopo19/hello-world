@@ -287,6 +287,14 @@ export interface ProjectFileInfo {
   createdAt: number; updatedAt: number;
 }
 export interface ProjectFileLimits { maxFileBytes: number; maxTotalBytes: number; maxFiles: number }
+/** State of the file copy of the project doc (.friendship/PROJECT.md). conflict: changed outside the app, nothing written. blocked: not a plain file. */
+export interface DocFileStatus {
+  state: 'synced' | 'conflict' | 'blocked';
+  /** Not committed yet (or differs from the commit). */
+  uncommitted: boolean;
+  /** Only for a conflict: what the file holds now. */
+  fileContent?: string;
+}
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
   /** For a standalone agent this matches no project: use `standalone`. */

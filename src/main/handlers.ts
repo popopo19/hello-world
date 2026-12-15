@@ -269,10 +269,17 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     projectFilesRead: (...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
-    saveDoc: (id, startedFrom, content, reason) => {
+    saveDoc: async (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');
       store.setDoc(id, z.string().parse(content), 'User', z.string().parse(reason).trim() || 'Edited in the app.');
+      await app.syncDoc(id);
       opts.changed();
+    },
+    docFileStatus: async (id) => (await app.syncDoc(real(id))) ?? { state: 'blocked', uncommitted: false },
+    docFileResolve: async (id, use) => {
+      const status = await app.docFile.resolve(real(id), z.enum(['file', 'app']).parse(use));
+      opts.changed();
+      return status;
     },
     publishDoc: (id) => app.publishDoc(str.parse(id)),
     usage: () => store.usageRows(),

@@ -52,7 +52,7 @@ describe('built-in runtime', () => {
     fs.writeFileSync(path.join(repo, 'new.txt'), 'fresh');
     await t.go();
     const [list, read, write] = t.seen[1].messages.filter((m: any) => m.role === 'tool').map((m: any) => m.content);
-    expect(list.split('\n').sort()).toEqual([`${repo}/a.txt`, `${repo}/new.txt`]);
+    expect(list.split('\n').sort()).toEqual([`${repo}/.friendship/PROJECT.md`, `${repo}/a.txt`, `${repo}/new.txt`]);
     expect(read).toBe('fresh');
     expect(write).toContain('only read');
     expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('fresh');

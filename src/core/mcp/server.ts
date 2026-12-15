@@ -324,6 +324,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         ? addDecision(doc, { what: a.content, why: a.reason, who: instance.name, date: new Date().toISOString().slice(0, 10) })
         : replaceSection(doc, a.section, a.content);
       app.store.setDoc(project.id, next, instance.name, a.reason);
+      await app.syncDoc(project.id);
       app.changed();
       return 'Updated.';
     },

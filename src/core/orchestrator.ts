@@ -6,6 +6,7 @@ import { Approvals } from './approvals';
 import { Questions } from './questions';
 import { Calls } from './calls';
 import { emptyDoc } from './context/doc';
+import { DOC_FILE, DocFile } from './context/doc-file';
 import { type Completer, Memory } from './context/memory';
 import { openDb } from './db';
 import { startRunServer } from './mcp/server';
@@ -34,7 +35,7 @@ import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
+  CAPABILITIES, DEFAULT_AGENT, type DocFileStatus, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
@@ -106,6 +107,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly identities: AgentIdentities;
   /** Per-project Files: the user's copies, reached by agents only through gated tools. */
   readonly projectFiles: ProjectFiles;
+  /** The copy of the project doc at `.friendship/PROJECT.md` in the project's own checkout. See context/doc-file.ts. */
+  readonly docFile: DocFile;
   private runtimes: Record<string, RuntimeFactory>;
   private active = new Map<string, ActiveRun>(); // by instance id; the innermost run if one interrupted another
   private shutdownSignal = new AbortController();
@@ -138,6 +141,8 @@ export class Orchestrator extends EventEmitter<Events> {
       'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
     };
     this.memory = new Memory(this.store, this.settings, opts.complete ?? ((t, p) => this.complete(t, p)), (id, u) => this.recordUsage(id, u));
+    this.docFile = new DocFile(this.store, (id) => this.docRepoPath(id));
+    void this.syncAllDocs();
     const sync = (r: ApprovalRequest) => { this.syncStatus(r); this.changed(); };
     this.approvals.on('requested', sync);
     this.approvals.on('resolved', sync);
@@ -167,7 +172,21 @@ export class Orchestrator extends EventEmitter<Events> {
     const taken = this.store.projectSlugs();
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)), rootTeamName });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
+    await this.syncDoc(project.id);
     return project;
+  }
+
+  /** The checkout that holds the doc file: the root team's repository, or the project's own folder if it has no team. Never a worktree. */
+  private docRepoPath(projectId: string): string {
+    const root = this.store.rootTeamId(projectId);
+    return (root ? this.store.repoForTeam(root) : this.store.getRealProject(projectId)).repoPath;
+  }
+  /** Writes the file copy of the doc if that is safe (never commits). Errors are swallowed: the file is a convenience copy. */
+  async syncDoc(projectId: string): Promise<DocFileStatus | null> {
+    try { return await this.docFile.sync(projectId); } catch { return null; }
+  }
+  private async syncAllDocs(): Promise<void> {
+    for (const p of this.store.listProjects()) await this.syncDoc(p.id);
   }
 
   /** Window only. See project-delete.ts: the user's repository folder is never touched. */
@@ -717,12 +736,15 @@ export class Orchestrator extends EventEmitter<Events> {
     const repo = this.store.repoFor(instance); // the agent's own team repository, and its default branch
     return this.workspaces.merge(repo, instance.branch, userIdentity(repo.repoPath));
   }
-  /** Commits PROJECT.md to the default branch of the project's root (first top-level) team's repository; the project's own folder if it has no team. */
-  publishDoc(projectId: string): Promise<string> {
+  /** Commits .friendship/PROJECT.md to the default branch of the project's root (first top-level) team's repository; the project's own folder if it has no team. */
+  async publishDoc(projectId: string): Promise<string> {
     const project = this.store.getRealProject(projectId);
     const root = this.store.rootTeamId(projectId);
     const repo = root ? this.store.repoForTeam(root) : project;
-    return this.workspaces.publishFile(repo, 'PROJECT.md', this.store.getDoc(projectId), userIdentity(repo.repoPath));
+    await this.docFile.clearUntrackedCopy(projectId);
+    try {
+      return await this.workspaces.publishFile(repo, DOC_FILE, this.store.getDoc(projectId), userIdentity(repo.repoPath));
+    } finally { await this.syncDoc(projectId); }
   }
   rebaseAsUser(instanceId: string): Promise<void> {
     const { instance, project, me } = this.idleAgent(instanceId);

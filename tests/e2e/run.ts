@@ -362,9 +362,9 @@ try {
     await shot('doc');
     await button('Cancel').click();
     await page.locator('.doc-view', { hasText: 'Theirs.' }).waitFor();
-    await button('Commit to main as PROJECT.md').click();
+    await button('Commit to main as .friendship/PROJECT.md').click();
     await page.getByText(/Committed as/).waitFor();
-    assert.match(fs.readFileSync(path.join(repo, 'PROJECT.md'), 'utf8'), /Theirs/);
+    assert.match(fs.readFileSync(path.join(repo, '.friendship/PROJECT.md'), 'utf8'), /Theirs/);
     assert.equal(git('status', '--porcelain').trim(), '');
   });
   await step('a slow task notifies, and you can keep waiting', async () => {

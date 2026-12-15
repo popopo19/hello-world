@@ -958,7 +958,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Editing: text box, an optional "Reason for the change", <b>Save doc</b>. If someone changed the doc while you edited, you see a warning and can <b>Load latest</b>.</li>
 <li>Agents change it with <code>update_project_doc</code> (permission "Edit the project doc"): Design and Context are replaced, Decisions are only added to (what, who, date, why). A reason is required.</li>
 <li><b>History</b> lists every change with its author; <b>Restore this version</b> loads one into the editor.</li>
-<li><b>Commit to &lt;default branch&gt; as PROJECT.md</b> saves the doc into the repository.</li>
+<li>The app keeps a copy of the doc at <code>.friendship/PROJECT.md</code> in the project's own folder (the root team's repository; other teams' repositories do not get it). The database stays the truth. The copy is written <b>uncommitted</b> (the Project tab says so) and the app never commits it by itself. It is rewritten when the doc changes, but only while the file is untouched since the app last wrote it. If you edit the file, or a merge changes it, the tab shows <b>File changed outside the app</b> and writes nothing until you press <b>Use file</b> or <b>Keep app version</b>. Nothing in agent worktrees or branches is ever read as the doc.</li>
+<li><b>Commit to &lt;default branch&gt; as .friendship/PROJECT.md</b> saves the doc into the repository.</li>
 <li>Standalone agents have no doc.</li>
 </ul>
 </section>
@@ -1537,7 +1538,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>src/core/mcp/</code></td><td><code>server.ts</code> (tools), <code>tools.ts</code>, <code>bridge.mjs</code>, <code>bridge-path.ts</code></td></tr>
 <tr><td><code>src/core/runtime/</code></td><td>Adapters: <code>claude-code.ts</code>, <code>codex.ts</code>, <code>aider.ts</code>, <code>builtin.ts</code>; also <code>models.ts</code>, <code>process.ts</code>, <code>install.ts</code>, <code>running-total.ts</code>, <code>types.ts</code></td></tr>
 <tr><td><code>src/core/workspace/</code></td><td><code>git.ts</code> (branches, worktrees, merging), <code>new-project.ts</code></td></tr>
-<tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>memory.ts</code></td></tr>
+<tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>doc-file.ts</code> (the <code>.friendship/PROJECT.md</code> copy), <code>memory.ts</code></td></tr>
 <tr><td><code>src/core/db/</code></td><td><code>index.ts</code> (open, migrate), <code>migrations.ts</code></td></tr>
 <tr><td><code>src/core/*.ts</code></td><td><code>store.ts</code>, <code>calls.ts</code>, <code>approvals.ts</code>, <code>questions.ts</code>, <code>teams.ts</code>, <code>todos.ts</code>, <code>project-files.ts</code>, <code>identity.ts</code>, <code>settings.ts</code>, <code>localserver.ts</code>, <code>ollama-*.ts</code> (install, models, curated, import, remove)</td></tr>
 <tr><td><code>src/main/</code></td><td><code>index.ts</code>, <code>app.ts</code> (starts the app), <code>handlers.ts</code>, <code>preload.ts</code>, <code>keys.ts</code>, <code>seed.ts</code>, <code>fake-ollama.ts</code></td></tr>
@@ -1545,7 +1546,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>src/shared/</code></td><td><code>api.ts</code>, <code>types.ts</code> (capability list), <code>read-grants.ts</code>, <code>local-ollama.ts</code></td></tr>
 <tr><td><code>tests/</code></td><td>Unit tests (<code>*.test.ts</code>, <code>helpers.ts</code>); window tests in <code>tests/e2e/</code> (<code>run.ts</code>, <code>main.ts</code>)</td></tr>
 <tr><td><code>scripts/</code></td><td><code>build.mjs</code>, <code>install-app.mjs</code>, <code>milestone1.ts</code>, <code>screenshots.ts</code>, <code>contrast.mjs</code>, <code>icon.svg</code></td></tr>
-<tr><td><code>DECISIONS.md</code>, <code>PROJECT.md</code></td><td>Read DECISIONS.md before changing permissions, sandbox or agent calls.</td></tr>
+<tr><td><code>.friendship/DECISIONS.md</code>, <code>.friendship/PROJECT.md</code></td><td>Read DECISIONS.md before changing permissions, sandbox or agent calls.</td></tr>
 </table>
 <ul>
 <li>Main dependencies: <code>better-sqlite3</code>, <code>@modelcontextprotocol/sdk</code>, <code>@anthropic-ai/sdk</code>, <code>zod</code>, <code>react-markdown</code>. Built with esbuild and vite.</li>
