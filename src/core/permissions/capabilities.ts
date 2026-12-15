@@ -13,6 +13,7 @@ const dropRemoved = (v: unknown): unknown => {
 const permissionSchema = z.strictObject({
   modes: z.preprocess(dropRemoved, z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'ask', 'deny']))) as z.ZodType<PermissionSet['modes']>,
   commands: z.array(z.string().trim().min(1)),
+  reach: z.enum(['team', 'siblings', 'org']).optional(),
 });
 const templateSchema = z.strictObject({
   name: z.string().trim().min(1),

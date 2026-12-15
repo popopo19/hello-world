@@ -13,7 +13,11 @@ export type Capability = (typeof CAPABILITIES)[number];
 export type AccessMode = 'allow' | 'ask' | 'deny';
 
 /** A capability that is not mentioned is not granted: using it asks the user. */
+/** Who an agent may ask or hand tasks to: its own team, also sibling and sub-teams, or any agent in the project. */
+export type Reach = 'team' | 'siblings' | 'org';
 export interface PermissionSet {
+  /** How far the agent's calls reach. Absent = 'team'. For an override, absent = as the template says. */
+  reach?: Reach;
   /** allow = granted. deny = blocked without asking. Absent = ask the user, or for an override, as the template says. */
   modes: Partial<Record<Capability, AccessMode>>;
   /** Commands that may run without the blanket run_commands grant. See commands.ts. */
@@ -75,6 +79,13 @@ export interface OrgTeam {
   budget: { usd: number | null };
   createdAt: number;
 }
+
+/** A team's spending (the team and its sub-teams) against its budget slice. null = no budget set / no parent budget. */
+export interface OrgTeamUsage {
+  spentUsd: number; budgetUsd: number | null; remainingUsd: number | null; parentBudgetUsd: number | null; percent: number | null;
+}
+/** Spending per team of one project; teamId null = floating agents. */
+export interface TeamSpend { teamId: string | null; spentUsd: number }
 
 /** What deleting a team would remove: the team, its sub-teams (depth 0 = the team itself) and every agent in them. */
 export interface OrgTeamDeletePreview {

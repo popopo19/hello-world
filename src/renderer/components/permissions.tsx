@@ -1,6 +1,12 @@
 import { useRef, useState } from 'react';
-import type { AccessMode, PermissionSet } from '../../shared/types';
+import type { AccessMode, PermissionSet, Reach } from '../../shared/types';
 import { AVAILABLE, MODE } from '../labels';
+
+const REACH: Record<Reach, { label: string; help: string }> = {
+  team: { label: 'Team', help: 'Can ask and hand tasks to agents in its own team only. (A floating agent can reach other floating agents.)' },
+  siblings: { label: 'Siblings', help: 'Also its own sub-teams and the teams that share its parent (other top-level teams, for a top-level team).' },
+  org: { label: 'Organization', help: 'Can ask and hand tasks to any agent in the project.' },
+};
 
 /**
  * Edits a template's grants, or with `base`, one agent's exceptions to its template.
@@ -18,8 +24,20 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
   const searchRef = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
   const shown = AVAILABLE.filter((c) => !q || c.label.toLowerCase().includes(q) || c.help.toLowerCase().includes(q));
+  const setReach = (r: string) => {
+    const { reach: _drop, ...rest } = value;
+    onChange(r ? { ...rest, reach: r as Reach } : rest);
+  };
+  const shownReach = value.reach ?? base?.reach ?? 'team';
   return (
     <div className="perms">
+      <label className="field reach-field"><span>Who this agent can reach</span>
+        <select aria-label="Reach" value={value.reach ?? (base ? '' : 'team')} onChange={(e) => setReach(e.target.value)}>
+          {base && <option value="">From template ({REACH[base.reach ?? 'team'].label})</option>}
+          {(Object.keys(REACH) as Reach[]).map((r) => <option key={r} value={r}>{REACH[r].label}</option>)}
+        </select>
+        <small>{REACH[shownReach].help} Calls are text only and give no file access. A call to another team still asks you first.</small>
+      </label>
       <div className="perm-search">
         <input ref={searchRef} type="search" aria-label="Search permissions" placeholder="Search permissions" value={query}
           onChange={(e) => setQuery(e.target.value)}

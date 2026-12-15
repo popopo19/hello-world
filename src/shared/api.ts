@@ -1,7 +1,7 @@
 import type {
   AgentUsage, AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
-  ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview,
+  ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview, OrgTeamUsage, TeamSpend,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
@@ -63,7 +63,15 @@ export interface Api {
   /** Deletes the team, its sub-teams and all their agents (never their folders on disk). Needs confirm === true. Refused while any of those agents runs, and for a project's only top-level team. The delete goes on if an agent's cleanup fails; those agents are listed in `skipped` of the result. */
   deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview>;
   /** teamId null = floating (needs its own repoPath, from pickTeamFolder). Refused while the agent runs. Returns the agent with its new teamId / repoPath. */
-  moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance>;
+  moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string; confirmLoss?: true }): Promise<AgentInstance>;
+  /** A team's spending (it and its sub-teams) against its budget slice. Read-only. */
+  orgTeamUsage(id: string): OrgTeamUsage;
+  /** usd null = no budget. A slice above the parent's only warns (`warning`); spending is still capped by the parent. */
+  setOrgTeamBudget(id: string, usd: number | null): { team: OrgTeam; warning: string | null };
+  /** The team's own doc (Markdown, max 100000 characters). Agents in the team are given it after the project doc. */
+  setOrgTeamDoc(id: string, doc: string): OrgTeam;
+  /** Spending per team of one project (teamId null = floating agents). Read-only. */
+  projectUsageByTeam(projectId: string): TeamSpend[];
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
   // An agent's Identity tab (project or standalone agent). Window only: no agent tool reaches these, and YOLO does not affect them.

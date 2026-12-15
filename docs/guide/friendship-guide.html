@@ -216,6 +216,10 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project</b> (sections: Project doc, as rendered Markdown with Edit for the raw editor, and Branches, with protected branches and pre-approved merge targets).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
 <li>The chat, calls and project doc use the full window width.</li>
+<li><b>Teams</b> (project view): a project holds a tree of teams. Each team has its own git folder (chosen with the folder picker when the team is made; read-only afterwards), a default branch, a doc (rendered Markdown; raw text only after Edit; no images or HTML), a budget with what has been used and what is left, and its agents. A team page offers Add sub-team, Rename, Move (the team keeps its folder and agents; a team cannot go under itself or its sub-teams) and Delete. Delete lists the team, every sub-team and every agent with run counts, and needs the team's name typed; "Move agents first" is offered before it. Folders on disk are never deleted. A budget above the parent's only warns; spending is still capped by the parent.</li>
+<li>Move an agent to another team with <b>Move agent…</b> in its header, or <b>Move…</b> on the team page. Moving to <i>Floating</i> (no team) asks for the agent's own git folder. Floating agents are listed under their own heading. The agent must be stopped first.</li>
+<li>With no teams, the Teams page says so and offers Create team; adding an agent needs a team first.</li>
+<li>In an agent's Identity tab, <b>Reach</b> (Team, Siblings, Organization) says who the agent may ask or hand tasks to: its own team only, also its sub-teams and sibling teams, or any agent in the project. Calls are text only and give no file access.</li>
 </ul>
 </section>
 
@@ -980,6 +984,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Usage</b>: spending tables and project budgets.</li>
 <li><b>Settings</b>: theme, API keys, Ollama, prices and limits.</li>
 <li><b>Projects</b>: one row per project, with a letter tile, a status dot (working, waiting for you, or idle) and a badge for what waits there.</li>
+<li>Under the open project, its <b>teams</b> as a tree; a team with sub-teams has an arrow to collapse it. The tree is hidden in the rail.</li>
 <li><b>New project</b> button: opens the add-project dialog (a new folder, an existing folder without git, or an existing git repo).</li>
 <li><b>Standalone agents</b>: one row per standalone agent, same tile, dot and badge.</li>
 <li><b>New standalone agent</b> button: opens the add dialog (see <a href="#hb-standalone">Standalone agents</a>).</li>

@@ -32,7 +32,7 @@ import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
 import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
-  CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
+  CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
@@ -379,7 +379,41 @@ export class Orchestrator extends EventEmitter<Events> {
     this.changed();
     return done;
   }
-  async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance> {
+  // PLACEHOLDERS for Phase 5 (to be replaced by the real roll-up budget code): simple, window-only, no spending cap.
+  orgTeamUsage(id: string): OrgTeamUsage {
+    const t = this.orgTeams.get(id);
+    const ids = [id]; // the team and its sub-teams
+    for (let i = 0; i < ids.length; i++) for (const c of this.orgTeams.list(t.projectId)) if (c.parentTeamId === ids[i]) ids.push(c.id);
+    const marks = ids.map(() => '?').join(',');
+    const spentUsd = (this.store.db.prepare(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
+      JOIN agent_instances i ON i.id = r.instance_id WHERE i.team_id IN (${marks})`).get(...ids) as { n: number }).n;
+    const parent = t.parentTeamId ? this.orgTeams.get(t.parentTeamId).budget.usd : this.store.getProject(t.projectId).budgetUsd;
+    const budgetUsd = t.budget.usd;
+    return { spentUsd, budgetUsd, remainingUsd: budgetUsd === null ? null : Math.max(0, budgetUsd - spentUsd), parentBudgetUsd: parent,
+      percent: budgetUsd ? Math.round((spentUsd / budgetUsd) * 100) : null };
+  }
+  setOrgTeamBudget(id: string, usd: number | null): { team: OrgTeam; warning: string | null } {
+    const t = this.orgTeams.get(id);
+    if (usd !== null && !(usd > 0)) throw new Error('A budget must be more than zero.');
+    this.store.db.prepare('UPDATE org_teams SET budget = ? WHERE id = ?').run(JSON.stringify({ usd }), id);
+    const parent = t.parentTeamId ? this.orgTeams.get(t.parentTeamId).budget.usd : this.store.getProject(t.projectId).budgetUsd;
+    this.store.audit({ instanceId: '', runId: null, action: 'team budget changed', outcome: 'allowed', detail: `By the user. Team ${t.name}: ${usd === null ? 'no budget' : `$${usd}`}.` });
+    this.changed();
+    return { team: this.orgTeams.get(id), warning: usd !== null && parent !== null && usd > parent ? `This is more than the $${parent} its parent has. Spending is still capped by the parent.` : null };
+  }
+  setOrgTeamDoc(id: string, doc: string): OrgTeam {
+    const t = this.orgTeams.get(id);
+    this.store.db.prepare('UPDATE org_teams SET doc = ? WHERE id = ?').run(doc, id);
+    this.store.audit({ instanceId: '', runId: null, action: 'team doc changed', outcome: 'allowed', detail: `By the user. Team ${t.name}'s doc is now ${doc.length} characters.` });
+    this.changed();
+    return this.orgTeams.get(id);
+  }
+  projectUsageByTeam(projectId: string): TeamSpend[] {
+    this.store.getRealProject(projectId);
+    return (this.store.db.prepare(`SELECT i.team_id teamId, COALESCE(SUM(u.cost_usd), 0) spentUsd FROM agent_instances i
+      JOIN runs r ON r.instance_id = i.id JOIN usage_records u ON u.run_id = r.id WHERE i.project_id = ? GROUP BY i.team_id`).all(projectId) as TeamSpend[]);
+  }
+  async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string; confirmLoss?: true }): Promise<AgentInstance> {
     this.projectAgent(req.instanceId);
     this.refuseIfRunning([req.instanceId], 'moving it');
     await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);

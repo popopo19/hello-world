@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { SidebarTeams, useOrgTeams } from './components/org-teams';
 import type { AppState } from '../shared/api';
 import type { StandaloneAgent } from '../shared/types';
 import { api, onEvent } from './client';
@@ -17,6 +18,12 @@ import { applyTheme } from './theme';
 
 /** The first letter shown in the rail for a project or standalone agent. */
 const initial = (name: string) => (Array.from(name.trim())[0] ?? '?').toUpperCase();
+
+/** The open project's teams under its name in the side panel. Hidden when it has none. */
+function ProjectTeams({ projectId, current, onOpen }: { projectId: string; current?: string; onOpen: (id: string) => void }) {
+  const teams = useOrgTeams(projectId);
+  return teams && teams.length > 0 ? <SidebarTeams teams={teams} current={current} onOpen={onOpen} /> : null;
+}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -94,12 +101,15 @@ export function App() {
             const working = agents.filter((a) => a.status === 'running').length;
             const waiting = agents.some((a) => a.status === 'waiting-for-approval');
             return (
-              <button key={p.id} className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
-                <span className="letter" data-letter={initial(p.name)} aria-hidden />
-                <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
-                <span className="clip project">{p.name}</span>
-                {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
-              </button>
+              <Fragment key={p.id}>
+                <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                  <span className="letter" data-letter={initial(p.name)} aria-hidden />
+                  <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
+                  <span className="clip project">{p.name}</span>
+                  {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
+                </button>
+                {p.id === page && !collapsed && <ProjectTeams projectId={p.id} current={focus?.agentId.startsWith('team:') ? focus.agentId.slice(5) : undefined} onOpen={(id) => show(p.id, `team:${id}`)} />}
+              </Fragment>
             );
           })}
           <button className="nav quiet" {...rail('New project')} onClick={() => setCreating(true)}><span className="lab"><Icon name="plus" /><span className="txt">New project</span></span></button>

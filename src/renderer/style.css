@@ -484,6 +484,25 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .side[data-rail=true] .dot { position: absolute; top: 4px; right: 8px; }
 .side[data-rail=true] .badge { position: absolute; top: 0; right: 2px; min-width: 16px; padding: 0 4px; line-height: 16px; font-size: 10px; }
 
+/* ---- Organization teams (keep this block together) ---- */
+.team-tree { display: flex; flex-direction: column; gap: 1px; margin: 0 0 4px 12px; }
+.team-node { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.team-node .chev { flex: none; width: 18px; padding: 0; border: 0; background: none; color: var(--soft); font-size: 10px; }
+.tnav { flex: 1; min-width: 0; border: 0; background: none; text-align: left; padding: 4px 8px; border-radius: var(--r); font-weight: 400; color: var(--soft); }
+.tnav:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--ink); }
+.tnav[aria-current=true] { background: var(--pick); color: var(--ink); font-weight: 500; }
+.team-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.team-list .item { border: 1px solid var(--line); }
+.team-page { max-width: 100%; overflow-wrap: anywhere; }
+.team-agent { margin: 2px 0; }
+.team-agent .item { flex: 1; width: auto; }
+.team-page .row .field { margin-bottom: 0; flex: 1; }
+.team-page .row, .team-page .links { flex-wrap: wrap; }
+.team-page .links { flex: 0 1 auto; }
+.team-page .row > div, .team-page code { min-width: 0; }
+.reach-field { margin-bottom: 8px; }
+.side[data-rail=true] .team-tree { display: none; }
+
 /* ---- Copy button on code blocks (keep this block together) ---- */
 .md .codeblock { position: relative; }
 .md .codeblock .copy { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; font-size: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--soft); border-radius: var(--r-sm); }

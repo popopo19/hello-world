@@ -179,9 +179,13 @@ export function createHandlers(app: Orchestrator, opts: {
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),
     deleteOrgTeam: async (...a) => thenChanged(await app.deleteOrgTeam(z.tuple([z.strictObject({ id: str.max(200), confirm: z.literal(true) })]).parse(a)[0])),
     moveAgentToTeam: async (...a) => {
-      const r = z.tuple([z.strictObject({ instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional() })]).parse(a)[0];
+      const r = z.tuple([z.strictObject({ instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional(), confirmLoss: z.literal(true).optional() })]).parse(a)[0];
       return thenChanged(await app.moveAgentToTeam(r.repoPath === undefined ? r : { ...r, repoPath: pickedOnly(r.repoPath) }));
     },
+    orgTeamUsage: (...a) => app.orgTeamUsage(z.tuple([str.max(200)]).parse(a)[0]),
+    setOrgTeamBudget: (...a) => { const [id, usd] = z.tuple([str.max(200), z.number().positive().max(1e9).nullable()]).parse(a); return thenChanged(app.setOrgTeamBudget(id, usd)); },
+    setOrgTeamDoc: (...a) => { const [id, doc] = z.tuple([str.max(200), z.string().max(100_000)]).parse(a); return thenChanged(app.setOrgTeamDoc(id, doc)); },
+    projectUsageByTeam: (...a) => app.projectUsageByTeam(real(z.tuple([str.max(200)]).parse(a)[0])),
     reorderAgents: async (projectId, ids) => {
       const list = z.array(str).max(500).parse(ids);
       if (new Set(list).size !== list.length) throw new Error('An agent is listed twice.');

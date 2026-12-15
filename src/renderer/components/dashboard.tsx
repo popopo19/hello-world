@@ -13,11 +13,12 @@ import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
 import { ProjectFiles } from './project-files';
+import { MoveAgent, TeamPane, TeamsView, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { Todos } from './todos';
 
-const VIEWS = { calls: 'Calls', todo: 'Tasks', files: 'Files', doc: 'Project' } as const;
-const VIEW_ICONS = { calls: 'calls', todo: 'todo', files: 'files', doc: 'doc' } as const;
+const VIEWS = { teams: 'Teams', calls: 'Calls', todo: 'Tasks', files: 'Files', doc: 'Project' } as const;
+const VIEW_ICONS = { teams: 'teams', calls: 'calls', todo: 'todo', files: 'files', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
@@ -28,7 +29,24 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const [adding, setAdding] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<AgentInstance | null>(null);
-  const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  const orgTeams = useOrgTeams(project.id);
+  const teams = orgTeams ?? [];
+  const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
+  const teamName = (a: AgentInstance) => (teams.length > 1 ? teams.find((t) => t.id === a.teamId)?.name : undefined);
+  const agent = isView(selected) || selected?.startsWith('team:') ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  const row = (a: AgentInstance) => (
+    <ReorderRow key={a.id} r={reorder} agent={a}>
+      <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
+        aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
+        onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
+        <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
+        <small className="clip">{a.templateConfig.name}{teamName(a) ? ` · ${teamName(a)}` : ''}</small>
+      </button>
+      <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
+    </ReorderRow>
+  );
+  const floating = reorder.items.filter((a) => !a.teamId);
+  const noTeams = orgTeams !== null && orgTeams.length === 0;
   return (
     <main className="split">
       <section className="list">
@@ -36,24 +54,20 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
-        {reorder.items.map((a) => (
-          <ReorderRow key={a.id} r={reorder} agent={a}>
-            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
-              aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
-              onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
-              <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-              <small className="clip">{a.templateConfig.name}</small>
-            </button>
-            <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
-          </ReorderRow>
-        ))}
+        {reorder.items.filter((a) => a.teamId).map(row)}
         <ReorderStatus r={reorder} />
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent/s</button>
+        {floating.length > 0 && <>
+          <div className="side-head">Floating agents</div>
+          {floating.map(row)}
+        </>}
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'teams' || (noTeams && !agent && !isView(selected)) ? <TeamsView project={project} state={state} teams={teams} onOpen={(id) => setSelected(`team:${id}`)} />
+        : teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={() => setSelected('teams')} />
+        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.</p>
@@ -62,7 +76,13 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </div>
         </section>
       )}
-      {adding && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)}
+      {adding && noTeams && (
+        <Dialog title="Add agent/s" onClose={() => setAdding(false)}>
+          <p>This project has no teams, so there is nowhere to add an agent. Create a team first. An agent can later be made floating (with its own repository) from its team's page.</p>
+          <div className="actions"><button onClick={() => setAdding(false)}>Cancel</button><button className="primary" onClick={() => { setAdding(false); setSelected('teams'); }}>Go to Teams</button></div>
+        </Dialog>
+      )}
+      {adding && !noTeams && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)}
         onAdded={(a) => { setSelected(a.id); setAdding(false); }} />}
     </main>
   );
@@ -172,6 +192,8 @@ function AddTeam(props: AddProps) {
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
   const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'identity'>('activity');
   const template = agent.templateConfig;
+  const teams = useOrgTeams(project.id) ?? [];
+  const [moving, setMoving] = useState(false);
   return (
     <section className="pane agent">
       <header>
@@ -179,7 +201,9 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
           <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
           <AgentUsageBar agentId={agent.id} status={agent.status} />
         </div>
-        <small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}</small>
+        <div className="row"><small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}{agent.teamId ? `, team ${teams.find((t) => t.id === agent.teamId)?.name ?? ''}` : ', floating'}</small>
+          <button disabled={agent.status !== 'idle'} title={agent.status === 'idle' ? undefined : 'Stop this agent before moving it'} onClick={() => setMoving(true)}>Move agent…</button></div>
+        {moving && <MoveAgent agent={agent} teams={teams} onClose={() => setMoving(false)} />}
         <div className="tabs" role="tablist">
           {(['activity', 'changes', 'memory', 'identity'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>

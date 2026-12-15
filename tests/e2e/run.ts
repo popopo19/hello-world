@@ -10,6 +10,7 @@ import { templateDeleteTest } from './template-delete';
 import { teamDuplicateTest } from './team-duplicate';
 import { transferTest } from './transfer';
 import { projectDeleteTest } from './project-delete';
+import { orgTeamsTest } from './org-teams';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -1074,6 +1075,7 @@ try {
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
   await step('library: export an agent and a team to a file, import with a preview, rename/skip on a name clash, a bad file is refused', () => transferTest(page, path.join(dir, 'data'), button));
   await step('delete a project: Danger zone dialog lists what goes and what stays, needs the typed name, repo folder stays, back on the Dashboard', () => projectDeleteTest(page, newLoc, button));
+  await step('organization teams: create, nest, collapse, rename, move (keeps folder), team doc and budget, move an agent (team, floating, back), reach selector, delete cascade dialog, empty state', () => orgTeamsTest(page, dir, path.join(dir, 'data'), newLoc, button));
   assert.deepEqual(problems, []);
   console.log('All window tests passed.');
 } catch (e) {
