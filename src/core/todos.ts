@@ -31,6 +31,16 @@ export const todoSchemas = {
   columnDelete: z.tuple([z.strictObject({ projectId: id, id, confirm: z.literal(true) })]),
 };
 
+/** The distinct non-empty subcategories of some tasks: case-insensitive de-dupe (first spelling kept), sorted alphabetically. */
+export function distinctSubcategories(todos: { subcategory: string }[]): string[] {
+  const seen = new Map<string, string>();
+  for (const t of todos) {
+    const s = t.subcategory.trim();
+    if (s && !seen.has(s.toLowerCase())) seen.set(s.toLowerCase(), s);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /** A task for the Dashboard: the task and the name of its project. */
 export interface DashboardTask { todo: Todo; projectName: string }
 

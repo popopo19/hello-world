@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME, type Project, type Todo, type TodoColumn, type TodoStatus } from '../../shared/types';
 import { api } from '../client';
@@ -15,6 +15,21 @@ import { Markdown } from './markdown';
 const COLUMN_LIMIT = 10;
 interface Over { status: TodoStatus; id: string | null; after: boolean } // id null: the column itself (bottom)
 interface ColOver { id: string; after: boolean }
+
+/**
+ * The Subcategory field: free text (trimmed by the caller, 40 characters) with the project's already-used subcategories as native
+ * suggestions. The list reloads when the project changes and after any task is saved. Plain-text options only.
+ */
+export function SubcategoryInput({ projectId, value, onChange, placeholder, ariaLabel }: {
+  projectId: string; value: string; onChange: (v: string) => void; placeholder: string; ariaLabel?: string;
+}) {
+  const listId = useId();
+  const options = useLive(`${projectId}:subcategories`, () => api.todoSubcategories(projectId)) ?? [];
+  return (<>
+    <input list={listId} aria-label={ariaLabel} maxLength={40} placeholder={placeholder} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
+    <datalist id={listId}>{options.map((s) => <option key={s} value={s} />)}</datalist>
+  </>);
+}
 
 export function Todos({ project }: { project: Project }) {
   const [tick, setTick] = useState(0);
@@ -134,7 +149,7 @@ export function Todos({ project }: { project: Project }) {
         }}>
           <input aria-label="Task title" placeholder="What needs doing?" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea aria-label="Task details" placeholder="Details (optional, Markdown)" rows={2} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} />
-          <input aria-label="Subcategory" placeholder="Subcategory (optional)" maxLength={40} value={subcategory} onChange={(e) => setSubcategory(e.target.value)} />
+          <SubcategoryInput projectId={project.id} ariaLabel="Subcategory" placeholder="Subcategory (optional)" value={subcategory} onChange={setSubcategory} />
           <div className="actions">
             <button className="primary" disabled={busy || !title.trim()}>Add task</button>
           </div>
@@ -497,7 +512,7 @@ function EditTodo({ todo, columns, onClose, onSaved }: { todo: Todo; columns: To
       }}>
         <label className="field"><span>Title</span><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={5} maxLength={5000} value={details} onChange={(e) => setDetails(e.target.value)} /></label>
-        <label className="field"><span>Subcategory</span><input maxLength={40} placeholder="Optional" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} /></label>
+        <label className="field"><span>Subcategory</span><SubcategoryInput projectId={todo.projectId} placeholder="Optional" value={subcategory} onChange={setSubcategory} /></label>
         <label className="field"><span>Status</span><select value={status} onChange={(e) => setStatus(e.target.value)}><StatusOptions columns={columns} /></select></label>
         {error && <div className="reorder-error" role="alert">{error}</div>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Save</button></div>

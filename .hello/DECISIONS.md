@@ -529,3 +529,6 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Status green for "working" (2026-12-15)
 - **Choice (Lead/user).** Green is back, only for agent status "working": token `--ok` (`#1a7a3c` light, `#4cc674` dark) in `style.css`, used by `.dot[data-state=working]`, `.working` text and the Dashboard `.home-row .status-text[data-state=working]`. Waiting stays yellow (`--wait`), failed/danger red (`--bad`), idle neutral, accent orange. Diff additions and "allow" stay orange. Pairs are checked in `scripts/contrast.mjs` (text 4.5:1, dot 3:1, both themes). Removed the unused `.brand` / `.on-light` / `.on-dark` rules with the logo component.
+
+## Subcategory suggestions (2026-12-15)
+- **Choice (lead).** The Subcategory field suggests subcategories already used in the same project, through a native `<input list>` + `<datalist>` (plain-text options). Window-only call `todoSubcategories(projectId)` (strict zod argument), derived from the project's tasks: distinct non-empty, case-insensitive de-dupe (first spelling kept), sorted alphabetically (`distinctSubcategories` in `core/todos.ts`). No new table or migration, not in MCP/agent tools. Typing a new value still works; the list reloads when the project changes and after any task is saved.
