@@ -42,6 +42,9 @@ import {
 export interface AgentPlace { teamId?: string | null; repoPath?: string }
 
 type Done = Extract<RuntimeEvent, { type: 'done' }>;
+/** Segments in a row that end "out of budget" with no new spend before the run is stopped. */
+const MAX_STALLED_SEGMENTS = 3;
+
 /** Something another agent needs from a busy one; handled while its run is paused. */
 interface Interruption { run: () => Promise<void>; reject: (e: Error) => void }
 
@@ -829,6 +832,7 @@ export class Orchestrator extends EventEmitter<Events> {
     let error: string | null = null;
     try {
       let next = { message: this.context(instance, run.input) + missed + run.input, sessionId: entry.sessionId };
+      let stalled = 0;
       for (;;) {
         while (entry.interruptions.length && !abort.signal.aborted) await entry.interruptions.shift()!.run();
         if (abort.signal.aborted) break;
@@ -836,6 +840,7 @@ export class Orchestrator extends EventEmitter<Events> {
         if (abort.signal.aborted) break;
         if (entry.interruptions.length) continue;
         this.setStatus(instance.id, 'running');
+        const costBefore = this.store.runCost(run.id);
         try {
           result = await this.runSegment(entry, next);
         } catch (e) {
@@ -844,6 +849,9 @@ export class Orchestrator extends EventEmitter<Events> {
           if (!entry.interruptions.length && !entry.overBudget) throw e;
         }
         if (abort.signal.aborted || result?.ok) break;
+        // A runtime that says "out of budget" again and again without spending anything would loop (and fill the database) forever.
+        stalled = entry.overBudget && this.store.runCost(run.id) === costBefore ? stalled + 1 : 0;
+        if (stalled >= MAX_STALLED_SEGMENTS) { error = 'Stopped: the runtime kept reporting it was out of budget without spending anything.'; break; }
         if (!entry.interruptions.length && !entry.overBudget) break;
         if (entry.sessionId && canResume) {
           next = {
