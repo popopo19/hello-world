@@ -12,6 +12,8 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
   const [folderName, setFolderName] = useState('');
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
+  const [teamName, setTeamName] = useState('');
+  const [teamTouched, setTeamTouched] = useState(false);
   const [branch, setBranch] = useState('');
   const [teamId, setTeamId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -27,28 +29,29 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
     if (r.kind === 'repo') setBranch(r.repo.branches.find((b) => b === 'main' || b === 'master') ?? r.repo.current);
     const dir = (r.kind === 'repo' ? r.repo.path : r.path).split('/').at(-1)!;
     setName((n) => n || dir);
+    if (!teamTouched && !name) setTeamName(dir);
   });
   const chooseLocation = () => act(async () => {
     const r = await api.pickProjectLocation();
     if (r) setLocation(r);
   });
-  const typeFolderName = (v: string) => { setFolderName(v); if (!nameTouched) setName(v); };
+  const typeFolderName = (v: string) => { setFolderName(v); if (!nameTouched) { setName(v); if (!teamTouched) setTeamName(v); } };
 
   const plain = way === 'existing' && pick?.kind === 'plain' ? pick : null;
-  const ready = !busy && !!name.trim() && (way === 'new' ? !!location && !!folderName.trim() : !!pick && (!plain || confirmed));
+  const ready = !busy && !!name.trim() && !!teamName.trim() && (way === 'new' ? !!location && !!folderName.trim() : !!pick && (!plain || confirmed));
 
   const create = () => act(async () => {
     let project: Project;
-    if (way === 'new') project = await api.createProjectInNewFolder(name, location!, folderName);
+    if (way === 'new') project = await api.createProjectInNewFolder(name, location!, folderName, teamName.trim());
     else if (plain) {
-      const result = await api.createProjectFromPlainFolder(name, plain.path, true);
+      const result = await api.createProjectFromPlainFolder(name, plain.path, true, teamName.trim());
       project = result.project;
       if (result.skipped.length) {
         // Show what was left out before leaving the dialog. The team (if any) is added when the user continues.
         setStarted(result);
         return;
       }
-    } else project = await api.createProject(name, (pick as Extract<FolderPick, { kind: 'repo' }>).repo.path, branch);
+    } else project = await api.createProject(name, (pick as Extract<FolderPick, { kind: 'repo' }>).repo.path, branch, teamName.trim());
     await finish(project);
   });
   // The project exists by now, so show it even if a team member could not be added.
@@ -93,7 +96,11 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
           <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{plain.hasGit ? 'Make an initial commit of the files in this folder' : 'Run git init and make an initial commit of the files in this folder'}</label>
         </div>}
         {(way === 'new' || pick) && <>
-          <label className="field"><span>Name</span><input required value={name} onChange={(e) => { setName(e.target.value); setNameTouched(true); }} /></label>
+          <label className="field"><span>Name</span><input required value={name} onChange={(e) => { setName(e.target.value); setNameTouched(true); if (!teamTouched) setTeamName(e.target.value); }} /></label>
+          <label className="field"><span>Team name</span>
+            <input required maxLength={100} value={teamName} onChange={(e) => { setTeamName(e.target.value); setTeamTouched(true); }} />
+            <small>The project's first team. It owns the project folder; more teams can be added later.</small>
+          </label>
           {way === 'existing' && pick?.kind === 'repo' && <label className="field"><span>Default branch</span>
             <select value={branch} onChange={(e) => setBranch(e.target.value)}>{pick.repo.branches.map((b) => <option key={b}>{b}</option>)}</select>
             <small>Agents branch off from here.</small>

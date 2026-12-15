@@ -127,14 +127,15 @@ export class Store {
     });
   }
   createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
-  createProject(p: Omit<Project, 'id' | 'budgetUsd' | 'protectedBranches' | 'mergeTargets'>): Project {
+  createProject(input: Omit<Project, 'id' | 'budgetUsd' | 'protectedBranches' | 'mergeTargets'> & { rootTeamName?: string }): Project {
+    const { rootTeamName, ...p } = input;
     const id = randomUUID();
     const now = Date.now();
     this.transaction(() => {
       this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
         id, p.name, p.slug, p.repoPath, p.defaultBranch, now);
       this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at, is_root) VALUES (?,?,NULL,?,?,?,?,1)`,
-        randomUUID(), id, p.name, p.repoPath, p.defaultBranch, now);
+        randomUUID(), id, rootTeamName?.trim() || p.name, p.repoPath, p.defaultBranch, now);
     });
     return { ...p, id, budgetUsd: null, protectedBranches: [], mergeTargets: [] };
   }

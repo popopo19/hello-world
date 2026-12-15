@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { migrate } from '../src/core/db';
 import { MIGRATIONS } from '../src/core/db/migrations';
 import { OrgTeams, normalisePath } from '../src/core/org-teams';
@@ -30,6 +30,15 @@ describe('root team mirrors the project', () => {
     expect(row.team_id).toBe(list[0]!.id);
     const later = await w.app.addAgent(w.project.id, w.t.id, 'Second');
     expect((w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(later.id) as any).team_id).toBe(list[0]!.id);
+  });
+  it('the root team takes the name given at creation; absent or blank means the project name', async () => {
+    const w = await world();
+    const named = await w.app.createProject('Named', w.repo('n'), 'main', '  Core crew ');
+    expect(w.teams.list(named.id).map((t) => t.name)).toEqual(['Core crew']);
+    const plain = await w.app.createProject('Plain', w.repo('p'), 'main');
+    expect(w.teams.list(plain.id).map((t) => t.name)).toEqual(['Plain']);
+    const blank = await w.app.createProject('Blank', w.repo('b'), 'main', '   ');
+    expect(w.teams.list(blank.id).map((t) => t.name)).toEqual(['Blank']);
   });
   it('after creation the team row, not projects.repo_path, decides an agent\'s repository (no mirroring any more)', async () => {
     const w = await world();
@@ -216,6 +225,16 @@ describe('delete', () => {
     await expect(teams.delete(a.id, { confirm: true })).rejects.toThrow(/running or waiting/);
     expect((w.app.store.db.prepare('SELECT deleted_at FROM agent_instances WHERE id = ?').get(x.id) as any).deleted_at).toBeNull();
     expect(teams.list(w.project.id).map((t) => t.name).sort()).toEqual(['A', 'Demo']);
+  }, 30000);
+  it('launch() refuses to run an agent whose team is being deleted', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    await w.teams.moveAgent(x.id, a.id);
+    const spy = vi.spyOn(w.app.orgTeams, 'isTeamDeleting').mockImplementation((id) => id === a.id);
+    expect(() => w.app.startRun(x.id, 'go')).toThrow(/X's team is being deleted/);
+    spy.mockRestore();
+    await w.app.startRun(x.id, 'go').finished; // the same agent runs once the delete is over
   }, 30000);
   it('a failing worktree cleanup does not make the team undeletable; it is reported as skipped', async () => {
     const w = await world();
