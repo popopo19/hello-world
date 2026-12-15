@@ -162,7 +162,7 @@ export class Orchestrator extends EventEmitter<Events> {
   async createProject(name: string, repoPath: string, defaultBranch: string): Promise<Project> {
     const top = await this.workspaces.checkRepo(repoPath, defaultBranch);
     // Before store.createProject, which also inserts the project's root team: no row may be made on a folder another team or floating agent owns.
-    const place = checkProjectFolder(top, this.locationRules(false));
+    const place = checkProjectFolder(top, this.locationRules(false, top));
     if (!place.ok) throw new Error(place.reason);
     const taken = this.store.projectSlugs();
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
@@ -212,17 +212,24 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** Rules for choosing a project's folder. Existing projects only count when a folder must be new to them (not when the same repo is added again). */
-  private locationRules(withProjects: boolean) {
+  private locationRules(withProjects: boolean, candidate?: string) {
     const others = this.store.listStandalone().map((i) => ({ path: i.worktreePath, owner: `a standalone agent (${i.name})` }));
     const projects = this.store.listProjects();
-    if (withProjects) others.push(...projects.map((p) => ({ path: p.repoPath, owner: `the project ${p.name}` })));
-    // Every team folder (any project) and every floating agent's repo. A folder that is exactly an existing project's repo is skipped
-    // when projects are not listed: adding that same repository again is allowed (a root team mirrors its project's folder).
+    // Adding the very same repository again (exact path match) is allowed when `withProjects` is false: a project and its root team
+    // mirror one folder. Anything that merely contains or sits inside a project or root team folder is still refused.
+    let mine: string | null = null;
+    try { if (candidate) mine = fs.realpathSync(candidate); } catch { mine = null; }
+    const same = (p: string) => { if (!mine) return false; try { return fs.realpathSync(p) === mine; } catch { return p === mine; } };
     const known = new Set(projects.map((p) => p.repoPath));
+    for (const p of projects) {
+      if (withProjects || !same(p.repoPath)) others.push({ path: p.repoPath, owner: `the project ${p.name}` });
+    }
+    // Every team folder (any project) and every floating agent's repo.
     const db = this.store.db;
     for (const r of db.prepare('SELECT name, repo_path, is_root FROM org_teams').all() as { name: string; repo_path: string; is_root: number }[]) {
       // Only a ROOT team's folder mirrors its project's folder; any other team on that folder is a real overlap.
-      if (withProjects || !(r.is_root && known.has(r.repo_path))) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
+      const mirror = !withProjects && r.is_root && known.has(r.repo_path) && same(r.repo_path);
+      if (!mirror) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
     }
     for (const r of db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[]) {
       others.push({ path: r.repo_path, owner: `the agent ${r.name}` });
@@ -232,7 +239,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   /** The user's choice of folder, looked at: a repository to add as it is, or a plain folder that needs git set up first. */
   async inspectProjectFolder(folder: string): Promise<FolderPick> {
-    const check = checkProjectFolder(folder, this.locationRules(false));
+    const check = checkProjectFolder(folder, this.locationRules(false, folder));
     if (!check.ok) throw new Error(check.reason);
     const state = await folderState(check.path);
     if (!state.git) return { kind: 'plain', path: check.path, hasGit: false };
@@ -240,7 +247,7 @@ export class Orchestrator extends EventEmitter<Events> {
       if (state.top !== check.path) throw new Error(`${state.top} is a git repository with no commits yet. Choose that folder, or make a first commit.`);
       return { kind: 'plain', path: check.path, hasGit: true };
     }
-    const top = checkProjectFolder(state.top, this.locationRules(false));
+    const top = checkProjectFolder(state.top, this.locationRules(false, state.top));
     if (!top.ok) throw new Error(top.reason);
     return { kind: 'repo', repo: await this.workspaces.inspect(check.path) };
   }
@@ -522,6 +529,10 @@ export class Orchestrator extends EventEmitter<Events> {
     const others = [
       ...this.store.listStandalone().filter((i) => i.id !== selfId).map((i) => ({ path: i.worktreePath, owner: `another standalone agent (${i.name})` })),
       ...this.store.listProjects().map((p) => ({ path: p.repoPath, owner: `the project ${p.name}` })),
+      ...(this.store.db.prepare('SELECT name, repo_path FROM org_teams').all() as { name: string; repo_path: string }[])
+        .map((r) => ({ path: r.repo_path, owner: `the team ${r.name}` })),
+      ...(this.store.db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[])
+        .map((r) => ({ path: r.repo_path, owner: `the agent ${r.name}` })),
     ];
     return checkStandaloneFolder(folder, { dataDir: this.opts.dataDir, others });
   }
