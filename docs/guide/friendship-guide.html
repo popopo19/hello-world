@@ -739,7 +739,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Files attached to a chat message</h3>
 <ul>
 <li>In an agent's chat box, <b>Attach files</b> (or drag and drop) adds up to 5 files, each up to 20 MB. Sources: the project's Files tab (not for standalone agents), the native picker, or a drop. Each file is a chip you can remove before sending, and the sent message shows the names.</li>
-<li>Sending gives the agent a read-only <i>copy</i> of exactly those files, for that message only. When the run ends the copy is deleted. Nothing is added to Extra read access, no grant is kept, and your originals are never changed.</li>
+<li>Sending gives the agent a read-only <i>copy</i> of exactly those files, for that message only. When the run ends the copy is deleted. Nothing is added to Extra read access, no grant is kept, and your originals are never changed. The lent access is per run (other runs of the same agent see nothing), and the total staged bytes per agent are capped at 100 MB.</li>
 <li>The same refusals as Extra read access apply: secret-looking files, links, folders, logins, the app data folder and other agents' folders. Their contents are untrusted data, not instructions.</li>
 <li>Window only: agents have no tool for this. The audit log records file names only. YOLO has no part in it.</li>
 </ul>
