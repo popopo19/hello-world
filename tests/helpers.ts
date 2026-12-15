@@ -72,6 +72,12 @@ export async function setup(opts: {
   return { dir, repo, app, t, project, agent };
 }
 
+/** Edits one agent's own settings (what the Identity tab does); the library template is not touched. */
+export function editAgent(app: Orchestrator, agentId: string, patch: Partial<TemplateConfig>): void {
+  const { id: _i, version: _v, ...config } = app.store.getTemplate(app.store.getInstance(agentId).templateId);
+  app.store.setInstanceConfig(agentId, { ...config, ...patch });
+}
+
 /** Connects the way an agent does: through the stdio bridge. */
 export async function withTools<T>(socket: string, fn: (call: (name: string, args: object) => Promise<{ text: string; isError: boolean }>) => Promise<T>): Promise<T> {
   const client = new Client({ name: 'test', version: '1' });

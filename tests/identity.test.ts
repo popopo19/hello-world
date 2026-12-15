@@ -15,52 +15,91 @@ const world = async () => {
   return { ...s, handlers, audit, ids: s.app.identities };
 };
 
-describe('agent identity: origin', () => {
-  it('a library agent is linked to its template, and says so', async () => {
+describe('agent identity: independent copies', () => {
+  it('an agent added from the library owns a hidden copy; later library edits and a library delete never reach it', async () => {
     const w = await world();
-    const v = w.ids.get(w.agent.id);
-    expect(v).toMatchObject({ origin: 'library', linked: true, sourceName: 'Worker', sourceVersion: 1, canReset: false, running: false });
-    expect(v.notes.join(' ')).toMatch(/Uses the library agent “Worker” v1 directly/);
-    expect(v.resetBlockedReason).toMatch(/already uses/);
+    const inst = w.app.store.getInstance(w.agent.id);
+    expect(inst.templateId).not.toBe(w.t.id);
+    expect(w.app.store.isHiddenTemplate(inst.templateId)).toBe(true);
+    expect(w.ids.get(w.agent.id)).toMatchObject({ configVersion: 1, running: false });
+    w.app.store.updateTemplate(w.t.id, { systemPrompt: 'New library instructions', name: 'Worker 2', permissions: perms({ network: 'allow' }) });
+    const after = w.app.store.getInstance(w.agent.id);
+    expect(after.templateConfig).toEqual(inst.templateConfig);
+    expect(after.templatePermissions).toEqual(perms({ read_files: 'allow' }));
+    w.app.deleteTemplate(w.t.id); // never blocked: nothing uses the library agent
+    expect(w.ids.get(w.agent.id).config.name).toBe('Worker');
   });
 
-  it('team-only and blank agents say so and cannot reset', async () => {
+  it('two agents from one library agent, a starter pack member and a standalone agent are independent of each other', async () => {
     const w = await world();
+    const a2 = await w.app.addAgent(w.project.id, w.t.id, 'Second');
+    const s = (await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null))!;
+    const tpls = [w.agent.id, a2.id, s.id].map((id) => w.app.store.getInstance(id).templateId);
+    expect(new Set(tpls).size).toBe(3);
+    w.ids.save(s.id, { ...v0(w), model: 'solo-model' });
+    expect(w.app.store.getInstance(s.id).templateConfig.model).toBe('solo-model');
+    expect(w.app.store.getInstance(a2.id).templateConfig.model).toBe('fake');
+    expect(w.app.store.getTemplate(w.t.id).model).toBe('fake');
+    expect(w.app.listStandalone().find((a) => a.id === s.id)!.blank).toBe(false);
     w.app.teams.save({ id: null, name: 'T', members: [{ ...template(), id: null as never, name: 'Member' }] });
     const team = (await w.app.addTeam(w.project.id, w.app.teams.list()[0]!.id))[0]!;
-    expect(w.ids.get(team.id)).toMatchObject({ origin: 'team', canReset: false });
-    expect(w.ids.get(team.id).notes[0]).toMatch(/^Starter-pack-only/);
+    expect(w.app.store.isHiddenTemplate(w.app.store.getInstance(team.id).templateId)).toBe(true);
     const blank = (await w.app.addStandalone(null, 'Blanky', 'private', async () => null))!;
-    expect(w.ids.get(blank.id)).toMatchObject({ origin: 'blank', canReset: false });
-    expect(w.ids.get(blank.id).notes[0]).toMatch(/^Blank/);
     expect(w.app.listStandalone().find((a) => a.id === blank.id)!.blank).toBe(true);
   });
 
-  it('an agent with no recorded origin says "origin unknown"', async () => {
+  it('"Always allow" on an agent changes only that agent', async () => {
     const w = await world();
-    w.app.store.db.prepare('UPDATE agent_instances SET origin_kind = NULL, source_template_id = NULL WHERE id = ?').run(w.agent.id);
-    const v = w.ids.get(w.agent.id);
-    expect(v.origin).toBe('unknown');
-    expect(v.notes[0]).toMatch(/^Origin unknown/);
-    expect(v.canReset).toBe(false);
+    const a2 = await w.app.addAgent(w.project.id, w.t.id, 'Second');
+    w.app.store.updateOwnPermissions(w.agent.id, (p) => { p.modes.network = 'allow'; });
+    expect(w.app.store.getInstance(w.agent.id).templatePermissions.modes.network).toBe('allow');
+    expect(w.app.store.getInstance(a2.id).templatePermissions.modes.network).toBeUndefined();
+    expect(w.app.store.getTemplate(w.t.id).permissions.modes.network).toBeUndefined();
   });
 
-  it('migration: existing library agents are library-linked, standalone hidden ones blank, other hidden ones unknown', () => {
+  it('migration: agents still following a template get their own copy; identity and permissions come out identical', () => {
     const db = new Database(':memory:');
     db.pragma('foreign_keys = ON');
-    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN origin_kind')))); // found by content, so later migrations do not break it
-    const t = (id: string, hidden: number) => db.prepare('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?,1,?)').run(id, hidden);
-    t('lib', 0); t('hid1', 1); t('hid2', 1);
+    const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TEMP TABLE own_copy'));
+    expect(at).toBeGreaterThan(0);
+    migrate(db, MIGRATIONS.slice(0, at));
+    const cfg = (name: string, modes: object, commands: string[]) => JSON.stringify({ name, description: 'd', systemPrompt: 'sys ' + name, runtime: 'r', provider: 'p', model: 'm',
+      permissions: { modes, commands }, budget: {}, expectedDurationMs: 60000 });
+    const tpl = (id: string, hidden: number, versions: string[]) => {
+      db.prepare('INSERT INTO agent_templates (id, current_version, hidden) VALUES (?,?,?)').run(id, versions.length, hidden);
+      versions.forEach((c, n) => db.prepare('INSERT INTO template_versions VALUES (?,?,?,?)').run(id, n + 1, c, 1));
+    };
+    tpl('lib', 0, [cfg('old', {}, []), cfg('Lib', { read_files: 'allow' }, ['npm test'])]);
+    tpl('gone', 0, [cfg('Gone', { network: 'deny' }, [])]);
+    db.prepare(`UPDATE agent_templates SET archived = 1 WHERE id = 'gone'`).run();
+    tpl('own', 1, [cfg('Own', { run_commands: 'allow' }, ['ls'])]);
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p','p','p','/x','main',1)`).run();
-    const a = (id: string, tpl: string, kind: string | null) => db.prepare(
+    const a = (id: string, tplId: string, overrides: string, kind: string | null, at: number) => db.prepare(
       `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, folder_kind) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-      .run(id, 'p', tpl, id, '', '', '', '{}', 1, kind);
-    a('a-lib', 'lib', null); a('a-team', 'hid1', null); a('a-blank', 'hid2', 'private');
+      .run(id, 'p', tplId, id, '', '', '', overrides, at, kind);
+    a('a1', 'lib', '{"modes":{},"commands":[]}', null, 1);
+    a('a2', 'lib', '{"modes":{"network":"allow"},"commands":["git status"]}', null, 2);
+    a('a3', 'gone', '{"modes":{},"commands":[]}', 'private', 3);
+    a('a4', 'own', '{"modes":{},"commands":[]}', null, 4);
+    a('a5', 'own', '{"modes":{},"commands":[]}', null, 5); // shares a hidden copy with a4
+    const effective = () => db.prepare(
+      `SELECT i.id id, v.config config, i.overrides overrides FROM agent_instances i JOIN agent_templates t ON t.id = i.template_id
+       JOIN template_versions v ON v.template_id = t.id AND v.version = t.current_version ORDER BY i.id`).all() as { id: string; config: string; overrides: string }[];
+    const before = effective();
+    const tid = () => Object.fromEntries((db.prepare('SELECT id, template_id t FROM agent_instances').all() as { id: string; t: string }[]).map((r) => [r.id, r.t]));
+    const libBefore = db.prepare(`SELECT * FROM template_versions WHERE template_id IN ('lib','gone','own') ORDER BY template_id, version`).all();
     migrate(db);
-    const o = (id: string) => db.prepare('SELECT origin_kind k, source_template_id s FROM agent_instances WHERE id = ?').get(id);
-    expect(o('a-lib')).toEqual({ k: 'library', s: 'lib' });
-    expect(o('a-team')).toEqual({ k: null, s: null });
-    expect(o('a-blank')).toEqual({ k: 'blank', s: null });
+    expect(effective()).toEqual(before);
+    const t = tid();
+    expect(t.a1).not.toBe('lib');
+    expect(t.a2).not.toBe('lib');
+    expect(t.a3).not.toBe('gone');
+    expect(t.a4).toBe('own'); // the first agent on a hidden copy keeps it
+    expect(t.a5).not.toBe('own');
+    expect(new Set(Object.values(t)).size).toBe(5);
+    expect((db.prepare('SELECT hidden h FROM agent_templates WHERE id IN (?,?,?)').all(t.a1, t.a2, t.a3) as { h: number }[]).every((r) => r.h === 1)).toBe(true);
+    expect(db.prepare(`SELECT * FROM template_versions WHERE template_id IN ('lib','gone','own') ORDER BY template_id, version`).all()).toEqual(libBefore); // library untouched
+    expect(db.prepare(`SELECT count(*) n FROM agent_templates WHERE hidden = 0`).get()).toEqual({ n: 2 });
   });
 });
 
@@ -71,7 +110,7 @@ describe('agent identity: edit', () => {
     const before = w.app.store.getTemplate(w.t.id);
     const secret = 'x'.repeat(5000);
     const v = w.ids.save(w.agent.id, { ...v0(w), systemPrompt: secret, model: 'other', budget: { perTaskUsd: 2 } });
-    expect(v).toMatchObject({ linked: false, configVersion: 1, canReset: true });
+    expect(v).toMatchObject({ configVersion: 2 });
     expect(v.config).toMatchObject({ systemPrompt: secret, model: 'other', budget: { perTaskUsd: 2 } });
     expect(w.app.store.getInstance(w.agent.id).templateConfig.model).toBe('other');
     expect(w.app.store.getTemplate(w.t.id)).toEqual(before);
@@ -84,7 +123,7 @@ describe('agent identity: edit', () => {
     expect(log[0]!.detail).toMatch(/Model: fake → other/);
     expect(log[0]!.detail).not.toContain('xxxxx'); // never the prompt text itself
     // a second save adds a version to the agent's own copy
-    expect(w.ids.save(w.agent.id, { ...v.config, name: 'Renamed' }).configVersion).toBe(2);
+    expect(w.ids.save(w.agent.id, { ...v.config, name: 'Renamed' }).configVersion).toBe(3);
     expect(w.app.store.getTemplate(w.t.id)).toEqual(before);
   });
 
@@ -93,7 +132,6 @@ describe('agent identity: edit', () => {
     expect(() => w.ids.save(w.agent.id, { ...v0(w), name: '' })).toThrow();
     expect(() => w.ids.save(w.agent.id, { ...v0(w), extra: 1 })).toThrow();
     expect(() => w.ids.save(w.agent.id, v0(w))).toThrow(/Nothing has changed/);
-    expect(w.ids.get(w.agent.id).linked).toBe(true);
     expect(w.audit()).toHaveLength(0);
   });
 
@@ -104,64 +142,13 @@ describe('agent identity: edit', () => {
     w.ids.save(w.agent.id, { ...v0(w), model: 'later' });
     expect(w.audit()[0]!.detail).toMatch(/was running; permission changes apply at once, other settings from its next run/);
     expect(w.app.store.getRun(run.id).templateVersion).toBe(1);
-    expect(w.app.store.getRun(run.id).templateId).toBe(w.t.id);
+    expect(w.app.store.getRun(run.id).templateId).toBe(w.app.store.getInstance(w.agent.id).templateId);
     await w.app.cancelRun(w.agent.id);
   });
 
-  it('standalone agents are covered the same way', async () => {
-    const w = await world();
-    const s = (await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null))!;
-    expect(w.ids.get(s.id)).toMatchObject({ origin: 'library', linked: true });
-    w.ids.save(s.id, { ...v0(w), model: 'solo-model' });
-    expect(w.app.store.getInstance(s.id).templateConfig.model).toBe('solo-model');
-    expect(w.app.store.getTemplate(w.t.id).model).toBe('fake');
-    expect(w.app.listStandalone().find((a) => a.id === s.id)!.blank).toBe(false);
-  });
 });
 
-describe('agent identity: reset to template', () => {
-  const edited = async () => {
-    const w = await world();
-    w.ids.save(w.agent.id, { ...v0(w), model: 'mine', description: 'my own', permissions: perms({ network: 'allow' }) });
-    return w;
-  };
-
-  it('lists what will change, then copies the template current settings and audits it; the template is never written', async () => {
-    const w = await edited();
-    w.app.store.updateTemplate(w.t.id, { systemPrompt: 'New library instructions', name: 'Worker 2' });
-    const view = w.ids.get(w.agent.id);
-    expect(view).toMatchObject({ canReset: true, sourceName: 'Worker', sourceVersion: 1, library: { name: 'Worker 2', version: 2 } });
-    expect(view.notes.join(' ')).toMatch(/renamed to “Worker 2”/);
-    expect(view.notes.join(' ')).toMatch(/v1 when this agent was made and is v2 now/);
-    const changes = w.ids.previewReset(w.agent.id);
-    expect(changes.map((c) => c.field)).toEqual(expect.arrayContaining(['Name', 'Description', 'Instructions', 'Model', 'Permissions']));
-    expect(changes.find((c) => c.field === 'Model')).toEqual({ field: 'Model', before: 'mine', after: 'fake' });
-    const libBefore = w.app.store.getTemplate(w.t.id);
-    const after = w.ids.reset(w.agent.id);
-    expect(after.config).toEqual((({ id: _i, version: _v, ...c }) => c)(libBefore));
-    expect(after).toMatchObject({ canReset: false, sourceVersion: 2, sourceName: 'Worker 2' });
-    expect(w.app.store.getTemplate(w.t.id)).toEqual(libBefore);
-    expect(w.audit().map((a) => a.action)).toEqual(['identity edited', 'identity reset to template']);
-    expect(w.audit()[1]!.detail).toMatch(/Reset to “Worker 2” v2/);
-    expect(() => w.ids.reset(w.agent.id)).toThrow(/already match/);
-  });
-
-  it('resets permissions and allowed commands too: they become the library agent\'s', async () => {
-    const w = await edited();
-    w.ids.save(w.agent.id, { ...w.ids.get(w.agent.id).config, permissions: perms({ run_commands: 'allow', read_files: 'deny' }, ['npm test']) });
-    expect(w.ids.previewReset(w.agent.id).map((c) => c.field)).toEqual(expect.arrayContaining(['Permissions', 'Allowed commands']));
-    w.ids.reset(w.agent.id);
-    expect(w.app.store.getInstance(w.agent.id).templatePermissions).toEqual(perms({ read_files: 'allow' }));
-  });
-
-  it('keeps Extra read access (agent_read_paths)', async () => {
-    const w = await edited();
-    w.app.store.db.prepare(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)`).run(w.agent.id, '/tmp/readable', 'folder', 1);
-    const paths = () => w.app.store.db.prepare('SELECT path FROM agent_read_paths WHERE instance_id = ?').all(w.agent.id);
-    w.ids.reset(w.agent.id);
-    expect(paths()).toEqual([{ path: '/tmp/readable' }]);
-  });
-
+describe('agent identity: save checks', () => {
   it('save refuses the built-in runtime with a local model that has no tools; allows unknown, tool-capable and non-local', async () => {
     const w = await world();
     const cfg = (o: object) => ({ ...v0(w), runtime: 'builtin', provider: 'ollama', ...o });
@@ -172,16 +159,11 @@ describe('agent identity: reset to template', () => {
     await expect(w.ids.saveChecked(w.agent.id, cfg({ model: 'b' }), async () => true)).resolves.toBeTruthy();
   });
 
-  it('is refused, saying why, once the template is deleted; nothing changes', async () => {
-    const w = await edited();
-    w.app.deleteTemplate(w.t.id); // allowed: the agent has its own copy now
-    const v = w.ids.get(w.agent.id);
-    expect(v).toMatchObject({ canReset: false, library: null, origin: 'library' });
-    expect(v.notes.join(' ')).toMatch(/no longer in the library/);
-    expect(v.resetBlockedReason).toMatch(/deleted/);
-    expect(() => w.ids.reset(w.agent.id)).toThrow(/deleted/);
-    expect(() => w.ids.previewReset(w.agent.id)).toThrow(/deleted/);
-    expect(v.config.model).toBe('mine');
+  it('has no reset: the window call and the core function are gone', async () => {
+    const w = await world();
+    expect((w.ids as unknown as Record<string, unknown>).reset).toBeUndefined();
+    expect((w.ids as unknown as Record<string, unknown>).previewReset).toBeUndefined();
+    expect(await dispatch(w.handlers, 'agentIdentityReset', [{ agentId: w.agent.id, confirm: true }])).toMatchObject({ ok: false });
   });
 });
 
@@ -195,10 +177,7 @@ describe('agent identity: window-only', () => {
     expect(await call('agentIdentitySave', { agentId: w.agent.id, config: { ...v0(w), name: '' } })).toMatchObject({ ok: false });
     expect(await call('agentIdentitySave', { agentId: w.agent.id, config: { ...v0(w), model: 'm' }, extra: 1 })).toMatchObject({ ok: false });
     expect(await call('agentIdentitySave', { agentId: w.agent.id, config: { ...v0(w), model: 'm' } })).toMatchObject({ ok: true });
-    expect(await call('agentIdentityReset', { agentId: w.agent.id })).toMatchObject({ ok: false });
-    expect(await call('agentIdentityReset', { agentId: w.agent.id, confirm: false })).toMatchObject({ ok: false });
-    expect(await call('agentIdentityReset', { agentId: w.agent.id, confirm: true })).toMatchObject({ ok: true });
-    expect(w.app.store.getInstance(w.agent.id).templateConfig.model).toBe('fake');
+    expect(w.app.store.getInstance(w.agent.id).templateConfig.model).toBe('m');
   });
 
   it('YOLO makes no difference to them', async () => {

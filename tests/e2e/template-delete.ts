@@ -20,22 +20,13 @@ export async function templateDeleteTest(page: Page, button: (name: string | Reg
     await button('Agent library').click();
     await button(/^TD Tpl/).click();
 
-    // In use directly: refused, with the agents listed.
+    // The agent is an independent copy, so nothing blocks the delete. The dialog says so.
     await button('Delete agent…').click();
-    let dialog = page.getByRole('dialog', { name: 'TD Tpl is in use' });
-    await dialog.getByText(`TD Agent in ${project.name}`).waitFor();
-    await dialog.getByRole('button', { name: 'OK' }).click();
-    await dialog.waitFor({ state: 'detached' });
-
-    // The agent gets its own copy (as after an edit on its Identity tab); now the delete is allowed, with counts.
-    await call('agentIdentitySave', [{ agentId, config: { ...cfg, name: 'TD Agent', model: 'mine' } }]);
-    await button('Delete agent…').click();
-    dialog = page.getByRole('dialog', { name: 'Delete TD Tpl?' });
-    await dialog.getByText('1 project or standalone agent was made from it.').waitFor();
+    const dialog = page.getByRole('dialog', { name: 'Delete TD Tpl?' });
     await dialog.getByText('independent copies', { exact: false }).waitFor();
     await dialog.getByText('not deleted or changed', { exact: false }).waitFor();
-    await dialog.getByText('Reset to template', { exact: false }).waitFor();
     await dialog.getByText('Past tasks and their costs are kept', { exact: false }).waitFor();
+    assert.equal(await dialog.getByText(/made from it|Reset to template|in use/).count(), 0, 'no counts or links to the library');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.ok((await state()).templates.some((t: any) => t.id === tpl.id));
@@ -44,30 +35,27 @@ export async function templateDeleteTest(page: Page, button: (name: string | Reg
     await dialog.getByRole('button', { name: 'Delete agent' }).click();
     await button(/^TD Tpl/).waitFor({ state: 'detached' });
 
-    // The project agent is still there, unchanged, and says where it came from.
+    // The project agent is still there, unchanged.
     const after = await state();
     const agent = after.agents.find((a: any) => a.id === agentId);
     assert.ok(agent);
     assert.equal(agent.name, 'TD Agent');
     const id = await call('agentIdentity', [{ agentId }]);
-    assert.equal(id.config.model, 'mine');
-    assert.equal(id.canReset, false);
-    assert.match(id.resetBlockedReason, /deleted/);
-    assert.match(id.notes.join(' '), /TD Tpl.*no longer in the library/);
+    assert.equal(id.config.description, 'delete test');
 
-    // A team: the dialog says project copies are untouched.
+    // A starter pack: the dialog says project copies are untouched.
     await call('saveTeam', [null, 'TD Team', [{ ...cfg, id: null, name: 'TD Member' }]]);
     await button('Agent library').click();
     await button(/^TD Team/).click();
     await button('Delete starter pack…').click();
-    dialog = page.getByRole('dialog', { name: 'Delete TD Team?' });
-    await dialog.getByText('independent copies', { exact: false }).waitFor();
-    await dialog.getByText('not deleted or changed', { exact: false }).waitFor();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await dialog.waitFor({ state: 'detached' });
+    const teamDialog = page.getByRole('dialog', { name: 'Delete TD Team?' });
+    await teamDialog.getByText('independent copies', { exact: false }).waitFor();
+    await teamDialog.getByText('not deleted or changed', { exact: false }).waitFor();
+    await teamDialog.getByRole('button', { name: 'Cancel' }).click();
+    await teamDialog.waitFor({ state: 'detached' });
     assert.ok((await state()).teams.some((t: any) => t.name === 'TD Team'));
     await button('Delete starter pack…').click();
-    await dialog.getByRole('button', { name: 'Delete starter pack' }).click();
+    await teamDialog.getByRole('button', { name: 'Delete starter pack' }).click();
     await button(/^TD Team/).waitFor({ state: 'detached' });
     assert.ok((await state()).agents.some((a: any) => a.id === agentId));
   } finally {

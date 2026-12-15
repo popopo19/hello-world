@@ -8,7 +8,7 @@ import { checkPath, projectFolder } from '../src/core/permissions/paths';
 import type { Action } from '../src/core/permissions/gate';
 import { claudeToolActions } from '../src/core/mcp/server';
 import { CAPABILITIES, type ApprovalDecision } from '../src/shared/types';
-import { perms, setup, tempDir } from './helpers';
+import { editAgent, perms, setup, tempDir } from './helpers';
 
 const write = (p: string): Action => ({ kind: 'file', op: 'write', path: p, tool: 'Write' });
 const command = (c: string, network = false): Action => ({ kind: 'command', command: c, network, reason: 'because' });
@@ -256,7 +256,7 @@ describe('gate', () => {
 
   it('reads the agent\'s saved permissions as they are now, not the version the run started with', async () => {
     const r = await running();
-    r.app.store.updateTemplate(r.t.id, { permissions: perms({ git_commit: 'allow' }) });
+    editAgent(r.app, r.agent.id, { permissions: perms({ git_commit: 'allow' }) });
     expect(await r.ask(commit)).toEqual({ ok: true });
     expect(r.pending()).toHaveLength(0);
   });

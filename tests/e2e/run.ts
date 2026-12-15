@@ -436,10 +436,11 @@ try {
     assert.deepEqual(await page.getByLabel('Provider').locator('option').allInnerTexts(), ['Anthropic']);
     await shot('warnings');
   });
-  await step('an agent can be deleted from the library, unless a project uses it', async () => {
+  await step('an agent can be deleted from the library, even when a project uses it (agents are copies)', async () => {
     await button('Delete agent…').click();
-    await page.getByText('Helper in sample').waitFor();
-    await button('OK').click();
+    await page.getByText('independent copies', { exact: false }).waitFor();
+    assert.equal(await page.getByText('Helper in sample').count(), 0);
+    await button('Cancel').click();
     await button(/^Reviewer/).click();
     await button('Delete agent…').click();
     await shot('delete');
@@ -1049,7 +1050,7 @@ try {
   await step('Dashboard shows the local model server as running, started by the app, with a model count',() => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
   await step('Dashboard shows the local model server as Not installed, with a link to Settings', () => homeLocalModelsTest(/^Not installed$/));
-  await step('deleting a library agent or team: dialogs say what happens with counts; agents in use are refused; project agents and team copies are untouched; origin says deleted', () => templateDeleteTest(page, button));
+  await step('deleting a library agent or team: dialogs say what happens; agents in use are independent copies; project agents and starter pack copies are untouched', () => templateDeleteTest(page, button));
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
@@ -2940,7 +2941,6 @@ async function identityTest() {
   await openTab();
 
   // View: origin, rendered instructions in a scroll box, fields, permissions search.
-  await form().getByText('Uses the library agent “IdTemplate” v1 directly').waitFor();
   const box = form().getByLabel('Instructions, rendered');
   await box.locator('strong', { hasText: 'careful' }).waitFor();
   assert.ok(await box.evaluate((e) => e.scrollHeight > e.clientHeight + 50 && getComputedStyle(e).overflowY === 'auto'), 'instructions are in a scroll box');
@@ -2952,8 +2952,8 @@ async function identityTest() {
   await form().getByLabel('Commands allowed without asking').waitFor();
   await page.getByRole('region', { name: 'Extra read access' }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'Permissions' }).count(), 0);
-  assert.equal(await button('Reset to template…').isDisabled(), true);
-  await form().getByTestId('reset-blocked').getByText(/already uses the library agent/).waitFor();
+  assert.equal(await button('Reset to template…').count(), 0, 'there is no Reset button');
+  assert.equal(await form().getByText(/Where this agent came from|library agent/).count(), 0, 'no template origin line');
   assert.equal(await button('Save').isDisabled(), true);
   await shot('identity');
 
@@ -2965,49 +2965,28 @@ async function identityTest() {
   assert.equal((await libraryNow())!.description, '', 'the library template is not changed');
   assert.equal((await libraryNow())!.version, 1);
   await openTab();
-  await form().getByText('Made from the library agent “IdTemplate” v1.').waitFor();
-  await form().getByText('The library agent has not changed since.').waitFor();
   assert.equal(await form().getByLabel('Description').inputValue(), 'my own description');
-  assert.equal(await button('Reset to template…').isEnabled(), true);
 
-  // The library agent is renamed and changed; the note says so.
+  // The library agent is renamed and changed; the agent is a copy and does not follow.
   await invoke('updateTemplate', [tpl.id, { ...cfg, name: 'IdTemplate2', systemPrompt: 'New rules.' }]);
   await openTab();
-  await form().getByText('has since been renamed to “IdTemplate2”').waitFor();
-  await form().getByText('it was v1 when this agent was made and is v2 now').waitFor();
-
-  // Reset: Cancel changes nothing; confirm lists what changes, then applies it.
-  await button('Reset to template…').click();
-  const dialog = page.getByRole('dialog', { name: 'Reset to template?' });
-  await dialog.getByText(/including this agent’s permissions and allowed commands/).waitFor();
-  await dialog.getByText(/Extra read access .* is kept/).waitFor();
-  await dialog.getByLabel('What will change').getByText(/Description: my own description → \(empty\)/).waitFor();
-  await dialog.getByLabel('What will change').getByText(/Name: IdTemplate → IdTemplate2/).waitFor();
-  await dialog.getByLabel('What will change').getByText(/Instructions: \d+ characters → 10 characters/).waitFor();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(await form().getByLabel('Description').inputValue(), 'my own description');
-  await button('Reset to template…').click();
-  await dialog.getByRole('button', { name: 'Reset this agent' }).click();
-  await form().getByText('Reset to the template. It takes effect on the next run.').waitFor();
-  assert.equal(await form().getByLabel('Description').inputValue(), '');
-  assert.equal(await form().getByLabel('Name', { exact: true }).inputValue(), 'IdTemplate2');
-  assert.equal(await button('Reset to template…').isDisabled(), true);
-  assert.equal((await libraryNow())!.version, 2, 'reset does not write the library template');
+  assert.equal(await form().getByLabel('Name', { exact: true }).inputValue(), 'IdTemplate');
+  assert.equal((await libraryNow())!.version, 2);
 
   // A bad edit fails with a clear message and changes nothing.
   await form().getByLabel('Name', { exact: true }).fill('   ');
   assert.equal(await button('Save').isDisabled(), true);
-  await form().getByLabel('Name', { exact: true }).fill('IdTemplate2');
+  await form().getByLabel('Name', { exact: true }).fill('IdTemplate');
 
-  // Template deleted: the agent has its own copy, so the library agent can go; Reset says why it is off.
+  // Library agent deleted: the agent is an independent copy, so the delete is allowed and nothing changes for it.
   await form().getByLabel('Description').fill('kept after delete');
   await button('Save').click();
   await form().getByText('Saved on this agent.').waitFor();
   await invoke('deleteTemplate', [tpl.id]);
   await openTab();
-  await form().getByText(/which is no longer in the library/).waitFor();
-  assert.equal(await button('Reset to template…').isDisabled(), true);
-  await form().getByTestId('reset-blocked').getByText(/has been deleted/).waitFor();
+  assert.equal(await button('Reset to template…').count(), 0, 'there is no Reset button');
+  assert.equal(await form().getByText(/library agent/).count(), 0, 'the Identity tab names no template');
   assert.equal(await form().getByLabel('Description').inputValue(), 'kept after delete');
 
   // 760px: no sideways overflow.
