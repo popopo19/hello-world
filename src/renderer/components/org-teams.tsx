@@ -325,6 +325,8 @@ function TeamBudget({ team }: { team: OrgTeam }) {
     <h3>Budget and usage</h3>
     {usage && <p data-testid="team-usage">{usd(usage.spentUsd)} used by this team and its sub-teams{usage.budgetUsd !== null ? ` of ${usd(usage.budgetUsd)} (${usage.percent ?? 0}%), ${usd(usage.remainingUsd ?? 0)} left` : '. No budget set for this team'}.
       {usage.parentBudgetUsd !== null && ` Its parent has ${usd(usage.parentBudgetUsd)}.`}</p>}
+    {usage && usage.percent !== null && usage.percent >= 80 && <p className="warn" role="status" data-testid="team-budget-warning">{usage.percent >= 100 ? 'This team has used its whole budget.' : `This team has used ${usage.percent}% of its budget.`}</p>}
+    {usage && usage.budgetUsd !== null && usage.parentBudgetUsd !== null && usage.budgetUsd > usage.parentBudgetUsd && <p className="warn" data-testid="team-slice-warning">This slice is more than the {usd(usage.parentBudgetUsd)} its parent has. Spending is still capped by the parent.</p>}
     <form className="row" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await api.setOrgTeamBudget(team.id, n); setWarning(r.warning ?? ''); }); }}>
       <label className="field"><span>Budget for this team (USD, empty = none)</span>
         <input type="number" min={0} step="any" value={value} onChange={(e) => { setValue(e.target.value); setWarning(''); }} /></label>

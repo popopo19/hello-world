@@ -159,7 +159,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   assert.equal(await reach.inputValue(), 'team');
   await page.getByText(/own sub-teams|ask and hand tasks to agents in its own team/).first().waitFor();
   await reach.selectOption({ label: 'Organization' });
-  await page.getByText('Can ask and hand tasks to any agent in the project.').waitFor();
+  await page.getByText('Can ask and hand tasks to any agent in the project, in any team or floating.').waitFor();
   await button('Save').click();
   await page.getByText(/^Saved on this agent/).first().waitFor();
   assert.equal(await page.getByLabel('Reach', { exact: true }).inputValue(), 'org');
@@ -208,16 +208,9 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await button('Delete team…').click();
   await dialog.getByLabel(/Type the team name/).fill('orgs');
   await dialog.getByRole('button', { name: 'Delete team and agents' }).click();
-  const refused = await Promise.race([
-    dialog.waitFor({ state: 'detached' }).then(() => false),
-    dialog.getByRole('alert').waitFor().then(() => true),
-  ]);
-  if (refused) {
-    console.log('  (skipped: deleting the last team is refused until Phase 2 lands)');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    return;
-  }
+  await dialog.waitFor({ state: 'detached' });
   await page.getByRole('heading', { name: 'No teams yet' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Team orgs' }).count(), 0); // gone from the sidebar tree too
   await page.locator('.pane').getByRole('button', { name: 'Create team' }).waitFor();
   // With no teams the Add dialog only offers a floating agent with its own folder (none chosen yet, so Add is off).
   await button('+ Add agent/s').click();

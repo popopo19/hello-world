@@ -303,4 +303,27 @@ export const MIGRATIONS: string[] = [
     merge_targets = (SELECT p.merge_targets FROM projects p WHERE p.id = org_teams.project_id)
     WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
   `,
+  // The root team is now marked, so deleting or moving the oldest top-level team cannot change which team carries the project's branch
+  // settings and the unprefixed branch names. Existing projects: the oldest top-level team becomes the root.
+  `
+  ALTER TABLE org_teams ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0;
+  UPDATE org_teams SET is_root = 1
+    WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
+  `,
+  // Where each spend belongs, fixed when it is recorded: team_id is the agent's team then, team_path the chain ",team,parent,...,root,"
+  // as it was then (NULL = floating). Team budgets sum from team_path, so deleting a sub-team or moving an agent never changes past spend.
+  // Older rows are backfilled from the agent's current team.
+  `
+  ALTER TABLE usage_records ADD COLUMN team_id TEXT;
+  ALTER TABLE usage_records ADD COLUMN team_path TEXT;
+  WITH RECURSIVE up(start, next, path) AS (
+    SELECT id, parent_team_id, ',' || id || ',' FROM org_teams
+    UNION ALL
+    SELECT up.start, t.parent_team_id, up.path || t.id || ',' FROM up JOIN org_teams t ON t.id = up.next WHERE length(up.path) < 20000
+  )
+  UPDATE usage_records SET
+    team_id = (SELECT i.team_id FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = usage_records.run_id),
+    team_path = (SELECT up.path FROM up WHERE up.next IS NULL AND up.start = (SELECT i.team_id FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = usage_records.run_id));
+  CREATE INDEX IF NOT EXISTS usage_by_team ON usage_records (team_id);
+  `,
 ];

@@ -24,13 +24,15 @@ import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
 import { OrgTeams } from './org-teams';
+import { buildDocContext } from './context/team-docs';
+import { type BudgetLevel, NEAR_BUDGET, type TeamUsage, orgTeamSpentUsd, orgTeamUsage, projectUsageByTeam, setOrgTeamBudget, setOrgTeamDoc, teamBudgetLevels } from './team-budget';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
-import { agentIdentity, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
+import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
@@ -51,7 +53,8 @@ interface ActiveRun {
   sessionId?: string;
   interruptions: Interruption[];
   overBudget: boolean;
-  ignoreBudget: boolean;
+  /** Budget levels (team or project ids, or 'task') the user allowed once for this run. */
+  waived: Set<string>;
   taskBudget: number | null;
   overdue: boolean;
   expectedMs: number;
@@ -214,8 +217,9 @@ export class Orchestrator extends EventEmitter<Events> {
     // when projects are not listed: adding that same repository again is allowed (a root team mirrors its project's folder).
     const known = new Set(projects.map((p) => p.repoPath));
     const db = this.store.db;
-    for (const r of db.prepare('SELECT name, repo_path FROM org_teams').all() as { name: string; repo_path: string }[]) {
-      if (withProjects || !known.has(r.repo_path)) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
+    for (const r of db.prepare('SELECT name, repo_path, is_root FROM org_teams').all() as { name: string; repo_path: string; is_root: number }[]) {
+      // Only a ROOT team's folder mirrors its project's folder; any other team on that folder is a real overlap.
+      if (withProjects || !(r.is_root && known.has(r.repo_path))) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
     }
     for (const r of db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[]) {
       others.push({ path: r.repo_path, owner: `the agent ${r.name}` });
@@ -275,15 +279,16 @@ export class Orchestrator extends EventEmitter<Events> {
    * `where.repoPath` (its own repository, never shared with a team, the project or another agent). Omitted: the project's first top-level team.
    * A project with no team and no repository for the agent refuses.
    */
-  private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean }> {
+  private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean; release?: () => void }> {
     if (where && where.teamId === null) {
       if (!where.repoPath?.trim()) throw new Error('A floating agent needs its own repository folder.');
       const repo = await this.inspectTeamRepo(where.repoPath);
-      const folder = this.orgTeams.checkAgentFolder(repo.path, projectId, 'new-agent');
+      // Checked and held in one synchronous step: a second concurrent add or move cannot take the same folder before this record is written.
+      const held = this.orgTeams.reserveAgentFolder(repo.path, projectId, `new-agent-${randomUUID()}`);
       const p = this.store.getRealProject(projectId);
-      return { view: { ...p, repoPath: folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true };
+      return { view: { ...p, repoPath: held.folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true, release: held.release };
     }
-    const teamId = where?.teamId ?? this.store.rootTeamId(projectId);
+    const teamId = where?.teamId ?? this.store.defaultTeamId(projectId);
     if (!teamId) throw new Error('This project has no teams yet. Create a team first, or give the agent its own repository folder.');
     if (this.orgTeams.get(teamId).projectId !== projectId) throw new Error('That team belongs to a different project.');
     if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
@@ -300,14 +305,16 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.requireTemplate(templateId);
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const place = await this.placeAgent(projectId, where);
-    const tree = await this.workspaces.create(place.view, name);
     try {
-      this.store.requireTemplate(templateId); // it may have been deleted meanwhile
-      return this.createPlaced(projectId, templateId, name, place, tree);
-    } catch (e) {
-      await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        this.store.requireTemplate(templateId); // it may have been deleted meanwhile
+        return this.createPlaced(projectId, templateId, name, place, tree);
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
@@ -318,14 +325,16 @@ export class Orchestrator extends EventEmitter<Events> {
     const name = config.name;
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const place = await this.placeAgent(projectId, where);
-    const tree = await this.workspaces.create(place.view, name);
     try {
-      const template = this.store.createTemplate(config, true);
-      return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
-    } catch (e) {
-      await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        const template = this.store.createTemplate(config, true);
+        return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** Adds a team's agents, except any whose name the project already uses. */
@@ -421,40 +430,6 @@ export class Orchestrator extends EventEmitter<Events> {
     this.changed();
     return done;
   }
-  // PLACEHOLDERS for Phase 5 (to be replaced by the real roll-up budget code): simple, window-only, no spending cap.
-  orgTeamUsage(id: string): OrgTeamUsage {
-    const t = this.orgTeams.get(id);
-    const ids = [id]; // the team and its sub-teams
-    for (let i = 0; i < ids.length; i++) for (const c of this.orgTeams.list(t.projectId)) if (c.parentTeamId === ids[i]) ids.push(c.id);
-    const marks = ids.map(() => '?').join(',');
-    const spentUsd = (this.store.db.prepare(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
-      JOIN agent_instances i ON i.id = r.instance_id WHERE i.team_id IN (${marks})`).get(...ids) as { n: number }).n;
-    const parent = t.parentTeamId ? this.orgTeams.get(t.parentTeamId).budget.usd : this.store.getProject(t.projectId).budgetUsd;
-    const budgetUsd = t.budget.usd;
-    return { spentUsd, budgetUsd, remainingUsd: budgetUsd === null ? null : Math.max(0, budgetUsd - spentUsd), parentBudgetUsd: parent,
-      percent: budgetUsd ? Math.round((spentUsd / budgetUsd) * 100) : null };
-  }
-  setOrgTeamBudget(id: string, usd: number | null): { team: OrgTeam; warning: string | null } {
-    const t = this.orgTeams.get(id);
-    if (usd !== null && !(usd > 0)) throw new Error('A budget must be more than zero.');
-    this.store.db.prepare('UPDATE org_teams SET budget = ? WHERE id = ?').run(JSON.stringify({ usd }), id);
-    const parent = t.parentTeamId ? this.orgTeams.get(t.parentTeamId).budget.usd : this.store.getProject(t.projectId).budgetUsd;
-    this.store.audit({ instanceId: '', runId: null, action: 'team budget changed', outcome: 'allowed', detail: `By the user. Team ${t.name}: ${usd === null ? 'no budget' : `$${usd}`}.` });
-    this.changed();
-    return { team: this.orgTeams.get(id), warning: usd !== null && parent !== null && usd > parent ? `This is more than the $${parent} its parent has. Spending is still capped by the parent.` : null };
-  }
-  setOrgTeamDoc(id: string, doc: string): OrgTeam {
-    const t = this.orgTeams.get(id);
-    this.store.db.prepare('UPDATE org_teams SET doc = ? WHERE id = ?').run(doc, id);
-    this.store.audit({ instanceId: '', runId: null, action: 'team doc changed', outcome: 'allowed', detail: `By the user. Team ${t.name}'s doc is now ${doc.length} characters.` });
-    this.changed();
-    return this.orgTeams.get(id);
-  }
-  projectUsageByTeam(projectId: string): TeamSpend[] {
-    this.store.getRealProject(projectId);
-    return (this.store.db.prepare(`SELECT i.team_id teamId, COALESCE(SUM(u.cost_usd), 0) spentUsd FROM agent_instances i
-      JOIN runs r ON r.instance_id = i.id JOIN usage_records u ON u.run_id = r.id WHERE i.project_id = ? GROUP BY i.team_id`).all(projectId) as TeamSpend[]);
-  }
   /**
    * Moves a project agent to another team, or to floating (its own repo, `repoPath`). Refused while it runs or is paused. It gets a fresh worktree
    * and branch in the new repository; the old worktree and branch are removed (the old repository and folder never are). If that would lose
@@ -474,9 +449,18 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   private async assessMove(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
     const instance = this.projectAgent(instanceId);
-    try { return await this.workspaces.progress(this.store.repoFor(instance), instance); } catch {
-      // The worktree or branch is already gone: nothing to lose.
-      return { ahead: 0, dirty: false };
+    const view = this.store.repoFor(instance);
+    try { return await this.workspaces.progress(view, instance); } catch (e) {
+      // "Nothing to lose" only when the agent's branch is verifiably gone (git says the ref does not exist) and the worktree
+      // is gone or clean. Any other failure (default branch missing, repo unreadable, ...) refuses the move.
+      let branchGone = false;
+      try { await git(['rev-parse', '--verify', '--quiet', `refs/heads/${instance.branch}`], { cwd: view.repoPath }); } catch (g) {
+        branchGone = g instanceof GitError && g.code === 1;
+      }
+      if (!branchGone) throw new Error(`Cannot tell whether ${instance.name} has unmerged work, so it was not moved: ${(e as Error).message}`);
+      if (!fs.existsSync(instance.worktreePath)) return { ahead: 0, dirty: false };
+      const dirty = !!(await this.workspaces.status(instance).catch((s) => { throw new Error(`Cannot tell whether ${instance.name} has uncommitted files, so it was not moved: ${(s as Error).message}`); })).trim();
+      return { ahead: 0, dirty };
     }
   }
   /** New worktree first; the record is switched only after it exists; the old worktree and branch go last (a failure there is only noted). */
@@ -818,7 +802,7 @@ export class Orchestrator extends EventEmitter<Events> {
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
     const entry: ActiveRun = {
       run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
-      abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, ignoreBudget: false,
+      abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, waived: new Set<string>(),
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
@@ -962,47 +946,100 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private remainingBudget(entry: ActiveRun): number | null {
-    if (entry.ignoreBudget) return null;
-    const { budgetUsd } = this.store.getProject(entry.instance.projectId);
     const left = [
-      ...(entry.taskBudget !== null ? [entry.taskBudget - this.store.runCost(entry.run.id)] : []),
-      ...(budgetUsd !== null ? [budgetUsd - this.store.projectCost(entry.instance.projectId)] : []),
+      ...(entry.taskBudget !== null && !entry.waived.has('task') ? [entry.taskBudget - this.store.runCost(entry.run.id)] : []),
+      ...this.budgetLevels(entry).filter((l) => !entry.waived.has(l.id)).map((l) => l.budgetUsd - l.spentUsd),
     ];
     return left.length ? Math.min(...left) : null;
+  }
+
+  /** The team budgets up the agent's chain and the project's, read from the database now. A floating agent has the project's only. */
+  private budgetLevels(entry: ActiveRun): BudgetLevel[] {
+    const i = entry.instance;
+    return teamBudgetLevels(this.store, i.folderKind ? null : this.store.getInstance(i.id).teamId, i.projectId);
+  }
+
+  private readonly budgetWarned = new WeakMap<ActiveRun, Set<string>>();
+
+  orgTeamSpentUsd(id: string): number { return orgTeamSpentUsd(this.store, id); }
+  orgTeamUsage(id: string): TeamUsage { return orgTeamUsage(this.store, id); }
+  projectUsageByTeam(projectId: string) { return projectUsageByTeam(this.store, projectId); }
+  setOrgTeamBudget(id: string, usd: number | null): { team: OrgTeam; warning: string | null } {
+    const before = this.orgTeams.get(id);
+    const r = setOrgTeamBudget(this.store, id, usd);
+    this.store.audit({ instanceId: '', runId: null, action: 'team budget changed', outcome: 'allowed',
+      detail: `By the user. Team ${before.name}: ${before.budget.usd === null ? 'no budget' : `$${before.budget.usd}`} to ${usd === null ? 'no budget' : `$${usd}`}.${r.warning ? ' Saved with a warning: larger than the parent budget.' : ''}` });
+    return r;
+  }
+  setOrgTeamDoc(id: string, doc: string): OrgTeam {
+    const before = this.orgTeams.get(id);
+    const t = setOrgTeamDoc(this.store, id, doc);
+    this.store.audit({ instanceId: '', runId: null, action: 'team doc changed', outcome: 'allowed', detail: `By the user. Team ${before.name}: ${before.doc.length} to ${doc.length} characters.` });
+    return t;
   }
 
   /** Asks the user whenever a budget is used up. Returns false to stop. */
   private async withinBudget(entry: ActiveRun): Promise<boolean> {
     const { instance, run } = entry;
     // The runtime's own count can trip slightly before ours, so trust either.
+    this.warnNearBudget(entry);
     while ((this.remainingBudget(entry) ?? 1) <= 0 || entry.overBudget) {
       const project = this.store.getProject(instance.projectId);
-      const projectSpent = this.store.projectCost(project.id);
-      const whole = project.budgetUsd !== null && projectSpent >= project.budgetUsd;
-      const budget = whole ? project.budgetUsd! : entry.taskBudget ?? project.budgetUsd!;
-      const spent = whole ? projectSpent : this.store.runCost(run.id);
+      // Of the used-up levels (team, its ancestors, project), the outermost is asked about first: raising an inner one would not help.
+      const levels = this.budgetLevels(entry).filter((l) => !entry.waived.has(l.id));
+      const taskLeft = entry.taskBudget !== null && !entry.waived.has('task') ? entry.taskBudget - this.store.runCost(run.id) : null;
+      const used = levels.filter((l) => l.spentUsd >= l.budgetUsd);
+      let level: BudgetLevel | null = null;
+      if (used.length) level = used[used.length - 1]!;
+      else if (taskLeft === null || taskLeft > 0) {
+        // The runtime tripped before our count: ask about the tightest level that still applies.
+        const tight = levels.reduce<BudgetLevel | null>((m, l) => !m || l.budgetUsd - l.spentUsd < m.budgetUsd - m.spentUsd ? l : m, null);
+        if (tight && (taskLeft === null || tight.budgetUsd - tight.spentUsd < taskLeft)) level = tight;
+        else if (taskLeft === null) { entry.overBudget = false; break; } // nothing limits this run
+      }
+      const whole = level?.kind === 'project';
+      const budget = level ? level.budgetUsd : entry.taskBudget!;
+      const spent = level ? level.spentUsd : this.store.runCost(run.id);
+      const what = level ? (level.kind === 'project' ? `The project ${level.name}` : `The team ${level.name}`) : 'This task';
       const decision = await this.approvals.request({
         kind: 'budget', projectId: project.id, instanceId: instance.id, runId: run.id,
-        summary: `${whole ? `The project ${project.name}` : 'This task'} has used $${spent.toFixed(2)} of its $${budget.toFixed(2)} budget`,
-        reason: run.input.slice(0, 300), payload: { scope: whole ? 'project' : 'task', spent, budget },
+        summary: `${what} has used $${spent.toFixed(2)} of its $${budget.toFixed(2)} budget`,
+        reason: run.input.slice(0, 300), payload: { scope: level ? level.kind : 'task', spent, budget, ...(level?.kind === 'team' ? { teamId: level.id, teamName: level.name } : {}) },
       }, entry.abort.signal);
       if (!decision.approved) return false;
       entry.overBudget = false;
-      if (decision.scope === 'once') entry.ignoreBudget = true;
+      if (decision.scope === 'once') entry.waived.add(level ? level.id : 'task'); // only the level that was asked about
       else if (whole) this.store.setProjectBudget(project.id, Math.max(budget, spent) + budget);
-      else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
+      else if (level) {
+        const raised = Math.max(budget, spent) + budget;
+        setOrgTeamBudget(this.store, level.id, raised);
+        this.store.audit({ instanceId: instance.id, runId: run.id, action: 'team budget changed', outcome: 'allowed',
+          detail: `Raised on your approval ("always"). Team ${level.name}: $${budget.toFixed(2)} to $${raised.toFixed(2)}.` });
+      } else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
     }
     return true;
+  }
+
+  /** Once per run and level, records in the audit log that a team or project budget has passed 80%. */
+  private warnNearBudget(entry: ActiveRun): void {
+    const seen = this.budgetWarned.get(entry) ?? new Set<string>();
+    this.budgetWarned.set(entry, seen);
+    for (const l of this.budgetLevels(entry)) {
+      if (l.spentUsd < l.budgetUsd * NEAR_BUDGET || l.spentUsd >= l.budgetUsd || seen.has(l.id)) continue;
+      seen.add(l.id);
+      this.store.audit({ instanceId: entry.instance.id, runId: entry.run.id, action: 'budget warning', outcome: 'allowed',
+        detail: `The ${l.kind} ${l.name} has used $${l.spentUsd.toFixed(2)} of its $${l.budgetUsd.toFixed(2)} budget (${Math.round((l.spentUsd / l.budgetUsd) * 100)}%).` });
+    }
   }
 
   // What agents are told
 
   /** Put in front of a task: the project doc, what the agent remembers, and news. */
   private context(instance: AgentInstance, task: string): string {
-    const doc = instance.folderKind ? '' : this.store.getDoc(instance.projectId).trim();
+    const doc = buildDocContext(this.store, { ...instance, teamId: instance.folderKind ? null : this.store.getInstance(instance.id).teamId });
     const memory = this.memory.relevant(instance.id, task);
     const parts = [
-      doc && `<project_doc>\n${doc}\n</project_doc>`,
+      doc,
       memory.length && `<your_memory>\n${memory.map((m) => `- (${new Date(m.createdAt).toISOString().slice(0, 10)}) ${m.text}`).join('\n')}\n</your_memory>`,
     ].filter(Boolean).join('\n\n');
     return parts && `${parts}\n\n`;

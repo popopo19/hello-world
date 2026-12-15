@@ -28,7 +28,7 @@ describe('team doc, budget and usage calls', () => {
     expect(w.h.setOrgTeamBudget!(root.id, 4)).toMatchObject({ team: { budget: { usd: 4 } }, warning: null });
     expect(w.h.orgTeamUsage!(root.id)).toMatchObject({ spentUsd: 0, budgetUsd: 4, remainingUsd: 4, percent: 0 });
     expect(w.h.setOrgTeamBudget!(root.id, null)).toMatchObject({ team: { budget: { usd: null } } });
-    expect(w.h.projectUsageByTeam!(w.project.id)).toEqual([]);
+    expect(w.h.projectUsageByTeam!(w.project.id)).toEqual([expect.objectContaining({ teamId: root.id, spentUsd: 0, budgetUsd: null })]);
     const log = w.app.store.db.prepare("SELECT action FROM audit_log WHERE action LIKE 'team %'").all() as { action: string }[];
     expect(log.map((r) => r.action)).toEqual(expect.arrayContaining(['team doc changed', 'team budget changed']));
   });

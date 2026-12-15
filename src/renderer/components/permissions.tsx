@@ -4,8 +4,8 @@ import { AVAILABLE, MODE } from '../labels';
 
 const REACH: Record<Reach, { label: string; help: string }> = {
   team: { label: 'Team', help: 'Can ask and hand tasks to agents in its own team only. (A floating agent can reach other floating agents.)' },
-  siblings: { label: 'Siblings', help: 'Also its own sub-teams and the teams that share its parent (other top-level teams, for a top-level team).' },
-  org: { label: 'Organization', help: 'Can ask and hand tasks to any agent in the project.' },
+  siblings: { label: 'Siblings', help: 'Also the agents of its own sub-teams (at any depth) and of the teams that share its parent (other top-level teams, for a top-level team), but not those teams\' own sub-teams. A floating agent still reaches only other floating agents.' },
+  org: { label: 'Organization', help: 'Can ask and hand tasks to any agent in the project, in any team or floating.' },
 };
 
 /**

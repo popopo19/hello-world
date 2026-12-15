@@ -133,14 +133,20 @@ export class Store {
     this.transaction(() => {
       this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
         id, p.name, p.slug, p.repoPath, p.defaultBranch, now);
-      this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES (?,?,NULL,?,?,?,?)`,
+      this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at, is_root) VALUES (?,?,NULL,?,?,?,?,1)`,
         randomUUID(), id, p.name, p.repoPath, p.defaultBranch, now);
     });
     return { ...p, id, budgetUsd: null, protectedBranches: [], mergeTargets: [] };
   }
-  /** The project's root team (the oldest team with no parent). Null for standalone rows. */
+  /** The project's root team: the team created with the project (marked is_root, so moving other teams or deleting the oldest never changes it).
+   *  Null when it was deleted, and for standalone rows; branch settings then fall back to the project's own row. */
   rootTeamId(projectId: string): string | null {
-    return this.one('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL ORDER BY created_at, id LIMIT 1', projectId)?.id ?? null;
+    return this.one('SELECT id FROM org_teams WHERE project_id = ? AND is_root = 1 LIMIT 1', projectId)?.id ?? null;
+  }
+  /** Where an agent goes when no team is named: the root team, else the oldest top-level team. */
+  defaultTeamId(projectId: string): string | null {
+    return this.rootTeamId(projectId)
+      ?? this.one('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL ORDER BY created_at, id LIMIT 1', projectId)?.id ?? null;
   }
   // (There is no syncRootTeam any more: nothing ever changes projects.repo_path after creation, and from Phase 2 on the team row is the
   // only source for a team's folder and branch. projects.repo_path / default_branch are the legacy values the root team started from.)
@@ -376,8 +382,19 @@ export class Store {
     return this.all('SELECT id, event FROM run_events WHERE run_id = ? ORDER BY id', runId).map((r) => ({ id: r.id, event: JSON.parse(r.event) }));
   }
   addUsage(runId: string, u: Usage & { costUsd: number }): void {
-    this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now());
+    // Remember which team (and its ancestors) this spend belongs to now; later moves and deletes must not change it.
+    const teamId: string | null = this.one('SELECT i.team_id t FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = ?', runId)?.t ?? null;
+    let path: string | null = null;
+    if (teamId) {
+      path = ',';
+      const seen = new Set<string>();
+      for (let cur: string | null = teamId; cur && !seen.has(cur); cur = this.one('SELECT parent_team_id p FROM org_teams WHERE id = ?', cur)?.p ?? null) {
+        seen.add(cur);
+        path += `${cur},`;
+      }
+    }
+    this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at, team_id, team_path) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now(), teamId, path);
   }
   runUsage(runId: string): Usage[] {
     return this.all('SELECT * FROM usage_records WHERE run_id = ?', runId).map((r) => ({
