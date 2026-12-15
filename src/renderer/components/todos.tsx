@@ -24,7 +24,8 @@ export function SubcategoryInput({ projectId, value, onChange, placeholder, aria
   projectId: string; value: string; onChange: (v: string) => void; placeholder: string; ariaLabel?: string;
 }) {
   const listId = useId();
-  const options = useLive(`${projectId}:subcategories`, () => api.todoSubcategories(projectId)) ?? [];
+  const loaded = useLive(`${projectId}:subcategories`, () => api.todoSubcategories(projectId).then((list) => ({ projectId, list })));
+  const options = loaded?.projectId === projectId ? loaded.list : [];
   return (<>
     <input list={listId} aria-label={ariaLabel} maxLength={40} placeholder={placeholder} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} />
     <datalist id={listId}>{options.map((s) => <option key={s} value={s} />)}</datalist>
