@@ -49,10 +49,19 @@ describe('chat attachments', () => {
     expect(fs.statSync(path.join(copy, 'notes.txt')).mode & 0o222).toBe(0); // not writable
     // What the window shows: the text, and the names (never the paths).
     expect(parseAttached(w.app.store.getRun(run.id).input)).toEqual({ text: 'read it', names: ['notes.txt'] });
-    expect(w.app.readGrants.active(w.agent.id).length).toBe(1);
+    expect(w.app.readGrants.active(w.agent.id, run.id).length).toBe(1);
+    // Another run of the same agent does not see the loan.
+    expect(w.app.readGrants.active(w.agent.id, 'another-run')).toEqual([]);
+    expect(w.app.readGrants.active(w.agent.id)).toEqual([]);
+    expect(w.app.readGrants.mounts(w.agent.id, perms({ read_extra: 'deny' }), false, 'another-run')).toEqual([]);
+    expect(w.app.readGrants.isLent(w.agent.id, run.id, path.join(copy, 'notes.txt'))).toBe(true);
+    expect(w.app.readGrants.isLent(w.agent.id, 'another-run', path.join(copy, 'notes.txt'))).toBe(false);
+    // With Extra read access Never, the file tools still allow this run to read them, without asking.
+    const v = await w.app.gate.authorize(run.id, { kind: 'file', op: 'read', path: path.join(copy, 'notes.txt'), tool: 'read_file' });
+    expect(v.ok).toBe(true);
     w.release();
     await finished;
-    expect(w.app.readGrants.active(w.agent.id)).toEqual([]);
+    expect(w.app.readGrants.active(w.agent.id, run.id)).toEqual([]);
     expect(w.app.store.listReadPaths(w.agent.id)).toEqual([]); // no lasting grant, nothing in Extra read access
     expect(fs.existsSync(copy)).toBe(false);
     expect(fs.readFileSync(original, 'utf8')).toBe('hello'); // the original is untouched
@@ -100,6 +109,16 @@ describe('chat attachments', () => {
     expect(more.staged).toHaveLength(4);
     expect(more.errors).toHaveLength(1);
     expect(more.errors[0]).toMatch(/At most 5 files/);
+  });
+
+  it('discards what was waiting for an agent that is deleted', async () => {
+    const w = await world();
+    const r = w.app.attachments.addPaths(w.agent.id, [file(path.join(tempDir(), 'a.txt'))]);
+    const staged = path.join(w.dir, 'data', 'attachments', 'staging', r.staged[0]!.id);
+    expect(fs.existsSync(staged)).toBe(true);
+    w.app.attachments.discardAgent(w.agent.id);
+    expect(fs.existsSync(staged)).toBe(false);
+    expect(() => w.app.attachments.check(w.agent.id, [r.staged[0]!.id])).toThrow(/no longer available/);
   });
 
   it('keeps two files with one name apart, and lets the user remove one before sending', async () => {

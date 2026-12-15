@@ -7,7 +7,7 @@ import { MIGRATIONS } from '../src/core/db/migrations';
 import { claudeArgs, parseClaudeLine } from '../src/core/runtime/claude-code';
 import { Store } from '../src/core/store';
 import { seedTemplates } from '../src/main/seed';
-import { perms, setup, sh, tempDir, withTools } from './helpers';
+import { editAgent, perms, setup, sh, tempDir, withTools } from './helpers';
 
 describe('database', () => {
   it('migrates once and refuses a newer schema', () => {
@@ -37,13 +37,13 @@ describe('database', () => {
 });
 
 describe('deleting an agent from the library', () => {
-  it('is refused while a project uses it, then keeps history', async () => {
+  it('is allowed while a project uses it (the agent has its own copy), and keeps history', async () => {
     const { app, agent, project, t } = await setup({ loop: async () => 'ok' });
     const run = await app.startRun(agent.id, 'x').finished;
-    expect(() => app.deleteTemplate(t.id)).toThrow('Worker in Demo');
     expect(app.store.listTemplates()).toHaveLength(1);
-    await app.deleteAgent(agent.id, { discardUncommitted: true });
     app.deleteTemplate(t.id);
+    expect(app.store.getInstance(agent.id).templateConfig.name).toBe('Worker');
+    await app.deleteAgent(agent.id, { discardUncommitted: true });
     expect(app.store.listTemplates()).toEqual([]);
     expect(app.store.getRun(run.id).output).toBe('ok');
     await expect(app.addAgent(project.id, t.id, 'Again')).rejects.toThrow(/no longer in the library/);
@@ -82,15 +82,16 @@ describe('runs', () => {
     expect(await b.app.startRun(b.agent.id, 'x').finished).toMatchObject({ status: 'failed', error: 'boom' });
     expect(b.app.store.getInstance(b.agent.id).status).toBe('idle');
   });
-  it('picks up a new template version on the next run and keeps overrides', async () => {
+  it('picks up a new version of the agent\'s own settings on the next run and keeps overrides', async () => {
     const { app, agent, t } = await setup({ loop: async () => 'ok' });
     app.setOverrides(agent.id, perms({ merge: 'allow' }));
     const old = await app.startRun(agent.id, 'x').finished;
-    app.store.updateTemplate(t.id, { systemPrompt: 'New.' });
+    editAgent(app, agent.id, { systemPrompt: 'New.' });
+    app.store.updateTemplate(t.id, { systemPrompt: 'Library change.' }); // never reaches the agent
     const next = await app.startRun(agent.id, 'x').finished;
     expect([old.templateVersion, next.templateVersion]).toEqual([1, 2]);
     expect(app.store.getInstance(agent.id).overrides).toEqual(perms({ merge: 'allow' }));
-    expect(app.store.getTemplate(t.id, 1).systemPrompt).toBe('Be useful.');
+    expect(app.store.getTemplate(app.store.getInstance(agent.id).templateId, 1).systemPrompt).toBe('Be useful.');
   });
 });
 

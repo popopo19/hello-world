@@ -12,7 +12,8 @@ import type { Store } from './store';
 export interface AttachResult { staged: StagedAttachment[]; errors: string[] }
 
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
-const LIMITS = `At most ${ATTACH_MAX_FILES} files, each up to ${kb(ATTACH_MAX_BYTES)}.`;
+export const ATTACH_MAX_TOTAL_BYTES = 100 * 1024 * 1024; // all files waiting for one agent
+const LIMITS =`At most ${ATTACH_MAX_FILES} files, each up to ${kb(ATTACH_MAX_BYTES)}.`;
 
 /**
  * Files the user attaches to ONE chat message. Each is copied (the original is never touched) into a private folder under
@@ -45,6 +46,10 @@ export class Attachments {
   /** Puts the bytes where the message will pick them up. */
   private stage(agentId: string, rawName: string, data: Buffer): StagedAttachment {
     if (this.forAgent(agentId).length >= ATTACH_MAX_FILES) throw new Error(`Too many files. ${LIMITS}`);
+    if (data.length > ATTACH_MAX_BYTES) throw new Error(`Too large: ${kb(data.length)}. ${LIMITS}`);
+    if (this.forAgent(agentId).reduce((n, [, s]) => n + s.size, 0) + data.length > ATTACH_MAX_TOTAL_BYTES) {
+      throw new Error(`Too much waiting to be sent: at most ${kb(ATTACH_MAX_TOTAL_BYTES)} in all. Remove a file first.`);
+    }
     const name = this.uniqueName(agentId, sanitiseFileName(rawName));
     if (isGrantSecretName(name)) throw new Error(`${name} looks like it holds a secret (a key, a token or a password file), so it cannot be attached.`);
     const id = randomUUID();
@@ -111,6 +116,11 @@ export class Attachments {
     if (!s || s.agentId !== agentId) return;
     this.staged.delete(id);
     fs.rmSync(this.stagingDir(id), { recursive: true, force: true });
+  }
+
+  /** The agent was deleted: what was waiting for it goes too. */
+  discardAgent(agentId: string): void {
+    for (const [id] of this.forAgent(agentId)) { this.staged.delete(id); fs.rmSync(this.stagingDir(id), { recursive: true, force: true }); }
   }
 
   /** Is every id waiting for this agent? Call before starting a run. Returns the files, in order. */

@@ -310,9 +310,9 @@ export class Orchestrator extends EventEmitter<Events> {
     if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
     return { view: this.store.repoForTeam(teamId), floating: false };
   }
-  private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>, origin?: { kind: 'team' }): AgentInstance {
+  private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>): AgentInstance {
     return this.store.createInstance({ projectId, templateId, name, ...tree, teamId: place.view.teamId, ...(place.floating ? { repoPath: place.view.repoPath } : {}) },
-      origin, place.floating ? place.view.defaultBranch : undefined);
+      place.floating ? place.view.defaultBranch : undefined);
   }
 
   async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace): Promise<AgentInstance> {
@@ -345,7 +345,7 @@ export class Orchestrator extends EventEmitter<Events> {
       const tree = await this.workspaces.create(place.view, name);
       try {
         const template = this.store.createTemplate(config, true);
-        return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
+        return this.createPlaced(projectId, template.id, name, place, tree);
       } catch (e) {
         await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
         throw e;
@@ -369,33 +369,10 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Removes an agent from the library. Projects must stop using it first. */
   deleteTemplate(id: string): void {
     this.store.requireTemplate(id);
-    const { using } = this.templateUsage(id);
-    if (using.length) throw new Error(`Remove it from its projects first: ${using.join(', ')}.`);
     const name = this.store.getTemplate(id).name;
-    const { agents } = this.templateUsage(id);
-    // (counted before archiving: templateUsage refuses a deleted one)
     this.store.archiveTemplate(id);
     this.store.audit({ instanceId: '', runId: null, action: `delete library agent: ${name}`, outcome: 'allowed',
-      detail: `By the user. Agents made from it (${agents}) and team members were not changed.` });
-  }
-
-  /**
-   * Read-only, for the delete dialog. `agents`: project and standalone agents recorded as made from this library agent.
-   * `using`: those still pointing at it directly (these block the delete). `unknownOrigin`: older agents whose origin was never
-   * recorded, so they may or may not have come from it. Team members keep no link to the library, so they cannot be counted.
-   */
-  templateUsage(id: string): { agents: number; using: string[]; unknownOrigin: number } {
-    this.store.requireTemplate(id);
-    let agents = 0;
-    let unknownOrigin = 0;
-    const using: string[] = [];
-    for (const i of [...this.store.listInstances(), ...this.store.listStandalone()]) {
-      const o = this.store.getOrigin(i.id);
-      if (o.kind === 'library' && o.templateId === id) agents++;
-      if (o.kind === null) unknownOrigin++;
-      if (i.templateId === id) using.push(i.folderKind ? `${i.name} (standalone)` : `${i.name} in ${this.store.getProject(i.projectId).name}`);
-    }
-    return { agents, using, unknownOrigin };
+      detail: 'By the user. Agents already added to projects and starter pack members are independent copies and were not changed.' });
   }
 
   // Organization teams. Window only; each change is audit-logged (names and counts, never file contents). Folders on disk are never deleted.
@@ -526,6 +503,7 @@ export class Orchestrator extends EventEmitter<Events> {
     // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
     await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
     this.store.deleteInstance(instanceId);
+    this.attachments.discardAgent(instanceId);
     this.emit('free', instanceId);
   }
 
@@ -565,7 +543,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   listStandalone(): StandaloneAgent[] {
     return this.store.listStandalone().map((i) => ({
-      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.getOrigin(i.id).kind === 'blank', status: i.status, folderKind: i.folderKind!,
+      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.isBlank(i.id), status: i.status, folderKind: i.folderKind!,
       folderLabel: i.folderKind === 'private' ? 'App-managed private folder' : i.worktreePath, createdAt: this.store.createdAt(i.id),
       overrides: i.overrides, templatePermissions: this.store.getTemplate(i.templateId).permissions,
     }));
@@ -619,6 +597,7 @@ export class Orchestrator extends EventEmitter<Events> {
       detail = 'Private folder removed.';
     }
     this.store.deleteInstance(id);
+    this.attachments.discardAgent(id);
     this.store.audit({ instanceId: id, runId: null, action: 'delete standalone agent', outcome: 'allowed', detail: `By the user. ${detail}` });
     if (this.gate.yolo.forget(instance.projectId)) this.emit('yolo', this.yoloList(), this.standaloneYoloList());
     this.emit('free', id);
@@ -833,7 +812,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!make) throw new Error(`Unknown runtime: ${template.runtime}`);
     const caps = make().capabilities();
     if (caps.providers !== 'any' && !caps.providers.includes(template.provider)) {
-      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent library.`);
+      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent's Identity tab.`);
     }
     const p = effectivePermissions(template.permissions, instance.overrides);
     const lacking = caps.requires.filter((c) => access(p, c) !== 'allow');
@@ -844,14 +823,19 @@ export class Orchestrator extends EventEmitter<Events> {
     // Files attached to this message: the run's input names them (the window shows them); the agent is also told where they are.
     const attach = o.attachmentIds?.length ? this.attachments.check(instance.id, o.attachmentIds).map((f) => f.name) : null;
     const shownInput = attach ? `${input}\n\n${ATTACHED_PREFIX}${JSON.stringify(attach)}` : input;
+    const run = this.store.createRun(instance.id, template, shownInput, expectedMs);
     const entry: ActiveRun = {
-      run: this.store.createRun(instance.id, template, shownInput, expectedMs), instance, template,
+      run, instance, template,
       abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, waived: new Set<string>(),
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
     if (attach) {
-      entry.attachNote = this.attachments.take(instance.id, entry.run.id, o.attachmentIds!).note;
+      try { entry.attachNote = this.attachments.take(instance.id, run.id, o.attachmentIds!).note; } catch (e) {
+        this.attachments.release(run.id);
+        this.store.finishRun(run.id, 'failed', null, (e as Error).message);
+        throw e;
+      }
       this.store.audit({ instanceId: instance.id, runId: entry.run.id, action: 'files attached to a message', outcome: 'allowed', detail: `By the user, read-only for this message only: ${attach.join(', ')}` });
     }
     this.active.set(instance.id, entry);
@@ -940,13 +924,13 @@ export class Orchestrator extends EventEmitter<Events> {
       const settings = this.settings.get();
       const remaining = this.remainingBudget(entry);
       const context = {
-        worktree: instance.worktreePath, systemPrompt: this.systemPrompt(instance, template), model: template.model,
+        worktree: instance.worktreePath, systemPrompt: this.systemPrompt(instance, template, run.id), model: template.model,
         mcpSocket: server.socketPath, stateDir: this.stateDir(instance.id),
         provider: template.provider, apiKey: await this.opts.apiKey?.(template.provider),
         baseUrl: settings.servers.find((s) => s.id === template.provider)?.baseUrl,
         free: settings.servers.find((s) => s.id === template.provider)?.free,
         permissions: this.gate.permissions(run.id), projectFolder: this.readableProject(instance, template), toolPaths: settings.toolPaths,
-        readPaths: this.readableExtra(instance, template),
+        readPaths: this.readableExtra(instance, template, run.id),
         ...(remaining !== null ? { maxCostUsd: remaining } : {}),
       };
       if (abort.signal.aborted) return undefined;
@@ -1108,16 +1092,16 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** The user's extra read-only folders and files for this agent, unless reading them is turned off. Each read is still checked. */
-  private readableExtra(instance: AgentInstance, template: AgentTemplate): ReadRoot[] {
+  private readableExtra(instance: AgentInstance, template: AgentTemplate, runId: string): ReadRoot[] {
     const p = effectivePermissions(template.permissions, this.store.getInstance(instance.id).overrides);
-    return this.readGrants.mounts(instance.id, p);
+    return this.readGrants.mounts(instance.id, p, false, runId);
   }
 
-  private systemPrompt(instance: AgentInstance, template: AgentTemplate): string {
+  private systemPrompt(instance: AgentInstance, template: AgentTemplate, runId: string): string {
     const p = effectivePermissions(template.permissions, instance.overrides);
     const folder = this.readableProject(instance, template);
     // An agent is told only of its own paths, and only what it needs: that they exist and are read-only.
-    const extra = this.readableExtra(instance, template);
+    const extra = this.readableExtra(instance, template, runId);
     const granted = CAPABILITIES.filter((c) => p.modes[c] === 'allow');
     const standalone = !!instance.folderKind;
     return [
