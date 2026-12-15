@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { describeWebUrl, webFetch } from '../src/core/web';
-import { isBlockedAddress } from '../src/core/web/safe-fetch';
+import { htmlToText } from '../src/core/web/html-text';
+import { parseDdgResults } from '../src/core/web/search';
+import { createGuardedLookup, guardedFetch,isBlockedAddress } from '../src/core/web/safe-fetch';
 
 type Handler = (url: string, init: RequestInit) => Response;
 const sig = () => new AbortController().signal;
@@ -130,9 +132,63 @@ describe('web_fetch safety', () => {
     expect(out).toContain('Title: My & Page');
     expect(out).toContain('Hello');
     expect(out).toContain('the docs (https://example.com/docs?a=1&b=2)');
-    expect(out).toContain('One <b>');
+    expect(out).toContain('One &lt;b&gt;');
     expect(out).toContain('b ©');
-    for (const bad of ['alert', 'color:red', 'enable js', '<img', '<script', '<circle', 'x.png']) expect(out).not.toContain(bad);
+    for (const bad of ['alert', 'color:red', 'enable js', '<img', '<script', '<circle', 'x.png', '<b>']) expect(out).not.toContain(bad);
+  });
+
+  it('never outputs a raw tag, even from decoded entities', () => {
+    const { text } = htmlToText('<p>&lt;img src=x onerror=1&gt; &#60;script&#62; 1 < 2</p>', 'https://example.com/');
+    expect(text).not.toMatch(/<[a-z/]/i);
+    expect(text).toContain('&lt;img src=x onerror=1&gt;');
+  });
+
+  it('handles hostile pages in linear time', () => {
+    for (const tag of ['<script ', '<a ', '<!-- ', '<style>', '<title>', '<a href=x>']) {
+      const t0 = Date.now();
+      htmlToText(tag.repeat(200_000), 'https://example.com/');
+      htmlToText(`<a href="/x">hi</a>${tag.repeat(200_000)}`, 'https://example.com/');
+      expect(Date.now() - t0).toBeLessThan(1000);
+    }
+    const t1 = Date.now();
+    parseDdgResults('<a '.repeat(200_000) + '>');
+    parseDdgResults('<a class="result__a" href="x">'.repeat(200_000));
+    parseDdgResults('<script '.repeat(200_000));
+    expect(Date.now() - t1).toBeLessThan(1000);
+  });
+});
+
+describe('guarded lookup', () => {
+  const call = (resolve: () => Promise<{ address: string; family: number }[]>, all = false) =>
+    new Promise<unknown>((res, rej) => {
+      createGuardedLookup(resolve)('x.example', { all }, (e, a) => (e ? rej(e) : res(a)));
+    });
+
+  it('rejects a blocked answer, including when mixed with public ones', async () => {
+    await expect(call(async () => [{ address: '10.0.0.1', family: 4 }])).rejects.toThrow(/private network/);
+    await expect(call(async () => [{ address: '8.8.8.8', family: 4 }, { address: '127.0.0.1', family: 4 }], true)).rejects.toThrow(/private network/);
+  });
+
+  it('allows public answers', async () => {
+    expect(await call(async () => [{ address: '93.184.216.34', family: 4 }])).toBe('93.184.216.34');
+    expect(await call(async () => [{ address: '93.184.216.34', family: 4 }], true)).toEqual([{ address: '93.184.216.34', family: 4 }]);
+  });
+
+  it('the default fetch refuses a name that resolves to loopback at connect time', async () => {
+    await expect(guardedFetch('http://localhost.:9/')).rejects.toThrow(/private network/);
+  });
+
+  it('fails when nothing resolves', async () => {
+    await expect(call(async () => [])).rejects.toThrow(/could not be found/);
+    await expect(call(async () => { throw new Error('nx'); })).rejects.toThrow();
+  });
+
+  it('blocks more special ranges', () => {
+    for (const ip of ['2002:808:808::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '::ffff:0:127.0.0.1', '::ffff:0:10.1.1.1', '192.0.0.8', '198.18.0.1', '198.19.255.255']) {
+      expect(isBlockedAddress(ip), ip).toBe(true);
+    }
+    expect(isBlockedAddress('::ffff:0:8.8.8.8')).toBe(false);
+    expect(isBlockedAddress('198.20.0.1')).toBe(false);
   });
 });
 

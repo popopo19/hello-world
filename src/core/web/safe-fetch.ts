@@ -1,5 +1,8 @@
 import dns from 'node:dns';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable } from 'node:stream';
 
 export interface WebDeps {
   fetch?: typeof fetch;
@@ -15,9 +18,11 @@ const TEXT_TYPES = ['application/xhtml+xml', 'application/json', 'application/xm
 
 function ipv4Blocked(ip: string): boolean {
   const p = ip.split('.').map(Number);
-  const [a, b] = p as [number, number, number, number];
+  const [a, b, c] = p as [number, number, number, number];
   return (
     a === 0 || a === 10 || a === 127 ||
+    (a === 192 && b === 0 && c === 0) || // 192.0.0.0/24
+    (a === 198 && (b === 18 || b === 19)) || // 198.18.0.0/15 benchmarking
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
@@ -57,6 +62,12 @@ export function isBlockedAddress(ip: string): boolean {
   if (allZeroPrefix && (g[5] === 0xffff || g[5] === 0)) {
     return ipv4Blocked(`${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`);
   }
+  // IPv4-translated (::ffff:0:a.b.c.d)
+  if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) {
+    return ipv4Blocked(`${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`);
+  }
+  if (g[0] === 0x2002) return true; // 6to4 2002::/16
+  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001::/32
   // NAT64 64:ff9b::/96 embeds an IPv4 address
   if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
     return ipv4Blocked(`${g[6]! >> 8}.${g[6]! & 255}.${g[7]! >> 8}.${g[7]! & 255}`);
@@ -80,9 +91,10 @@ const refused = (host: string) => new Error(`The address ${host} is a local or p
 
 /**
  * Check a URL's host. Literal IPs and every DNS answer must be public.
- * NOTE: a plain injectable fetch cannot be told which IP to connect to, so we cannot pin the checked
- * address; instead the lookup check runs before every hop (including each redirect). A DNS rebinding
- * race between this check and the connection remains theoretically possible.
+ * This is an early, plain refusal. It is not what protects against DNS rebinding: the default fetch
+ * (`guardedFetch`) connects through `guardedLookup`, which resolves and rejects blocked addresses in the
+ * connection itself, so the socket can never reach a private IP even if DNS changes after this check.
+ * An injected `deps.fetch` only gets this pre-check (the caller owns its connection).
  */
 async function checkHost(u: URL, lookup: NonNullable<WebDeps['lookup']>): Promise<void> {
   const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '');
@@ -97,6 +109,50 @@ async function checkHost(u: URL, lookup: NonNullable<WebDeps['lookup']>): Promis
   if (!answers.length) throw new Error(`The host ${host} could not be found.`);
   if (answers.some((a) => isBlockedAddress(a.address))) throw refused(host);
 }
+
+type Answer = { address: string; family: number };
+
+/**
+ * A `dns.lookup`-compatible function for sockets: resolves, and fails if ANY answer is blocked.
+ * The socket connects to exactly the addresses returned here.
+ */
+export function createGuardedLookup(resolve: (host: string) => Promise<Answer[]> = (h) => dns.promises.lookup(h, { all: true })) {
+  return (hostname: string, options: unknown, cb: (...a: unknown[]) => void): void => {
+    const all = typeof options === 'object' && options !== null && (options as { all?: boolean }).all === true;
+    resolve(hostname).then(
+      (answers) => {
+        if (!answers.length) return cb(new Error(`The host ${hostname} could not be found.`));
+        if (answers.some((a) => isBlockedAddress(a.address))) return cb(refused(hostname));
+        if (all) cb(null, answers);
+        else cb(null, answers[0]!.address, answers[0]!.family);
+      },
+      (e: unknown) => cb(e instanceof Error ? e : new Error('lookup failed')),
+    );
+  };
+}
+
+/** The default fetch: node http(s) with the guarded lookup, so the connection cannot reach a private address. */
+export const guardedFetch: typeof fetch = (input, init) =>
+  new Promise<Response>((resolve, reject) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url);
+    const lib = url.protocol === 'https:' ? https : http;
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => { headers[k] = v; });
+    const req = lib.request(
+      url,
+      { method: init?.method ?? 'GET', headers, lookup: createGuardedLookup() as never, signal: init?.signal ?? undefined },
+      (res) => {
+        const h = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (Array.isArray(v)) v.forEach((x) => h.append(k, x)); else if (v !== undefined) h.set(k, v);
+        }
+        resolve(new Response(Readable.toWeb(res) as unknown as ReadableStream, { status: res.statusCode ?? 502, headers: h }));
+      },
+    );
+    req.on('error', reject);
+    if (typeof init?.body === 'string') req.write(init.body);
+    req.end();
+  });
 
 export interface SafeResponse {
   url: string;
@@ -150,7 +206,7 @@ function isTextType(ct: string): boolean {
 
 /** Fetch a public text page, safely. Throws plain Errors. */
 export async function safeGet(rawUrl: string, signal: AbortSignal, deps: WebDeps = {}, opts: SafeGetOptions = {}): Promise<SafeResponse> {
-  const doFetch = deps.fetch ?? fetch;
+  const doFetch = deps.fetch ?? guardedFetch;
   const lookup = deps.lookup ?? ((h: string) => dns.promises.lookup(h, { all: true }));
   const sig = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]);
   let u = parseWebUrl(rawUrl);
