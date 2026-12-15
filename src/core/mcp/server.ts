@@ -181,10 +181,11 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   });
 
   const agentNamed = (name: string) => {
-    const found = app.store.listInstances().find((i) => i.projectId === project.id && (i.name.toLowerCase() === name.trim().toLowerCase() || slugify(i.name) === slugify(name.trim().split('/').at(-1)!)));
-    if (!found) throw new Error(`There is no agent named "${name}" in this project.`);
+    // Only agents within this agent's reach (or itself); out of reach reads the same as missing.
+    const found = app.calls.findReachable(instance, name, true);
+    if (!found) throw new Error(`There is no agent named "${name}" that you can reach. Use list_agents to see who you can reach.`);
     // Branches live in one repository. An agent of another team (or a floating one) has its branch somewhere this agent's git cannot see.
-    if (app.store.repoFor(found).repoPath !== project.repoPath) throw new Error(`${found.name} works in a different repository, so its branch cannot be used here.`);
+    if (app.store.repoFor(found).repoPath !== app.store.repoFor(instance).repoPath) throw new Error(`${found.name} works in a different repository, so its branch cannot be used here.`);
     return found;
   };
   projectTool('update_branch', {
@@ -266,7 +267,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   });
 
   projectTool('list_agents', {
-    description: 'See the other agents in this project: name, what they do, and whether they are busy.', input: {}, off: 'list_agents',
+    description: 'See the other agents you can reach: name, team, what they do, and whether they are busy. Agents outside your reach are not shown, and you cannot call or read them.', input: {}, off: 'list_agents',
     needs: () => capability('list_agents', 'list the other agents'),
     run: async () => JSON.stringify(app.calls.listAgents(project.id, instance.id), null, 1),
   });

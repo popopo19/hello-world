@@ -24,6 +24,7 @@ const configSchema = z.strictObject({
   permissions: z.strictObject({
     modes: z.record(text(100), modeSchema).refine((m) => Object.keys(m).length <= CAPABILITIES.length + 10, 'Too many permissions.'),
     commands: z.array(text(1000)).max(500),
+    reach: z.enum(['team', 'siblings', 'org']).optional(),
   }),
   budget: z.strictObject({ perTaskUsd: z.number().positive().max(1e9).optional(), perProjectUsd: z.number().positive().max(1e9).optional() }),
   expectedDurationMs: z.number().positive().max(1e12),
@@ -41,7 +42,10 @@ export function configForExport(c: TemplateConfig): TemplateConfig {
   return {
     name: c.name, description: c.description, systemPrompt: c.systemPrompt,
     runtime: c.runtime, provider: c.provider, model: c.model,
-    permissions: { modes: { ...c.permissions.modes }, commands: [...c.permissions.commands] },
+    permissions: {
+      modes: { ...c.permissions.modes }, commands: [...c.permissions.commands],
+      ...(c.permissions.reach ? { reach: c.permissions.reach } : {}),
+    },
     budget: {
       ...(c.budget.perTaskUsd !== undefined ? { perTaskUsd: c.budget.perTaskUsd } : {}),
       ...(c.budget.perProjectUsd !== undefined ? { perProjectUsd: c.budget.perProjectUsd } : {}),

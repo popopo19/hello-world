@@ -894,12 +894,20 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
 <h3>The tools</h3>
 <ul>
-<li><b>See other agents</b> (<code>list_agents</code>): names, descriptions and whether they are busy.</li>
+<li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown.</li>
 <li><b>Message other agents</b> (<code>ask_agent</code>): sends a question and <b>waits</b> for the reply.</li>
 <li><b>Give other agents tasks</b> (<code>assign_task</code>): returns a task id at once; the work runs in the background and the result is sent back when it ends.</li>
 <li><b>Check on tasks</b> (<code>get_task_status</code>): only for tasks that agent assigned.</li>
 <li>Each has its own permission (Allow / Ask me / Never).</li>
 </ul>
+<h3>Reach: who an agent can call</h3>
+<p>Each agent has a <b>reach</b> (saved with its permissions; older agents have none, which means Team). It decides which agents it can call with <code>ask_agent</code> and <code>assign_task</code>, and whose branch it can name in <code>read_agent_work</code>, <code>update_branch</code> and <code>merge_branch</code>. The caller's reach decides; the callee's never blocks.</p>
+<ul>
+<li><b>Team</b> (default): its own team only. A floating agent (no team) reaches other floating agents.</li>
+<li><b>Siblings</b>: its own team, its sub-teams at any depth, and the teams with the same parent (for a root team: the other root teams). Only the sibling teams' own agents count, not their sub-teams. A floating agent's Siblings reach is the same as Team.</li>
+<li><b>Org</b>: any agent in the project, floating ones included.</li>
+</ul>
+<p>An agent outside the reach is not listed anywhere (tool list, teammates text); asking for it by name gets the same answer as for a name that does not exist. A call between teams is text only and gives the callee no access to the caller's files. It uses the same approval flow, depth limit and budgets as any call.</p>
 <h3>What the receiving agent sees</h3>
 <ul>
 <li>A message starting "A question from &lt;name&gt;, another agent on this project (not the user)" with the reason and instructions to work only in its own worktree and finish with a short reply.</li>

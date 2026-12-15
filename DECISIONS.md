@@ -27,6 +27,13 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Folder checks reuse the `checkProjectFolder` refusals** (home, logins, app data) plus the git check, then the no-share/no-nesting rules.
 - **One audit row per action**, written by the core (`org-teams.ts`); the orchestrator adds none.
 
+## Organization teams, Phase 3: reach (2026-12-14)
+- **`reach?: 'team' | 'siblings' | 'org'` lives inside `PermissionSet`** (absent = team), strict in `permissionSchema`; an override's reach wins over the template's. No migration (permissions are JSON). `transfer.ts` export still copies only modes and commands, so reach is not exported yet.
+- **Siblings does not include a sibling team's descendants**, only its own agents. For a floating agent, siblings = team (other floating agents only). Deep sub-teams of the caller's own team count.
+- **One check, `inReach` in `calls.ts`**, behind `Calls.reachable` / `findReachable`. It governs `ask_agent`, `assign_task`, `list_agents`, the teammates prompt, and any tool naming another agent's branch (`read_agent_work`, `update_branch`, `merge_branch` agent/source). `get_task_status` still only answers for the caller's own tasks.
+- **Out of reach looks the same as missing**: one message, no names leaked. Calls stay text only; the existing approval flow, depth limit and budgets apply across teams.
+- **`list_agents` now includes `team`**; the prompt lists `- name (team T): description`.
+
 ## Project page (2026-12-14)
 
 The project tab "Project doc" is now "Project". It holds sections: Project doc, then Branches (moved from its own tab), and any Danger zone last. The YOLO switch stays in the sidebar, where its red bar and confirmation are tied to it. Behaviour, permissions, storage and internal names (`update_project_doc`, `doc` view key, `ProjectBranches`) are unchanged.

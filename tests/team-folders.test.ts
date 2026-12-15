@@ -56,6 +56,16 @@ describe('agents work in their team\'s repository', () => {
     expect(sh(w.project.repoPath, 'ls-tree', '-r', '--name-only', 'main')).not.toContain('gamma.txt');
   }, 60000);
 
+  it('the work note on a call reads the callee\'s own team repository', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    const inB = await w.app.addAgent(w.project.id, w.t.id, 'Worker B', { teamId: b.id });
+    await w.commitFile(inB.id, 'beta.txt');
+    const note: string = await (w.app.calls as any).workNote(w.app.store.getInstance(inB.id));
+    expect(note).toContain('1 commit not yet in main');
+    expect(note).toContain(inB.branch);
+  }, 60000);
+
   it('uses the team\'s default branch and its own branch settings', async () => {
     const w = await world();
     const dir = w.repo('dev');
