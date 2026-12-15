@@ -80,6 +80,8 @@ export interface OrgTeam {
 export interface OrgTeamDeletePreview {
   teams: { id: string; name: string; depth: number }[];
   agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number }[];
+  /** Agents whose worktree or branch cleanup failed; their records were still removed. Only set after a delete. */
+  skipped?: string[];
 }
 
 export interface Project {

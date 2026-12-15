@@ -180,6 +180,48 @@ describe('delete', () => {
     await w.teams.delete(a.id, { confirm: true });
     await expect(w.teams.delete(w.root.id, { confirm: true })).rejects.toThrow(/at least one/);
   }, 30000);
+  it('removes an agent that appears during the deletion, and refuses moves and sub-teams meanwhile', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    await w.teams.moveAgent(x.id, a.id);
+    const late = await w.app.addAgent(w.project.id, w.t.id, 'Late');
+    const seen: unknown[] = [];
+    const teams = new OrgTeams(w.app.store, {
+      removeAgent: async (id) => {
+        w.app.store.deleteInstance(id);
+        if (id === x.id) {
+          seen.push(teams.isDeleting(w.project.id), teams.isTeamDeleting(a.id));
+          await teams.moveAgent(late.id, a.id).catch((e) => seen.push(String(e.message)));
+          await teams.create({ projectId: w.project.id, parentTeamId: a.id, name: 'Sub', repoPath: w.repo('sub') }).catch((e) => seen.push(String(e.message)));
+          w.app.store.db.prepare('UPDATE agent_instances SET team_id = ? WHERE id = ?').run(a.id, late.id); // slipped in some other way
+        }
+      },
+    });
+    const done = await teams.delete(a.id, { confirm: true });
+    expect(seen).toEqual([true, true, 'That team is being deleted.', 'That team is being deleted.']);
+    expect(done.agents.map((g) => g.instanceId)).toEqual([x.id, late.id]);
+    expect(w.app.store.db.prepare('SELECT deleted_at FROM agent_instances WHERE id = ?').get(late.id)).not.toEqual({ deleted_at: null });
+    expect(teams.list(w.project.id).map((t) => t.name)).toEqual(['Demo']);
+    expect(teams.isDeleting(w.project.id)).toBe(false);
+  }, 30000);
+  it('a failing worktree cleanup does not make the team undeletable; it is reported as skipped', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    const y = await w.app.addAgent(w.project.id, w.t.id, 'Y');
+    await w.teams.moveAgent(x.id, a.id);
+    await w.teams.moveAgent(y.id, a.id);
+    const teams = new OrgTeams(w.app.store, {
+      removeAgent: async (id) => { if (id === x.id) throw new Error('repo folder is gone'); w.app.store.deleteInstance(id); },
+    });
+    const done = await teams.delete(a.id, { confirm: true });
+    expect(done.skipped).toEqual(['X: repo folder is gone']);
+    expect(done.agents).toHaveLength(2);
+    expect(teams.list(w.project.id).map((t) => t.name)).toEqual(['Demo']);
+    for (const id of [x.id, y.id]) expect((w.app.store.db.prepare('SELECT deleted_at FROM agent_instances WHERE id = ?').get(id) as any).deleted_at).not.toBeNull();
+    expect(fs.existsSync(path.join(w.dir, 'a', 'a.txt'))).toBe(true);
+  }, 30000);
 });
 
 describe('moveAgent', () => {
@@ -224,6 +266,16 @@ describe('moveAgent', () => {
 });
 
 describe('migration', () => {
+  it('documents: two projects on one folder get two root teams on that folder (left as is)', () => {
+    const db = new Database(':memory:');
+    const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
+    migrate(db, MIGRATIONS.slice(0, at));
+    db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p1','One','one','/same','main',1)`).run();
+    db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p2','Two','two','/same','main',2)`).run();
+    migrate(db);
+    const rows = db.prepare('SELECT project_id, repo_path FROM org_teams ORDER BY project_id').all();
+    expect(rows).toEqual([{ project_id: 'p1', repo_path: '/same' }, { project_id: 'p2', repo_path: '/same' }]);
+  });
   it('creates one root team per real project, assigns agents, leaves standalone alone, and is safe twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
