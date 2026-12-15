@@ -9,6 +9,7 @@ import { _electron as electron, type ElectronApplication, type Locator, type Pag
 import { templateDeleteTest } from './template-delete';
 import { teamDuplicateTest } from './team-duplicate';
 import { transferTest } from './transfer';
+import { firstTeam } from './first-team';
 import { projectDeleteTest } from './project-delete';
 import { orgTeamsTest } from './org-teams';
 
@@ -130,7 +131,9 @@ try {
     await shot('new-project');
     await button('Create project').click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
-    await button('Add agent/team').click();
+    await page.getByText(/this project has none yet/).waitFor();
+    await firstTeam(page, button, 'sample');
+    await button('+ Add agent/team').click();
     await page.locator('dialog select').first().selectOption({ label: 'Implementer' });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByText('agents/sample/implementer').waitFor();
@@ -532,7 +535,9 @@ try {
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name', { exact: true }).fill('second');
+    assert.equal(await dialog.getByLabel('Team name').count(), 0); // only asked for with a starter pack
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Crew' });
+    assert.equal(await dialog.getByLabel('Team name').inputValue(), 'Crew');
     await button('Create project').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
     await page.locator('[data-testid=agent-row] .item').nth(2).waitFor();
@@ -1120,8 +1125,9 @@ async function newProjectTest() {
   const fresh = path.join(newLoc, 'fresh-start');
   assert.ok(fs.existsSync(path.join(fresh, '.git')));
   assert.equal(execFileSync('git', ['-C', fresh, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1');
-  // Agents can be added to the fresh repository.
-  await button('Add agent/team').click();
+  // It has no team until one is made; then agents can be added to the fresh repository.
+  await firstTeam(page, button, 'fresh-start');
+  await button('+ Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
@@ -1152,7 +1158,8 @@ async function newProjectTest() {
   await page.getByRole('heading', { name: 'plain-stuff' }).waitFor();
   assert.deepEqual(tracked(plainDir), ['.gitignore', 'readme.txt', 'src/main.txt']);
   assert.equal(fs.readFileSync(path.join(plainDir, '.env'), 'utf8'), 'KEY=secret\n'); // untouched
-  await button('Add agent/team').click();
+  await firstTeam(page, button, 'plain-stuff');
+  await button('+ Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
@@ -1171,21 +1178,15 @@ async function newProjectTest() {
   await dialog.getByLabel('Default branch').waitFor();
   assert.equal(await dialog.getByText('This folder is not a git repository.').count(), 0);
   const projectName = dialog.getByLabel('Name', { exact: true });
-  const teamName = dialog.getByLabel('Team name');
   await projectName.fill('repo-again');
-  assert.equal(await teamName.inputValue(), 'repo-again'); // follows the project name until edited
-  await teamName.fill('');
-  assert.equal(await button('Create project').isDisabled(), true); // the team name is required
-  await teamName.fill('Founders');
-  await projectName.fill('repo-again-2');
-  assert.equal(await teamName.inputValue(), 'Founders'); // an edited team name stays
-  await projectName.fill('repo-again');
+  assert.equal(await dialog.getByLabel('Team name').count(), 0);
+  await dialog.getByText('The project starts with no teams.').waitFor();
   await button('Create project').click();
   await page.getByRole('heading', { name: 'repo-again' }).waitFor();
   const asked = async (method: string, ...args: unknown[]) =>
     (await page.evaluate(([m, a]) => (globalThis as any).helloWorld.invoke(m, a), [method, args] as [string, unknown[]]) as { ok: boolean; value?: any; error?: string }).value;
   const made = (await asked('getState')).projects.find((p: any) => p.name === 'repo-again');
-  assert.deepEqual((await asked('listOrgTeams', made.id)).map((t: any) => t.name), ['Founders']);
+  assert.deepEqual((await asked('listOrgTeams', made.id)).map((t: any) => t.name), []);
 }
 
 // ---- Per-team folders (Phase 2): a second repository, through the window's own calls (no team screen exists yet) ----

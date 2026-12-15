@@ -46,7 +46,7 @@ describe('a new project cannot sit on, inside or around a team or floating agent
     await expect(w.app.inspectProjectFolder(w.repo)).resolves.toMatchObject({ kind: 'repo' });
 
     const ok = makeRepo(path.join(w.dir, 'fresh'));
-    const p = await w.app.createProject('Fresh', ok, 'main');
+    const p = await w.app.createProject('Fresh', ok, 'main', 'Crew');
     expect(w.app.listOrgTeams(p.id)).toHaveLength(1);
   });
 });

@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runCommand } from '../src/core/sandbox/bwrap';
+import { gitDataIn, runCommand } from '../src/core/sandbox/bwrap';
 import { agentIdentity, uniqueSlug } from '../src/core/workspace/git';
-import { setup, sh } from './helpers';
+import { makeRepo, setup, sh } from './helpers';
 
 describe('worktrees', () => {
   it('gives each agent its own branch, and commits only there', async () => {
@@ -124,6 +124,17 @@ describe('command sandbox', () => {
     expect((await run(agent.worktreePath, `echo x > ${repo}/new.txt`, o)).exitCode).not.toBe(0);
     expect((await run(agent.worktreePath, 'echo ok > mine.txt', o)).exitCode).toBe(0);
     expect(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('fresh');
+  });
+  it('also hides the git data of repositories inside the project folder', async () => {
+    const { agent, repo } = await setup();
+    const inner = makeRepo(path.join(repo, 'apps', 'inner'));
+    fs.writeFileSync(path.join(inner, '.git', 'config'), '[remote "origin"]\n\turl = https://user:hunter2@example.invalid/x.git\n');
+    const o = { projectFolder: repo };
+    expect((await run(agent.worktreePath, `cat ${inner}/a.txt`, o)).exitCode).toBe(0);
+    expect((await run(agent.worktreePath, `ls -A ${inner}/.git; cat ${inner}/.git/config; grep -r hunter2 ${repo}`, o)).output).not.toContain('hunter2');
+    // The nearest are found first, so a huge folder beside them does not expose them.
+    expect(gitDataIn(repo, 1).map((g) => g.path)).toContain(path.join(repo, '.git'));
+    expect(gitDataIn(repo).map((g) => g.path)).toEqual([path.join(repo, '.git'), path.join(inner, '.git')]);
   });
   it('shows git history only when granted, and read-only', async () => {
     const { agent, app, project, repo } = await setup();

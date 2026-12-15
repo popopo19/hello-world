@@ -208,7 +208,7 @@ describe('move agent to team', () => {
     w.app.store.setInstanceStatus(w.agent.id, 'paused');
     await expect(w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: b.id })).rejects.toThrow();
     w.app.store.setInstanceStatus(w.agent.id, 'idle');
-    const other = await w.app.createProject('Other', w.repo('o'), 'main');
+    const other = await w.app.createProject('Other', w.repo('o'), 'main', 'Other');
     const ot = w.app.orgTeams.list(other.id)[0]!;
     await expect(w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: ot.id })).rejects.toThrow(/own project/);
     expect(w.app.store.getInstance(w.agent.id).teamId).toBe(w.root.id);
@@ -292,7 +292,7 @@ describe('review fixes', () => {
   }, 60000);
 });
 
-describe('folder rules: no sharing or nesting', () => {
+describe('folder rules for agents\' own folders and new projects', () => {
   const pickExisting = (w: Awaited<ReturnType<typeof world>>, folder: string) => w.app.addStandalone(w.t.id, 'Solo', 'existing', async () => folder);
 
   it('a standalone agent folder is refused when it is, is inside, or contains a team folder', async () => {

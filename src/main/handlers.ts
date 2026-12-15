@@ -144,7 +144,7 @@ export function createHandlers(app: Orchestrator, opts: {
     pickTeamFolder: async () => {
       const folder = await opts.pickFolder('Choose the team folder');
       if (!folder) return null;
-      const pick = await app.inspectProjectFolder(folder);
+      const pick = await app.inspectTeamFolder(folder);
       pickedFolders.add(pick.kind === 'repo' ? pick.repo.path : pick.path);
       return pick;
     },
@@ -184,7 +184,10 @@ export function createHandlers(app: Orchestrator, opts: {
     listOrgTeams: (...a) => app.listOrgTeams(z.tuple([str.max(200)]).parse(a)[0]),
     createOrgTeam: async (...a) => { const r = z.tuple([z.strictObject({
       projectId: str.max(200), parentTeamId: str.max(200).nullable(), name: orgName, repoPath: orgPath, defaultBranch: z.string().min(1).max(200).optional(),
-    })]).parse(a)[0]; return thenChanged(await app.createOrgTeam({ ...r, repoPath: pickedOnly(r.repoPath) })); },
+    })]).parse(a)[0];
+      // The project's own folder was picked when the project was made; anything else must come from the picker.
+      const own = r.repoPath === store.getProject(real(r.projectId)).repoPath;
+      return thenChanged(await app.createOrgTeam({ ...r, repoPath: own ? r.repoPath : pickedOnly(r.repoPath) })); },
     renameOrgTeam: (...a) => { const [id, name] = z.tuple([str.max(200), orgName]).parse(a); return thenChanged(app.renameOrgTeam(id, name)); },
     moveOrgTeam: (...a) => { const [id, to] = z.tuple([str.max(200), str.max(200).nullable()]).parse(a); return thenChanged(app.moveOrgTeam(id, to)); },
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),

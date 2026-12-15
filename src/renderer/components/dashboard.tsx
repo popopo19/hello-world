@@ -102,9 +102,11 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
-          <p>Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.</p>
+          <p>{orgTeams && !hasTeams ? 'Agents work in teams, and this project has none yet. Create a team first, then add agents or a whole starter pack to it.'
+            : 'Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.'}</p>
           <div className="actions">
-            <button className="primary" onClick={() => { setAddOpts({}); setAdding(true); }}>Add agent/team</button>
+            {orgTeams && !hasTeams && <button className="primary" onClick={() => { setAddOpts({ tab: 'new' }); setAdding(true); }}>New team</button>}
+            <button className={orgTeams && !hasTeams ? undefined : 'primary'} onClick={() => { setAddOpts({}); setAdding(true); }}>Add agent/team</button>
           </div>
         </section>
       )}

@@ -48,7 +48,7 @@ describe('delete project', () => {
     sh(w.repo, 'branch', 'feature');
     // Another project in the same app must be left alone.
     const repo2 = makeRepo(path.join(w.dir, 'repo2'));
-    const other = await w.app.createProject('Other', repo2, 'main');
+    const other = await w.app.createProject('Other', repo2, 'main', 'Other');
     const otherAgent = await w.app.addAgent(other.id, w.t.id, 'Helper');
     expect(branches(w.repo)).toContain(w.agent.branch);
     expect(fs.existsSync(w.agent.worktreePath)).toBe(true);
@@ -129,8 +129,8 @@ describe('delete project', () => {
     const s = await setup({ loop: async () => 'done' });
     const repoA = makeRepo(path.join(s.dir, 'repoA'));
     const repoB = makeRepo(path.join(s.dir, 'repoB'));
-    const a = await s.app.createProject('a', repoA, 'main');
-    const ab = await s.app.createProject('a-b', repoB, 'main');
+    const a = await s.app.createProject('a', repoA, 'main', 'a');
+    const ab = await s.app.createProject('a-b', repoB, 'main', 'a-b');
     const ia = await s.app.addAgent(a.id, s.t.id, 'One');
     const iab = await s.app.addAgent(ab.id, s.t.id, 'Two');
     const raw = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} }) as any;

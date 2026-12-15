@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -19,8 +20,8 @@ async function world() {
   return { ...s, teams, root, removed, repo };
 }
 
-describe('root team mirrors the project', () => {
-  it('createProject makes one root team; agents join it', async () => {
+describe('root team', () => {
+  it('a team named at project creation is the root team; agents join it', async () => {
     const w = await world();
     const list = w.teams.list(w.project.id);
     expect(list).toHaveLength(1);
@@ -31,15 +32,31 @@ describe('root team mirrors the project', () => {
     const later = await w.app.addAgent(w.project.id, w.t.id, 'Second');
     expect((w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(later.id) as any).team_id).toBe(list[0]!.id);
   });
-  it('the root team takes the name given at creation; absent or blank means the project name', async () => {
+  it('a project starts with no team unless one is named at creation', async () => {
     const w = await world();
     const named = await w.app.createProject('Named', w.repo('n'), 'main', '  Core crew ');
     expect(w.teams.list(named.id).map((t) => t.name)).toEqual(['Core crew']);
     const plain = await w.app.createProject('Plain', w.repo('p'), 'main');
-    expect(w.teams.list(plain.id).map((t) => t.name)).toEqual(['Plain']);
+    expect(w.teams.list(plain.id)).toEqual([]);
+    await expect(w.app.addAgent(plain.id, w.t.id, 'Early')).rejects.toThrow(/no teams yet/);
     const blank = await w.app.createProject('Blank', w.repo('b'), 'main', '   ');
-    expect(w.teams.list(blank.id).map((t) => t.name)).toEqual(['Blank']);
+    expect(w.teams.list(blank.id)).toEqual([]);
   });
+  it('the first team on the project folder becomes the root and keeps the branch settings made before it', async () => {
+    const w = await world();
+    const p = await w.app.createProject('Later', w.repo('later'), 'main');
+    w.app.setProjectBranchSettings(p.id, { protectedBranches: ['stable'], mergeTargets: [] });
+    // A team elsewhere is not the root: it has its own repository and settings.
+    const side = await w.app.createOrgTeam({ projectId: p.id, parentTeamId: null, name: 'Side', repoPath: w.repo('side') });
+    expect(w.app.store.rootTeamId(p.id)).toBeNull();
+    expect(w.app.store.repoForTeam(side.id).protectedBranches).toEqual([]);
+    const first = await w.app.createOrgTeam({ projectId: p.id, parentTeamId: null, name: 'Core', repoPath: p.repoPath });
+    expect(w.app.store.rootTeamId(p.id)).toBe(first.id);
+    expect(w.app.store.repoForTeam(first.id)).toMatchObject({ repoPath: p.repoPath, protectedBranches: ['stable'] });
+    const agent = await w.app.addAgent(p.id, w.t.id, 'One');
+    expect(agent).toMatchObject({ teamId: first.id, branch: 'agents/later/one' });
+    await expect(w.app.createOrgTeam({ projectId: p.id, parentTeamId: null, name: 'Again', repoPath: p.repoPath })).rejects.toThrow(/already used by the team Core/);
+  }, 30000);
   it('after creation the team row, not projects.repo_path, decides an agent\'s repository (no mirroring any more)', async () => {
     const w = await world();
     w.app.store.db.prepare('UPDATE projects SET repo_path = ?, default_branch = ? WHERE id = ?').run('/elsewhere', 'dev', w.project.id);
@@ -65,7 +82,7 @@ describe('create, rename, move', () => {
   });
   it('rejects a parent from another project', async () => {
     const w = await world();
-    const other = await w.app.createProject('Other', w.repo('o'), 'main');
+    const other = await w.app.createProject('Other', w.repo('o'), 'main', 'Other');
     const otherRoot = w.teams.list(other.id)[0]!;
     await expect(w.teams.create({ projectId: w.project.id, parentTeamId: otherRoot.id, name: 'X', repoPath: w.repo('x') })).rejects.toThrow(/different project/);
   });
@@ -97,32 +114,51 @@ describe('create, rename, move', () => {
 });
 
 describe('folders', () => {
-  it('rejects the same folder, nested folders both ways, symlinks and trailing slashes', async () => {
+  it('rejects the same folder however it is spelled, and agents\' own folders', async () => {
     const w = await world();
     const mk = (p: string) => makeRepo(path.join(w.dir, p));
     const add = (name: string, repoPath: string) => w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name, repoPath });
     const base = mk('base');
     await add('Base', base);
-    await expect(add('Same', base)).rejects.toThrow(/overlaps/);
-    await expect(add('Slash', base + '/')).rejects.toThrow(/overlaps/);
-    await expect(add('Dots', path.join(base, 'sub', '..'))).rejects.toThrow(/overlaps/);
+    await expect(add('Same', base)).rejects.toThrow(/already used by the team Base/);
+    await expect(add('Slash', base + '/')).rejects.toThrow(/already used/);
+    await expect(add('Dots', path.join(base, 'sub', '..'))).rejects.toThrow(/already used/);
     const link = path.join(w.dir, 'link');
     fs.symlinkSync(base, link);
-    await expect(add('Link', link)).rejects.toThrow(/overlaps/);
-    // nested inside another team's folder
-    const inner = mk('base/inner');
-    await expect(add('Inner', inner)).rejects.toThrow(/overlaps/);
-    // containing another team's folder (the project's own folder lives in dir/repo)
-    await expect(add('Outer', w.dir)).rejects.toThrow(/overlaps/);
-    // the project's own folder, also through a symlink
-    await expect(add('Own', w.repo === undefined ? '' : w.project.repoPath)).rejects.toThrow(/overlaps/);
-    // another project's folder
+    await expect(add('Link', link)).rejects.toThrow(/already used/);
+    await expect(add('Own', w.project.repoPath)).rejects.toThrow(/already used/);
+    // another project's folder, whether or not that project has a team
     const other = await w.app.createProject('Other', mk('other'), 'main');
-    await expect(add('Theirs', other.repoPath)).rejects.toThrow(/overlaps/);
-    // a standalone agent's folder
-    const sa = await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null);
-    expect(sa).toBeTruthy();
+    await expect(add('Theirs', other.repoPath)).rejects.toThrow(/already used by the project Other/);
+    // a standalone agent writes straight into its folder, so nothing may be around it either
+    await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null);
     await expect(add('Solo', path.join(w.dir, 'data', 'standalone'))).rejects.toThrow(/overlaps/);
+  }, 30000);
+  it('a team folder may be inside or around another team\'s or project\'s folder, and its agents work in its own repository', async () => {
+    const w = await setup();
+    const root = w.app.listOrgTeams(w.project.id)[0]!;
+    const add = (name: string, repoPath: string) => w.app.createOrgTeam({ projectId: w.project.id, parentTeamId: root.id, name, repoPath });
+    const inner = makeRepo(path.join(w.repo, 'apps', 'inner'));
+    expect(await w.app.inspectTeamFolder(inner)).toMatchObject({ kind: 'repo', repo: { path: inner } });
+    const team = await add('Inner', inner);
+    const deeper = await add('Deeper', makeRepo(path.join(inner, 'libs', 'deeper')));
+    const other = await w.app.createProject('Other', makeRepo(path.join(w.dir, 'wide', 'other')), 'main');
+    expect(other.id).toBeTruthy();
+    await add('Around', makeRepo(path.join(w.dir, 'wide')));
+
+    const a = await w.app.addAgent(w.project.id, w.t.id, 'InInner', { teamId: team.id });
+    expect(w.app.store.repoFor(a)).toMatchObject({ repoPath: inner, teamId: team.id });
+    const top = (cwd: string) => fs.realpathSync(execFileSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim());
+    expect(top(a.worktreePath)).toBe(fs.realpathSync(path.join(inner, '.git')));
+    expect(deeper.parentTeamId).toBe(root.id);
+
+    // A plain subfolder belongs to the repository around it, which a team already has.
+    const plain = path.join(w.repo, 'docs');
+    fs.mkdirSync(plain);
+    await expect(w.app.inspectTeamFolder(plain)).rejects.toThrow(/already used by the team Demo/);
+    await expect(add('Docs', plain)).rejects.toThrow(/already used by the team Demo.*git repository of its own/);
+    // An agent's own folder still may not nest with a team's.
+    await expect(w.app.addAgent(w.project.id, w.t.id, 'Floater', { teamId: null, repoPath: makeRepo(path.join(inner, 'solo')) })).rejects.toThrow(/overlaps/);
   }, 30000);
   it('normalisePath resolves links, trailing slashes and missing tails', async () => {
     const w = await world();
@@ -259,7 +295,7 @@ describe('moveAgent', () => {
   it('moves between teams and to floating with its own folder, with no sharing', async () => {
     const w = await world();
     const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
-    const other = await w.app.createProject('Other', w.repo('o'), 'main');
+    const other = await w.app.createProject('Other', w.repo('o'), 'main', 'Other');
     const otherAgent = await w.app.addAgent(other.id, w.t.id, 'Out');
     const second = await w.app.addAgent(w.project.id, w.t.id, 'Second');
     const row = (id: string) => w.app.store.db.prepare('SELECT team_id, repo_path FROM agent_instances WHERE id = ?').get(id) as { team_id: string | null; repo_path: string | null };

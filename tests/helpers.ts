@@ -66,7 +66,7 @@ export async function setup(opts: {
     runtimes: { fake: opts.runtime ?? (() => new FakeRuntime(opts.loop ?? (async (_c, self) => { await self.stopped; return 'ok'; }))) },
   });
   const t = app.store.createTemplate(template(opts.permissions));
-  const project = await app.createProject('Demo', repo, 'main');
+  const project = await app.createProject('Demo', repo, 'main', 'Demo');
   const agent = await app.addAgent(project.id, t.id, 'Worker');
   onTestFinished(() => app.shutdown());
   return { dir, repo, app, t, project, agent };

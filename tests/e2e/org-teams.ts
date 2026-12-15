@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
+import { firstTeam } from './first-team';
 
 /**
  * Organization teams in the window: create, nest, move, move an agent (to a team, to floating, back), the reach selector,
@@ -19,7 +20,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
     for (const a of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-qm', 'init']]) execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: p });
     return fs.realpathSync(p);
   };
-  const [pA, pB, pC, pD] = ['team-a', 'team-b', 'team-c', 'team-d'].map(repoAt) as [string, string, string, string];
+  const [pA, pB, pC, pD] = ['team-a', 'team-a/team-b', 'team-c', 'team-d'] /* Beta's folder is inside Alpha's */.map(repoAt) as [string, string, string, string];
   // Teams are a tree in the project's agent column: each team row has the aria-label "Team <name>"; clicking its name opens the team page
   // in the main pane; the row's context menu (right-click) has Settings, Rename, Move, Add agent here, Add sub-team and Delete.
   const row = (name: string) => page.getByLabel(`Team ${name}`, { exact: true });
@@ -44,12 +45,13 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
     return dialog;
   };
 
-  // A fresh project in a new folder, with one agent. It starts with one team named after the project.
+  // A fresh project in a new folder, with one agent. It starts with no team; the first one takes the project's folder.
   await button('New project').click();
   await button('Choose location…').click();
   await dialog.getByLabel('Folder name').fill('orgs');
   await button('Create project').click();
   await page.getByRole('heading', { name: 'orgs', level: 1 }).waitFor();
+  await firstTeam(page, button, 'orgs');
   await button(/^(\+ )?Add agent\/team$/).first().click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   assert.equal(await dialog.getByLabel('Team', { exact: true }).evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'orgs');
@@ -83,7 +85,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   assert.equal(await dialog.getByLabel('Parent team').evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'Alpha');
   pickNext(pA);
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
-  await page.locator('.toast').getByText(/already the folder of the team Alpha/).waitFor();
+  await page.locator('.toast').getByText(/already used by the team Alpha/).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Create team' }).isDisabled(), true);
   d = dialog;
   pickNext(pB);

@@ -65,7 +65,7 @@ describe('YOLO mode', () => {
 
   it('applies to one project only', async () => {
     const r = await running();
-    const other = await r.app.createProject('Other', r.repo, 'main');
+    const other = await r.app.createProject('Other', r.repo, 'main', 'Other');
     r.app.setYolo(other.id, true);
     const v = r.ask(command('ls'));
     await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
@@ -143,7 +143,7 @@ describe('YOLO mode', () => {
 
   it('lets one project run free while another still asks', async () => {
     const r = await running();
-    const other = await r.app.createProject('Other', r.repo, 'main');
+    const other = await r.app.createProject('Other', r.repo, 'main', 'Other');
     const agent2 = await r.app.addAgent(other.id, r.t.id, 'Second');
     const run2 = r.app.startRun(agent2.id, 'go').run;
     r.app.setYolo(r.project.id, true);

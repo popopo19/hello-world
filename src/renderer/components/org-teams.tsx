@@ -108,12 +108,17 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
   const [branch, setBranch] = useState('');
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
-  const repo = pick?.kind === 'repo' ? pick.repo : null;
+  // Until a folder is chosen: the project's own, if no team has it yet.
+  const own: FolderPick | null = teams.some((t) => t.repoPath === project.repoPath) ? null
+    : { kind: 'repo', repo: { path: project.repoPath, branches: [project.defaultBranch], current: project.defaultBranch } };
+  const shown = pick ?? own;
+  const repo = shown?.kind === 'repo' ? shown.repo : null;
+  const branchNow = branch || repo?.current || '';
   const choose = (p: FolderPick) => { setPick(p); setProblem(''); if (p.kind === 'repo') setBranch(p.repo.branches.find((b) => b === 'main' || b === 'master') ?? p.repo.current); };
   const submit = async () => {
     if (!repo) return;
     setBusy(true); setProblem('');
-    try { onCreated(await api.createOrgTeam({ projectId: project.id, parentTeamId: parent || null, name, repoPath: repo.path, defaultBranch: branch })); }
+    try { onCreated(await api.createOrgTeam({ projectId: project.id, parentTeamId: parent || null, name, repoPath: repo.path, defaultBranch: branchNow })); }
     catch (e) { setProblem(teamProblem(e as Error)); } finally { setBusy(false); }
   };
   return (
@@ -126,10 +131,10 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
             {treeOrder(teams).map(({ team, depth }) => <option key={team.id} value={team.id}>{indent(depth)}{team.name}</option>)}
           </select>
         </label>
-        <FolderField pick={pick} onPick={choose} label="Team folder" />
-        <small className="hint">Each team owns one git folder. A folder cannot be shared by two teams, or sit inside another team's folder.</small>
+        <FolderField pick={shown} onPick={choose} label="Team folder" />
+        <small className="hint">{!pick && own ? "This is the project's folder. " : ''}Each team has its own git folder. It can be inside another team's folder, but two teams cannot share one.</small>
         {repo && <label className="field"><span>Default branch</span>
-          <select value={branch} onChange={(e) => setBranch(e.target.value)}>{repo.branches.map((b) => <option key={b}>{b}</option>)}</select></label>}
+          <select value={branchNow} onChange={(e) => setBranch(e.target.value)}>{repo.branches.map((b) => <option key={b}>{b}</option>)}</select></label>}
         {problem && <p className="warn" role="alert">{problem}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !repo}>Create team</button></div>
       </form>

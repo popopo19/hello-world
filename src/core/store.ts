@@ -125,6 +125,7 @@ export class Store {
     });
   }
   createdAt(instanceId: string): number { return this.one('SELECT created_at t FROM agent_instances WHERE id = ?', instanceId)?.t ?? 0; }
+  /** `rootTeamName`: also make a team of that name on the project's folder. Absent or blank: the project starts with no team. */
   createProject(input: Omit<Project, 'id' | 'budgetUsd' | 'protectedBranches' | 'mergeTargets'> & { rootTeamName?: string }): Project {
     const { rootTeamName, ...p } = input;
     const id = randomUUID();
@@ -132,13 +133,14 @@ export class Store {
     this.transaction(() => {
       this.exec('INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?)',
         id, p.name, p.slug, p.repoPath, p.defaultBranch, now);
-      this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at, is_root) VALUES (?,?,NULL,?,?,?,?,1)`,
-        randomUUID(), id, rootTeamName?.trim() || p.name, p.repoPath, p.defaultBranch, now);
+      const team = rootTeamName?.trim();
+      if (team) this.exec(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at, is_root) VALUES (?,?,NULL,?,?,?,?,1)`,
+        randomUUID(), id, team, p.repoPath, p.defaultBranch, now);
     });
     return { ...p, id, budgetUsd: null, protectedBranches: [], mergeTargets: [] };
   }
-  /** The project's root team: the team created with the project (marked is_root, so moving other teams or deleting the oldest never changes it).
-   *  Null when it was deleted, and for standalone rows; branch settings then fall back to the project's own row. */
+  /** The project's root team: the team on the project's own folder (marked is_root, so moving other teams or deleting the oldest never changes it).
+   *  Null when there is none yet or it was deleted, and for standalone rows; branch settings then fall back to the project's own row. */
   rootTeamId(projectId: string): string | null {
     return this.one('SELECT id FROM org_teams WHERE project_id = ? AND is_root = 1 LIMIT 1', projectId)?.id ?? null;
   }

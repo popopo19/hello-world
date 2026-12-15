@@ -41,7 +41,7 @@ describe('memory', () => {
   it('starts empty in a new project', async () => {
     const s = await setup();
     s.app.store.addMemory(s.agent.id, 'fact', 'x');
-    const p2 = await s.app.createProject('Second', s.repo, 'main');
+    const p2 = await s.app.createProject('Second', s.repo, 'main', 'Second');
     const again = await s.app.addAgent(p2.id, s.t.id, 'Worker');
     expect(s.app.store.listMemory(again.id)).toEqual([]);
   });

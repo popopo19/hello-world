@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
+import { firstTeam } from './first-team';
 
 /** Deleting a project from its doc tab: the dialog lists what goes and what stays, the name must be typed, the repo folder stays. */
 export async function projectDeleteTest(page: Page, newLoc: string, button: (n: string | RegExp) => Locator) {
@@ -14,7 +15,8 @@ export async function projectDeleteTest(page: Page, newLoc: string, button: (n: 
   await button('Create project').click();
   await page.getByRole('heading', { name: 'doomed' }).waitFor();
   const repo = path.join(newLoc, 'doomed');
-  await button('Add agent/team').click();
+  await firstTeam(page, button, 'doomed');
+  await button('+ Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();

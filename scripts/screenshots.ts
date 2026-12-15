@@ -58,6 +58,11 @@ try {
   await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
   await snap('project-empty');
 
+  await button('New team').click();
+  await page.getByLabel('Team name').fill('sample');
+  await button('Create team').click();
+  await page.getByLabel('Team sample', { exact: true }).waitFor();
+
   const addAgent = async (name: string) => {
     await button(/^(\+ )?Add agent\/s$/).first().click();
     await page.locator('dialog select').selectOption({ label: name });

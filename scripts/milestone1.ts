@@ -67,7 +67,7 @@ const template = app.store.createTemplate({
   permissions: { modes: { read_files: 'allow', write_files: 'allow' }, commands: ['node test.js'] },
   budget: {}, expectedDurationMs: 5 * 60_000,
 });
-const project = await app.createProject('Demo', repo, 'main');
+const project = await app.createProject('Demo', repo, 'main', 'Demo');
 const agent = await app.addAgent(project.id, template.id, 'Implementer');
 console.log(`Agent worktree: ${agent.worktreePath}\nBranch: ${agent.branch}\nGranted: read_files, write_files, the command "node test.js"\n\n=== Run 1: fix a bug ===`);
 

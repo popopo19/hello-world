@@ -13,7 +13,7 @@ function fresh() {
   migrate(raw);
   const store = new Store(raw);
   const t = store.createTemplate(template());
-  const project = (name: string) => store.createProject({ name, slug: name.toLowerCase(), repoPath: '/r', defaultBranch: 'main' });
+  const project = (name: string) => store.createProject({ name, slug: name.toLowerCase(), repoPath: '/r', defaultBranch: 'main', rootTeamName: name });
   const agent = (projectId: string, name: string) =>
     store.createInstance({ projectId, templateId: t.id, name, worktreePath: `/w/${name}`, gitDir: '/g', branch: `agents/${name}` });
   const order = (projectId: string) => store.listInstances().filter((i) => i.projectId === projectId).map((i) => i.name);

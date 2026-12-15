@@ -35,7 +35,7 @@ export interface Api {
   /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */
   pickProjectLocation(): string | null;
   // (pickTeamFolder is declared with the organization team calls below.)
-  /** rootTeamName (optional, at most 100 characters): names the project's root team; absent or empty = the project name. */
+  /** rootTeamName (optional, at most 100 characters): also makes a team of that name on the project's folder; absent or empty = no team. */
   createProject(name: string, repoPath: string, defaultBranch: string, rootTeamName?: string): Project;
   /** Makes folderName inside a location from pickProjectLocation, runs git init and makes a first (empty) commit. Never reuses a folder. */
   createProjectInNewFolder(name: string, location: string, folderName: string, rootTeamName?: string): Project;

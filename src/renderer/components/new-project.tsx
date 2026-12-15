@@ -29,29 +29,32 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
     if (r.kind === 'repo') setBranch(r.repo.branches.find((b) => b === 'main' || b === 'master') ?? r.repo.current);
     const dir = (r.kind === 'repo' ? r.repo.path : r.path).split('/').at(-1)!;
     setName((n) => n || dir);
-    if (!teamTouched && !name) setTeamName(dir);
   });
   const chooseLocation = () => act(async () => {
     const r = await api.pickProjectLocation();
     if (r) setLocation(r);
   });
-  const typeFolderName = (v: string) => { setFolderName(v); if (!nameTouched) { setName(v); if (!teamTouched) setTeamName(v); } };
+  const typeFolderName = (v: string) => { setFolderName(v); if (!nameTouched) setName(v); };
 
   const plain = way === 'existing' && pick?.kind === 'plain' ? pick : null;
-  const ready = !busy && !!name.trim() && !!teamName.trim() && (way === 'new' ? !!location && !!folderName.trim() : !!pick && (!plain || confirmed));
+  const ready = !busy && !!name.trim() && (!teamId || !!teamName.trim()) && (way === 'new' ? !!location && !!folderName.trim() : !!pick && (!plain || confirmed));
+
+  const choosePack = (id: string) => { setTeamId(id); if (!teamTouched) setTeamName(teams.find((t) => t.id === id)?.name ?? ''); };
 
   const create = () => act(async () => {
+    // A project starts with no team. A starter pack's agents need one, so choosing a pack makes it.
+    const team = teamId ? teamName.trim() : undefined;
     let project: Project;
-    if (way === 'new') project = await api.createProjectInNewFolder(name, location!, folderName, teamName.trim());
+    if (way === 'new') project = await api.createProjectInNewFolder(name, location!, folderName, team);
     else if (plain) {
-      const result = await api.createProjectFromPlainFolder(name, plain.path, true, teamName.trim());
+      const result = await api.createProjectFromPlainFolder(name, plain.path, true, team);
       project = result.project;
       if (result.skipped.length) {
         // Show what was left out before leaving the dialog. The team (if any) is added when the user continues.
         setStarted(result);
         return;
       }
-    } else project = await api.createProject(name, (pick as Extract<FolderPick, { kind: 'repo' }>).repo.path, branch, teamName.trim());
+    } else project = await api.createProject(name, (pick as Extract<FolderPick, { kind: 'repo' }>).repo.path, branch, team);
     await finish(project);
   });
   // The project exists by now, so show it even if a team member could not be added.
@@ -96,22 +99,23 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
           <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{plain.hasGit ? 'Make an initial commit of the files in this folder' : 'Run git init and make an initial commit of the files in this folder'}</label>
         </div>}
         {(way === 'new' || pick) && <>
-          <label className="field"><span>Name</span><input required value={name} onChange={(e) => { setName(e.target.value); setNameTouched(true); if (!teamTouched) setTeamName(e.target.value); }} /></label>
-          <label className="field"><span>Team name</span>
-            <input required maxLength={100} value={teamName} onChange={(e) => { setTeamName(e.target.value); setTeamTouched(true); }} />
-            <small>The project's first team. It owns the project folder; more teams can be added later.</small>
-          </label>
+          <label className="field"><span>Name</span><input required value={name} onChange={(e) => { setName(e.target.value); setNameTouched(true); }} /></label>
           {way === 'existing' && pick?.kind === 'repo' && <label className="field"><span>Default branch</span>
             <select value={branch} onChange={(e) => setBranch(e.target.value)}>{pick.repo.branches.map((b) => <option key={b}>{b}</option>)}</select>
             <small>Agents branch off from here.</small>
           </label>}
           {teams.length > 0 && <label className="field"><span>Starter pack</span>
-            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+            <select value={teamId} onChange={(e) => choosePack(e.target.value)}>
               <option value="">None</option>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-            <small>Its agents are added to the project.</small>
+            <small>Optional. Its agents are added to the project, in a team of their own.</small>
           </label>}
+          {teamId && <label className="field"><span>Team name</span>
+            <input required maxLength={100} value={teamName} onChange={(e) => { setTeamName(e.target.value); setTeamTouched(true); }} />
+            <small>A team made for the starter pack. It works in the project folder.</small>
+          </label>}
+          {!teamId && <p className="hint">The project starts with no teams. You can add them on its page.</p>}
         </>}
         <div className="actions">
           <button type="button" onClick={onClose}>Cancel</button>

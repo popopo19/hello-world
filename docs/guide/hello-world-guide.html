@@ -384,7 +384,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Also in the dialog</h3>
 <ul>
 <li><b>Name</b>: defaults to the folder name; you can change it.</li>
-<li><b>Team name</b>: the name of the project's first (root) team. It starts as the project name and follows it until you edit it; it must not be empty.</li>
+<li>A project starts with <b>no teams</b>. If you choose a <b>Starter pack</b>, a team is made for its agents, working in the project folder; <b>Team name</b> then appears (it starts as the pack's name) and must not be empty.</li>
 <li><b>Starter pack</b> (only if you have starter packs): its agents are added to the new project right away. If adding a starter pack member fails, the project still exists and opens.</li>
 <li>The git commands the app runs have hooks and your git settings turned off, because files in a worktree are untrusted.</li>
 </ul>
@@ -440,7 +440,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Every project page has one <b>Add agent/team</b> button (in the list, and in the empty state). Its dialog has three tabs: Agents, Starter pack and New team.</p>
 <h3>New team tab</h3>
 <ul>
-<li>Fields: <b>Team name</b>, <b>Parent team</b> (<i>Top level</i> is first), the team's git folder, and a <b>Create team</b> button. You can also right-click a team row and choose <b>Add sub-team</b> or <b>Add agent here</b>.</li>
+<li>Fields: <b>Team name</b>, <b>Parent team</b> (<i>Top level</i> is first), the team's git folder (the project's own folder is suggested until a team has it), and a <b>Create team</b> button. You can also right-click a team row and choose <b>Add sub-team</b> or <b>Add agent here</b>.</li>
 </ul>
 <h3>Agents tab: one agent from the library</h3>
 <ul>
@@ -1561,7 +1561,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Phase 1 data: a new table <code>org_teams</code> holds a tree of teams for each project (name, parent, its own git folder, default branch). Agents get an optional team and, for floating agents, their own folder. Every existing project becomes one root team named after the project; it mirrors the project's folder, which stays the source of truth for now.</p>
 <ul>
 <li><b>Window-only calls</b>: list, create, rename, move, preview delete, delete and move agent to team. No agent tool can use them.</li>
-<li><b>Folder rules</b>: a git repository, with the same refusals as a project folder (home, logins, app data); one folder cannot be shared by two teams or agents, nor sit inside another's.</li>
+<li><b>Folder rules</b>: a git repository, with the same refusals as a project folder (home, logins, app data); two teams cannot share one folder, but a team's folder may be inside (or around) another team's or project's if it is a git repository of its own. The folder of an agent with no team, or of a standalone agent, may not be shared or nested.</li>
 <li><b>Delete</b>: removes the team, its sub-teams and all their agents after the user confirms a list; refused while an agent runs. The last top-level team may be deleted (a project with no teams is valid). Folders on disk are never deleted.</li>
 <li><b>Moving an agent</b> also moves its worktree to the new team's folder (or its own folder when it has no team); if it would lose something, the window asks first.</li>
 <li>Each action writes one line in the audit log.</li>

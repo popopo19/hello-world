@@ -162,7 +162,7 @@ describe('the app: three ways to start a project', () => {
     const s = await setup();
     const loc = path.join(s.dir, 'loc');
     fs.mkdirSync(loc);
-    const project = await s.app.createProjectInNewFolder('Fresh', loc, 'fresh');
+    const project = await s.app.createProjectInNewFolder('Fresh', loc, 'fresh', 'Crew');
     expect(project.repoPath).toBe(path.join(loc, 'fresh'));
     const agent = await s.app.addAgent(project.id, s.t.id, 'W');
     fs.writeFileSync(path.join(agent.worktreePath, 'new.txt'), 'hi');
@@ -178,7 +178,7 @@ describe('the app: three ways to start a project', () => {
     fs.writeFileSync(path.join(f, '.env'), 's');
     const pick = await s.app.inspectProjectFolder(f);
     expect(pick).toEqual({ kind: 'plain', path: f, hasGit: false });
-    const { project, skipped } = await s.app.createProjectFromPlainFolder('Plain', f);
+    const { project, skipped } = await s.app.createProjectFromPlainFolder('Plain', f, 'Crew');
     expect(skipped).toHaveLength(1);
     const agent = await s.app.addAgent(project.id, s.t.id, 'W');
     expect(fs.existsSync(path.join(agent.worktreePath, 'code.txt'))).toBe(true);

@@ -43,12 +43,29 @@ export function toolPathArgs(paths: string[] = []): string[] {
   return [...found.flatMap((p) => ['--ro-bind', p, p]), '--setenv', 'PATH', [...bins, '/usr/bin'].join(':')];
 }
 
-/** The user's project folder, read-only and without its git data. */
+/** Entries looked at when searching a project folder for repositories inside it. The search goes level by level, so the nearest are found first. */
+const NESTED_LIMIT = 50_000;
+/** The git data of a folder and of every repository inside it (another team's, say). Links and node_modules are not followed. */
+export function gitDataIn(root: string, limit = NESTED_LIMIT): { path: string; dir: boolean }[] {
+  const found: { path: string; dir: boolean }[] = [];
+  const queue = [root];
+  let seen = 0;
+  for (let n = 0; n < queue.length; n++) {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(queue[n]!, { withFileTypes: true }); } catch { continue; }
+    // This folder's own .git first, so it is found whatever the limit.
+    const git = entries.find((e) => e.name === '.git' && (e.isDirectory() || e.isFile()));
+    if (git) found.push({ path: path.join(queue[n]!, '.git'), dir: git.isDirectory() });
+    if ((seen += entries.length) > limit) break;
+    for (const e of entries) if (e.isDirectory() && e.name !== '.git' && e.name !== 'node_modules') queue.push(path.join(queue[n]!, e.name));
+  }
+  return found;
+}
+
+/** The user's project folder, read-only and without its git data, or that of repositories inside it. */
 function projectArgs(folder?: string): string[] {
   if (!folder) return [];
-  const dotGit = path.join(folder, '.git');
-  const stat = fs.lstatSync(dotGit, { throwIfNoEntry: false });
-  return ['--ro-bind', folder, folder, ...(!stat ? [] : stat.isDirectory() ? ['--tmpfs', dotGit] : ['--ro-bind', '/dev/null', dotGit])];
+  return ['--ro-bind', folder, folder, ...gitDataIn(folder).flatMap((g) => (g.dir ? ['--tmpfs', g.path] : ['--ro-bind', '/dev/null', g.path]))];
 }
 
 export const SCAN_LIMIT = 100_000;

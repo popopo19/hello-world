@@ -55,6 +55,9 @@ function related(a: string, b: string): boolean {
   return within(a, b) || within(b, a);
 }
 
+const taken = (x: { path: string; owner: string }) =>
+  `That folder is already used by ${x.owner} (${x.path}). Two teams cannot share one folder. A folder inside it can be a team's if it is a git repository of its own.`;
+
 type Row = Record<string, any>;
 
 export class OrgTeams {
@@ -103,18 +106,21 @@ export class OrgTeams {
   }
 
   /**
-   * Throws if `folder` equals, is inside, or contains a folder the app already uses: any team (any project), any other project,
-   * a floating agent, a standalone agent. `forAgent`: the folder is for that floating agent (its own record is ignored, and
-   * the agent's own project folder counts too). `projectId`: for a team, its own project's row is skipped (its root team mirrors it).
+   * Throws if `folder` is one the app already uses: any team (any project), any other project, a floating agent, a standalone agent.
+   * A team's folder may sit inside or around another team's or project's folder (each is its own git repository, and agents work in
+   * worktrees elsewhere); only the very same folder is refused. Floating and standalone agents' folders may not nest with anything.
+   * `forAgent`: the folder is for that floating agent (its own record is ignored, and the agent's own project folder counts too).
+   * `projectId`: for a team, its own project's row is skipped (a team may take the project's folder).
    */
   private checkFolder(folder: string, o: { projectId: string; forAgent?: string; forTeam?: string }): string {
     const mine = normalisePath(folder);
-    const owners: { path: string; owner: string }[] = [];
+    const owners: { path: string; owner: string; nests?: boolean }[] = [];
+    const nests = !o.forAgent;
     for (const r of this.all('SELECT id, name, repo_path FROM org_teams')) {
-      if (r.id !== o.forTeam) owners.push({ path: r.repo_path, owner: `the team ${r.name}` });
+      if (r.id !== o.forTeam) owners.push({ path: r.repo_path, owner: `the team ${r.name}`, nests });
     }
     for (const r of this.all('SELECT id, name, repo_path FROM projects WHERE standalone = 0')) {
-      if (r.id !== o.projectId || o.forAgent) owners.push({ path: r.repo_path, owner: `the project ${r.name}` });
+      if (r.id !== o.projectId || o.forAgent) owners.push({ path: r.repo_path, owner: `the project ${r.name}`, nests });
     }
     for (const r of this.all(`SELECT id, name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL`)) {
       if (r.id !== o.forAgent) owners.push({ path: r.repo_path, owner: `the agent ${r.name}` });
@@ -125,11 +131,22 @@ export class OrgTeams {
     // Folders promised to a floating agent that is still being placed or moved (not in the database yet).
     for (const [, r] of this.reserved) if (r.agent !== o.forAgent) owners.push({ path: r.folder, owner: 'a floating agent being set up' });
     for (const x of owners) {
-      if (x.path && related(mine, normalisePath(x.path))) {
-        throw new Error(`That folder overlaps ${x.owner} (${x.path}). Each team and each floating agent needs its own folder, not inside or around another one.`);
+      if (!x.path) continue;
+      const theirs = normalisePath(x.path);
+      if (x.nests) {
+        if (mine === theirs) throw new Error(taken(x));
+      } else if (related(mine, theirs)) {
+        throw new Error(`That folder overlaps ${x.owner} (${x.path}). An agent with its own folder cannot share it, or have it inside or around another one.`);
       }
     }
     return mine;
+  }
+
+  /** Throws if a team already has exactly this folder: said as soon as it is picked, before the form is filled in. */
+  refuseTeamFolder(folder: string): void {
+    const mine = normalisePath(folder);
+    const r = this.all('SELECT name, repo_path FROM org_teams').find((t) => normalisePath(t.repo_path) === mine);
+    if (r) throw new Error(taken({ path: r.repo_path, owner: `the team ${r.name}` }));
   }
 
   /** For a floating agent's own repository: throws if the folder overlaps a team, project, another floating agent or a standalone agent. Returns the normalised folder. */
@@ -169,8 +186,13 @@ export class OrgTeams {
     this.checkSiblingName(i.projectId, i.parentTeamId, name);
     const folder = this.checkFolder(repo.path, { projectId: i.projectId });
     const id = randomUUID();
-    this.db.prepare('INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at) VALUES (?,?,?,?,?,?,?)')
-      .run(id, i.projectId, i.parentTeamId, name, folder, repo.defaultBranch, Date.now());
+    // A project starts with no team. The team that takes the project's own folder is its root team, and the branch settings made
+    // for that folder so far (kept on the project's row while there is no root) go with it, so no protection is lost.
+    const project = this.store.getProject(i.projectId);
+    const root = this.store.rootTeamId(i.projectId) === null && normalisePath(project.repoPath) === folder;
+    this.db.prepare(`INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, created_at, is_root, protected_branches, merge_targets)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run(id, i.projectId, i.parentTeamId, name, folder, repo.defaultBranch, Date.now(), root ? 1 : 0,
+      JSON.stringify(root ? project.protectedBranches : []), JSON.stringify(root ? project.mergeTargets : []));
     this.store.audit({ instanceId: '', runId: null, action: 'team created', outcome: 'allowed', detail: `By the user. Team ${name} in project ${this.store.getProject(i.projectId).name}. Folder ${folder}.` });
     return this.get(id);
   }

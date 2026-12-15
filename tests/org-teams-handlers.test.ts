@@ -20,7 +20,7 @@ async function world() {
   const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => next, changed }) as unknown as Record<string, (...a: unknown[]) => any>;
   // Marks a folder as chosen with the picker (the real inspection is mocked away for fake paths).
   const pick = (p: string) => {
-    vi.spyOn(s.app, 'inspectProjectFolder').mockResolvedValue({ kind: 'plain', path: p, hasGit: false });
+    vi.spyOn(s.app, 'inspectTeamFolder').mockResolvedValue({ kind: 'plain', path: p, hasGit: false });
     next = p;
     return h.pickTeamFolder!();
   };
