@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentInstance, FolderPick, OrgTeam, OrgTeamDeletePreview, Project } from '../../shared/types';
 import { api } from '../client';
@@ -36,34 +36,49 @@ const folderOf = (p: FolderPick) => (p.kind === 'repo' ? p.repo.path : p.path);
 /** The server's message for a name that a sibling team already has, in plain words; other messages pass through. */
 const teamProblem = (e: Error) => (/There is already a team named/.test(e.message) ? 'A sibling team already has that name. Choose a different name (teams with the same parent need different names).' : e.message);
 
-/** The "Teams" page of a project: the tree with agents and spending, and the way to make a team. */
-export function TeamsView({ project, state, teams, onOpen }: { project: Project; state: AppState; teams: OrgTeam[]; onOpen: (id: string) => void }) {
-  const [creating, setCreating] = useState(false);
-  const spend = useLive(`spend:${project.id}`, () => api.projectUsageByTeam(project.id));
-  const agents = state.agents.filter((a) => a.projectId === project.id);
-  const cost = (id: string | null) => spend?.find((s) => s.teamId === id)?.spentUsd ?? 0;
-  const floating = agents.filter((a) => !a.teamId);
+/** One team in the agent column: name (opens the team page), a collapse chevron and a right-click menu. */
+export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSelect, onAddAgent, onAddSub, onGone }: {
+  team: OrgTeam; teams: OrgTeam[]; depth: number; expanded: boolean; onToggle: () => void; selected: boolean;
+  onSelect: () => void; onAddAgent: () => void; onAddSub: () => void; onGone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<null | 'rename' | 'move' | 'delete'>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    wrap.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as globalThis.Node)) setOpen(false); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  const item = (label: string, fn: () => void, cls?: string) => <button role="menuitem" type="button" className={cls} onClick={() => { setOpen(false); fn(); }}>{label}</button>;
   return (
-    <section className="pane">
-      <div className="scroll">
-        <div className="row"><h2>Teams</h2><button className="primary" onClick={() => setCreating(true)}>Create team</button></div>
-        {teams.length === 0
-          ? <div className="empty-teams"><h3>No teams yet</h3>
-            <p className="hint">A team has its own git folder, doc and budget, and the agents in it. Create a team to add agents, or give an agent its own repository (a floating agent).</p></div>
-          : <ul className="team-list" aria-label="Teams">
-            {treeOrder(teams).map(({ team, depth }) => (
-              <li key={team.id} style={{ paddingLeft: depth * 18 }}>
-                <button className="item" onClick={() => onOpen(team.id)}>
-                  <span className="row"><b className="clip">{team.name}</b><small>{agents.filter((a) => a.teamId === team.id).length} agent{agents.filter((a) => a.teamId === team.id).length === 1 ? '' : 's'} · {usd(cost(team.id))} used</small></span>
-                  <small className="clip">{team.repoPath}</small>
-                </button>
-              </li>
-            ))}
-          </ul>}
-        {floating.length > 0 && <p className="hint">Floating agents (no team, each with its own folder): {floating.map((a) => a.name).join(', ')}. {usd(cost(null))} used.</p>}
+    <div className="team-row" style={{ paddingLeft: depth * 14 }}>
+      <div className="row">
+        <button type="button" className="chev" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${team.name}`} aria-expanded={expanded} onClick={onToggle}>{expanded ? '▾' : '▸'}</button>
+        <button type="button" className="item" aria-label={`Team ${team.name}`} aria-current={selected} aria-haspopup="menu" aria-expanded={open}
+          onClick={onSelect}
+          onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setOpen(true); } }}
+          onContextMenu={(e) => { e.preventDefault(); setOpen(true); }}>
+          <b className="clip">{team.name}</b>
+        </button>
       </div>
-      {creating && <CreateTeam project={project} teams={teams} parentId={null} onClose={() => setCreating(false)} onCreated={(t) => { setCreating(false); onOpen(t.id); }} />}
-    </section>
+      <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); wrap.current?.parentElement?.querySelector<HTMLElement>('.item')?.focus(); } }}>
+        {open && (
+          <div role="menu" aria-label={`${team.name} actions`} className="menu-pop">
+            {item('Settings', onSelect)}
+            {item('Rename', () => setDialog('rename'))}
+            {item('Move', () => setDialog('move'))}
+            {item('Add agent here', onAddAgent)}
+            {item('Add sub-team', onAddSub)}
+            {item('Delete', () => setDialog('delete'), 'danger')}
+          </div>
+        )}
+      </div>
+      {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
+      {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); onGone(); }} onMoveFirst={() => { setDialog(null); onSelect(); }} />}
+    </div>
   );
 }
 
@@ -79,7 +94,12 @@ export function FolderField({ pick, onPick, label = 'Folder' }: { pick: FolderPi
   );
 }
 
-function CreateTeam({ project, teams, parentId, onClose, onCreated }: { project: Project; teams: OrgTeam[]; parentId: string | null; onClose: () => void; onCreated: (t: OrgTeam) => void }) {
+function CreateTeam(p: { project: Project; teams: OrgTeam[]; parentId: string | null; onClose: () => void; onCreated: (t: OrgTeam) => void }) {
+  return <Dialog title="Create team" onClose={p.onClose}><CreateTeamForm {...p} /></Dialog>;
+}
+
+/** The form to make a team; used in its own dialog and in the "New team" tab of the add dialog. */
+export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }: { project: Project; teams: OrgTeam[]; parentId: string | null; onClose: () => void; onCreated: (t: OrgTeam) => void }) {
   const [name, setName] = useState('');
   const [parent, setParent] = useState(parentId ?? '');
   const [pick, setPick] = useState<FolderPick | null>(null);
@@ -95,12 +115,12 @@ function CreateTeam({ project, teams, parentId, onClose, onCreated }: { project:
     catch (e) { setProblem(teamProblem(e as Error)); } finally { setBusy(false); }
   };
   return (
-    <Dialog title="Create team" onClose={onClose}>
+    <>
       <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <label className="field"><span>Team name</span><input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field"><span>Parent team</span>
           <select value={parent} onChange={(e) => setParent(e.target.value)}>
-            <option value="">None (top level)</option>
+            <option value="">Top level</option>
             {treeOrder(teams).map(({ team, depth }) => <option key={team.id} value={team.id}>{indent(depth)}{team.name}</option>)}
           </select>
         </label>
@@ -111,7 +131,7 @@ function CreateTeam({ project, teams, parentId, onClose, onCreated }: { project:
         {problem && <p className="warn" role="alert">{problem}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !repo}>Create team</button></div>
       </form>
-    </Dialog>
+    </>
   );
 }
 
@@ -217,7 +237,7 @@ export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; tea
         <label className="field"><span>Move to</span>
           <select value={to} onChange={(e) => { setTo(e.target.value); setProblem(''); setLoss(false); }}>
             {treeOrder(teams).map(({ team, depth }) => <option key={team.id} value={team.id}>{indent(depth)}{team.name}</option>)}
-            <option value="">Floating (no team, its own folder)</option>
+            <option value="">No team</option>
           </select>
         </label>
         {floating && <FolderField pick={pick} onPick={(p) => { setPick(p); setProblem(''); }} label="The agent's own folder" />}
