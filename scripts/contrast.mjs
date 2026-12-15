@@ -21,6 +21,7 @@ const pairs = [
   ['wait', 'wait-bg', 'waiting text on approval card', 4.5], ['wait', 'surface', 'waiting text on dashboard cards', 4.5], ['soft', 'hover', 'muted text on dashboard row hover', 4.5], ['wait', 'hover', 'waiting text on dashboard row hover', 4.5], ['ink', 'wait-bg', 'text in approval card', 4.5], ['wait', 'panel', 'waiting status text on pane', 4.5],
   ['panel', 'wait', 'count badge text', 4.5], ['accent', 'pick', 'accent on selected row', 4.5], ['bad', 'bg', 'danger text on sidebar', 4.5], ['bad', 'hover', 'danger text on hover', 4.5],
   ['accent', 'panel', 'focus ring / status dot (non-text, 3:1)', 3], ['soft', 'panel', 'graph arrowhead (non-text, 3:1)', 3], ['on-yolo', 'yolo', 'YOLO bar text', 4.5], ['soft', 'panel', 'switch off outline and knob (non-text, 3:1)', 3], ['yolo-edge', 'panel', 'switch on outline (non-text, 3:1)', 3], ['on-yolo', 'yolo', 'switch on knob on track (non-text, 3:1)', 3], ['yolo', '#ffffff', 'YOLO "Turn off" button text', 4.5],
+  ['accent', 'hover', 'accent text on hover', 4.5], ['accent', 'bad-bg', 'accent on danger tint (non-text, 3:1)', 3], ['wait-line', 'panel', 'waiting card border (non-text, 3:1)', 1.5],
 ];
 let bad = 0;
 console.log('pair'.padEnd(34), 'light'.padStart(7), 'dark'.padStart(7));

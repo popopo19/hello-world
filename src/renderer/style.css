@@ -1,23 +1,23 @@
 :root {
   color-scheme: light dark;
   /* Design tokens. Everything visual is set here; the rules below only use these. */
-  /* Colour: a neutral grey scale, black/white as the primary, green only as a small accent, amber for waiting, red for danger. */
+  /* Colour: a neutral grey scale, logo ink/white as the primary, logo orange only as a small accent, amber for waiting, red for danger. */
   --bg: light-dark(#fafafa, #111111);          /* app frame and sidebar */
   --panel: light-dark(#ffffff, #0a0a0a);       /* main panes */
   --surface: light-dark(#ffffff, #111111);     /* inputs, cards, code */
-  --ink: light-dark(#171717, #ededed);
-  --soft: light-dark(#666666, #a1a1a1);        /* secondary text */
+  --ink: light-dark(#14151a, #ededed);
+  --soft: light-dark(#666666, #a1a1a1);       /* secondary text */
   --line: light-dark(#eaeaea, #2a2a2a);        /* 1px borders */
   --line-strong: light-dark(#d4d4d4, #3a3a3a); /* inputs, hovered borders */
   --hover: light-dark(#f4f4f4, #1a1a1a);
   --pick: light-dark(#eeeeee, #202020);        /* selected row */
-  --primary: light-dark(#171717, #ededed);     /* solid primary button */
+  --primary: light-dark(#14151a, #ededed);    /* solid primary button */
   --primary-hover: light-dark(#383838, #ffffff);
   --on-primary: light-dark(#ffffff, #0a0a0a);
-  --accent: light-dark(#0a7a4a, #3ecf8e);      /* status dots, success, links, focus */
-  --wait: light-dark(#8f5200, #f5b544);        /* waiting for the user */
-  --wait-bg: light-dark(#fff8e8, #1f1707);
-  --wait-line: light-dark(#e8b24a, #7a5a1a);
+  --accent: light-dark(#b8480a, #ff8a4a);      /* logo orange (#F26B1D) tuned per theme: status dots, links, focus */
+  --wait: light-dark(#6e5600, #f0cd4a);        /* waiting for the user (yellow, apart from the orange accent) */
+  --wait-bg: light-dark(#fffbe0, #1c1a06);
+  --wait-line: light-dark(#d4b82a, #6b5c14);
   --bad: light-dark(#c4262e, #ff7b7b);         /* danger */
   --bad-bg: light-dark(#fff1f1, #2a1214);
   --yolo: #b00020;                             /* solid red in both themes */
