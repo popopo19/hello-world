@@ -532,8 +532,8 @@ try {
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Crew' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
-    await page.locator('.item').nth(2).waitFor();
-    assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
+    await page.locator('[data-testid=agent-row] .item').nth(2).waitFor();
+    assert.deepEqual(await page.locator('[data-testid=agent-row] .item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
   });
   await step('a team is added to a project that already has some of its agents', async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
@@ -623,8 +623,8 @@ try {
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Duo' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'third' }).waitFor();
-    await page.locator('.item').nth(1).waitFor();
-    assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Scratch', 'Scratch 2']);
+    await page.locator('[data-testid=agent-row] .item').nth(1).waitFor();
+    assert.deepEqual(await page.locator('[data-testid=agent-row] .item b').allInnerTexts(), ['Scratch', 'Scratch 2']);
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('an agent that gave out a task hears back, and reports', async () => {

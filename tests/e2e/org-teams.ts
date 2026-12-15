@@ -33,7 +33,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
     for (let i = 0; i < 50; i++) { if (((await xOf(child)) > (await xOf(parent)) + 1) === nested) return; await page.waitForTimeout(100); }
     assert.equal((await xOf(child)) > (await xOf(parent)) + 1, nested, `${child} nested under ${parent}`);
   };
-  const addMenu = async (tab: string) => { await button('Add agent/team').click(); await dialog.getByRole('tab', { name: tab }).click(); };
+  const addMenu = async (tab: string) => { await button(/^(\+ )?Add agent\/team$/).first().click(); await dialog.getByRole('tab', { name: tab }).click(); };
   const createTeam = async (open: () => Promise<void>, name: string, folder: string, parent?: string) => {
     await open();
     await dialog.getByLabel('Team name').fill(name);
@@ -50,7 +50,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByLabel('Folder name').fill('orgs');
   await button('Create project').click();
   await page.getByRole('heading', { name: 'orgs', level: 1 }).waitFor();
-  await button('Add agent/team').click();
+  await button(/^(\+ )?Add agent\/team$/).first().click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   assert.equal(await dialog.getByLabel('Team', { exact: true }).evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'orgs');
   await dialog.getByRole('button', { name: 'Add agent', exact: true }).click();
@@ -59,7 +59,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await row('orgs').waitFor();
   assert.equal(await button('Teams').count(), 0);
   assert.equal(await page.locator('.side [role=tree], .side .team-tree').count(), 0);
-  assert.ok((await page.locator('.item', { hasText: 'Newcomer' }).first().boundingBox())!.x > (await xOf('orgs')));
+  assert.ok((await page.locator('.item', { hasText: 'Newcomer' }).first().boundingBox())!.x > (await page.getByRole('button', { name: 'Collapse orgs', exact: true }).boundingBox())!.x);
   // Toggle: collapsing the team hides its agents; expanding shows them again.
   await page.getByRole('button', { name: 'Collapse orgs', exact: true }).click();
   await page.locator('.item', { hasText: 'Newcomer' }).first().waitFor({ state: 'hidden' });
@@ -163,7 +163,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await page.getByRole('menuitem', { name: 'Move to team' }).waitFor();
   await page.keyboard.press('Escape');
   await button('Move agent…').click();
-  await dialog.getByLabel('Move to').selectOption({ label: 'Floating (no team, its own folder)' });
+  await dialog.getByLabel('Move to').selectOption({ label: 'No team' });
   assert.equal(await dialog.getByRole('button', { name: 'Move agent' }).isDisabled(), true); // needs its own folder first
   pickNext(pD);
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
@@ -171,7 +171,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('button', { name: 'Move agent' }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText(/, floating/).waitFor();
-  await page.getByLabel('No team', { exact: true }).waitFor(); // the agent now sits under the "No team" row
+  await page.locator('.agent-tree .no-team').getByText('No team', { exact: true }).waitFor(); // the agent now sits under the "No team" row
   // Reach: Team by default; saved on this agent only.
   await page.getByRole('tab', { name: 'Identity' }).click();
   const reach = page.getByLabel('Reach', { exact: true });
