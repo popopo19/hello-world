@@ -273,4 +273,22 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE projects ADD COLUMN protected_branches TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE projects ADD COLUMN merge_targets TEXT NOT NULL DEFAULT '[]';
   `,
+  // Organization of teams: a project holds a tree of teams (org_teams; "teams" is the saved-list setting). Each has one git folder.
+  // agent_instances.team_id: the team an agent belongs to (NULL = floating). repo_path: a floating agent's own repository (stored only for now).
+  // Every real project gets one root team mirroring its folder and default branch; its agents join it. Standalone rows are untouched.
+  `
+  CREATE TABLE IF NOT EXISTS org_teams (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, parent_team_id TEXT, name TEXT NOT NULL,
+    repo_path TEXT NOT NULL, default_branch TEXT NOT NULL, doc TEXT NOT NULL DEFAULT '', budget TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS org_teams_project ON org_teams (project_id);
+  CREATE INDEX IF NOT EXISTS org_teams_parent ON org_teams (parent_team_id);
+  ALTER TABLE agent_instances ADD COLUMN team_id TEXT;
+  ALTER TABLE agent_instances ADD COLUMN repo_path TEXT;
+  INSERT INTO org_teams (id, project_id, parent_team_id, name, repo_path, default_branch, doc, budget, created_at)
+    SELECT lower(hex(randomblob(16))), p.id, NULL, p.name, p.repo_path, p.default_branch, '', '{}', p.created_at
+    FROM projects p WHERE p.standalone = 0 AND NOT EXISTS (SELECT 1 FROM org_teams t WHERE t.project_id = p.id);
+  UPDATE agent_instances SET team_id = (SELECT t.id FROM org_teams t WHERE t.project_id = agent_instances.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1)
+    WHERE folder_kind IS NULL AND team_id IS NULL;
+  `,
 ];

@@ -68,6 +68,22 @@ export interface TeamMember extends TemplateConfig { id: string }
 /** Agents to add to a project together. */
 export interface Team { id: string; name: string; members: TeamMember[] }
 
+/** A unit of a project's organization. Teams nest; each owns one git folder. (Not the old saved-list `Team`, now "Starter pack".) */
+export interface OrgTeam {
+  id: string; projectId: string; parentTeamId: string | null; name: string;
+  repoPath: string; defaultBranch: string; doc: string;
+  budget: { usd: number | null };
+  createdAt: number;
+}
+
+/** What deleting a team would remove: the team, its sub-teams (depth 0 = the team itself) and every agent in them. */
+export interface OrgTeamDeletePreview {
+  teams: { id: string; name: string; depth: number }[];
+  agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number }[];
+  /** Agents whose worktree or branch cleanup failed; their records were still removed. Only set after a delete. */
+  skipped?: string[];
+}
+
 export interface Project {
   budgetUsd: number | null;
   id: string; name: string; slug: string; repoPath: string; defaultBranch: string;
@@ -97,6 +113,9 @@ export interface AgentInstance {
   templatePermissions: PermissionSet;
   /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
   folderKind?: FolderKind;
+  /** The organization team the agent belongs to; null = floating (then repoPath is its own repository folder). Absent for standalone agents. */
+  teamId?: string | null;
+  repoPath?: string;
 }
 
 /** private = a folder the app made for the agent. existing = one the user picked. */
