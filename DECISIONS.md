@@ -7,6 +7,15 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Committing is a grant** (`git_commit`). Without it, the agent's request to commit asks you.
 - **Arch Linux only** for now.
 
+## Organization teams, Phase 1 (2026-12-14)
+- **Table name is `org_teams`**, because `teams` is already the saved Starter-pack setting.
+- **Root-team mirror:** every project has one root team mirroring `projects.repo_path` and `default_branch`. The project row stays the source of truth until Phase 2; `store.syncRootTeam(projectId)` re-copies it. No code changes those fields today, so nothing calls it yet.
+- **Deleting the last top-level team is refused** (add another first, or delete the project). Delete also refuses while any agent in it runs, and never deletes a folder.
+- **Window calls are async where they touch git or agents** (create, delete, move agent). Window-only; no agent tool.
+- **Moving an agent changes records only** (team_id, repo_path) until Phase 2 moves worktrees.
+- **Folder checks reuse the `checkProjectFolder` refusals** (home, logins, app data) plus the git check, then the no-share/no-nesting rules.
+- **One audit row per action**, written by the core (`org-teams.ts`); the orchestrator adds none.
+
 ## Project page (2026-12-14)
 
 The project tab "Project doc" is now "Project". It holds sections: Project doc, then Branches (moved from its own tab), and any Danger zone last. The YOLO switch stays in the sidebar, where its red bar and confirmation are tied to it. Behaviour, permissions, storage and internal names (`update_project_doc`, `doc` view key, `ProjectBranches`) are unchanged.

@@ -313,9 +313,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   // Organization teams. Window only; each change is audit-logged (names and counts, never file contents). Folders on disk are never deleted.
 
-  private orgAudit(action: string, detail: string): void {
-    this.store.audit({ instanceId: '', runId: null, action, outcome: 'allowed', detail: `By the user. ${detail}` });
-  }
+  // (The core, org-teams.ts, writes the audit row for each action; the orchestrator must not write a second one.)
   private refuseIfRunning(ids: string[], what: string): void {
     const busy = ids.filter((id) => this.isBusy(id));
     if (busy.length) {
@@ -338,22 +336,16 @@ export class Orchestrator extends EventEmitter<Events> {
   async createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
     this.store.getRealProject(req.projectId);
     const t = await this.orgTeams.create(req);
-    this.orgAudit(`create team: ${t.name}`, `In project ${this.store.getProject(t.projectId).name}${t.parentTeamId ? `, under ${this.orgTeams.get(t.parentTeamId).name}` : ' (root team)'}. Folder: ${t.repoPath}.`);
     this.changed();
     return t;
   }
   renameOrgTeam(id: string, name: string): OrgTeam {
-    const before = this.orgTeams.get(id).name;
     const t = this.orgTeams.rename(id, name);
-    this.orgAudit(`rename team: ${before} -> ${t.name}`, `In project ${this.store.getProject(t.projectId).name}.`);
     this.changed();
     return t;
   }
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam {
-    const from = this.orgTeams.get(id).parentTeamId;
     const t = this.orgTeams.move(id, newParentId);
-    const nm = (x: string | null) => (x ? this.orgTeams.get(x).name : '(root)');
-    this.orgAudit(`move team: ${t.name}`, `In project ${this.store.getProject(t.projectId).name}, from ${nm(from)} to ${nm(t.parentTeamId)}. Its folder and agents were kept.`);
     this.changed();
     return t;
   }
@@ -363,9 +355,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (req.confirm !== true) throw new Error('Deleting a team needs confirmation.');
     const preview = this.orgTeams.deletePreview(req.id);
     this.refuseIfRunning(preview.agents.map((a) => a.instanceId), 'deleting this team');
-    const name = this.orgTeams.get(req.id).name;
     const done = await this.orgTeams.delete(req.id, { confirm: true });
-    this.orgAudit(`delete team: ${name}`, `Removed ${done.teams.length} team(s) and ${done.agents.length} agent(s). Folders on disk were kept.`);
     this.changed();
     return done;
   }
@@ -373,10 +363,8 @@ export class Orchestrator extends EventEmitter<Events> {
     this.projectAgent(req.instanceId);
     this.refuseIfRunning([req.instanceId], 'moving it');
     await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);
-    const a = this.store.getInstance(req.instanceId);
-    this.orgAudit(`move agent to team: ${a.name}`, `To ${req.teamId ? this.orgTeams.get(req.teamId).name : 'no team (floating)'}.`);
     this.changed();
-    return a;
+    return this.store.getInstance(req.instanceId);
   }
 
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
