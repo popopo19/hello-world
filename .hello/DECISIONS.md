@@ -526,3 +526,6 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Task subcategory (2026-12-14)
 - **Choice (user).** A task has an optional free-text `subcategory`: trimmed, at most 40 characters, empty by default (migration appends `todos.subcategory TEXT NOT NULL DEFAULT ''`). Set only from the window (project add form, Dashboard Add task dialog, Edit task dialog; the window API's `subcategory` is validated in `todoSchemas`). Shown as plain text (never Markdown or HTML) on the task card and the Dashboard Tasks rows. No agent access: the agent tools and `read_todos` output are unchanged, no new permission, and an agent edit keeps the current subcategory. No filtering, grouping, sub-tasks or managed list.
+
+## Status green for "working" (2026-12-15)
+- **Choice (Lead/user).** Green is back, only for agent status "working": token `--ok` (`#1a7a3c` light, `#4cc674` dark) in `style.css`, used by `.dot[data-state=working]`, `.working` text and the Dashboard `.home-row .status-text[data-state=working]`. Waiting stays yellow (`--wait`), failed/danger red (`--bad`), idle neutral, accent orange. Diff additions and "allow" stay orange. Pairs are checked in `scripts/contrast.mjs` (text 4.5:1, dot 3:1, both themes). Removed the unused `.brand` / `.on-light` / `.on-dark` rules with the logo component.

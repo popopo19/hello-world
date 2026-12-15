@@ -22,6 +22,8 @@ const pairs = [
   ['panel', 'wait', 'count badge text', 4.5], ['accent', 'pick', 'accent on selected row', 4.5], ['bad', 'bg', 'danger text on sidebar', 4.5], ['bad', 'hover', 'danger text on hover', 4.5],
   ['accent', 'panel', 'focus ring / status dot (non-text, 3:1)', 3], ['soft', 'panel', 'graph arrowhead (non-text, 3:1)', 3], ['on-yolo', 'yolo', 'YOLO bar text', 4.5], ['soft', 'panel', 'switch off outline and knob (non-text, 3:1)', 3], ['yolo-edge', 'panel', 'switch on outline (non-text, 3:1)', 3], ['on-yolo', 'yolo', 'switch on knob on track (non-text, 3:1)', 3], ['yolo', '#ffffff', 'YOLO "Turn off" button text', 4.5],
   ['accent', 'hover', 'accent text on hover', 4.5], ['accent', 'bad-bg', 'accent on danger tint (non-text, 3:1)', 3], ['wait-line', 'panel', 'waiting card border (non-text, 3:1)', 1.5],
+  ['ok', 'panel', 'working text on pane', 4.5], ['ok', 'bg', 'working text on sidebar', 4.5], ['ok', 'surface', 'working text on cards', 4.5], ['ok', 'hover', 'working text on row hover', 4.5], ['ok', 'pick', 'working text on selected row', 4.5],
+  ['ok', 'panel', 'working dot on pane (non-text, 3:1)', 3], ['ok', 'bg', 'working dot on sidebar (non-text, 3:1)', 3], ['ok', 'pick', 'working dot on selected row (non-text, 3:1)', 3],
 ];
 let bad = 0;
 console.log('pair'.padEnd(34), 'light'.padStart(7), 'dark'.padStart(7));
