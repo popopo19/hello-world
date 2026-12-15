@@ -24,6 +24,8 @@ import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
 import { OrgTeams } from './org-teams';
+import { buildDocContext } from './context/team-docs';
+import { type BudgetLevel, NEAR_BUDGET, type TeamUsage, orgTeamSpentUsd, orgTeamUsage, projectUsageByTeam, setOrgTeamBudget, setOrgTeamDoc, teamBudgetLevels } from './team-budget';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
@@ -844,46 +846,87 @@ export class Orchestrator extends EventEmitter<Events> {
 
   private remainingBudget(entry: ActiveRun): number | null {
     if (entry.ignoreBudget) return null;
-    const { budgetUsd } = this.store.getProject(entry.instance.projectId);
     const left = [
       ...(entry.taskBudget !== null ? [entry.taskBudget - this.store.runCost(entry.run.id)] : []),
-      ...(budgetUsd !== null ? [budgetUsd - this.store.projectCost(entry.instance.projectId)] : []),
+      ...this.budgetLevels(entry).map((l) => l.budgetUsd - l.spentUsd),
     ];
     return left.length ? Math.min(...left) : null;
+  }
+
+  /** The team budgets up the agent's chain and the project's, read from the database now. A floating agent has the project's only. */
+  private budgetLevels(entry: ActiveRun): BudgetLevel[] {
+    const i = entry.instance;
+    return teamBudgetLevels(this.store, i.folderKind ? null : this.store.getInstance(i.id).teamId, i.projectId);
+  }
+
+  private readonly budgetWarned = new WeakMap<ActiveRun, Set<string>>();
+
+  orgTeamSpentUsd(id: string): number { return orgTeamSpentUsd(this.store, id); }
+  orgTeamUsage(id: string): TeamUsage { return orgTeamUsage(this.store, id); }
+  projectUsageByTeam(projectId: string) { return projectUsageByTeam(this.store, projectId); }
+  setOrgTeamBudget(id: string, usd: number | null): { team: OrgTeam; warning: string | null } {
+    const before = this.orgTeams.get(id);
+    const r = setOrgTeamBudget(this.store, id, usd);
+    this.store.audit({ instanceId: '', runId: null, action: 'team budget changed', outcome: 'allowed',
+      detail: `By the user. Team ${before.name}: ${before.budget.usd === null ? 'no budget' : `$${before.budget.usd}`} to ${usd === null ? 'no budget' : `$${usd}`}.${r.warning ? ' Saved with a warning: larger than the parent budget.' : ''}` });
+    return r;
+  }
+  setOrgTeamDoc(id: string, doc: string): OrgTeam {
+    const before = this.orgTeams.get(id);
+    const t = setOrgTeamDoc(this.store, id, doc);
+    this.store.audit({ instanceId: '', runId: null, action: 'team doc changed', outcome: 'allowed', detail: `By the user. Team ${before.name}: ${before.doc.length} to ${doc.length} characters.` });
+    return t;
   }
 
   /** Asks the user whenever a budget is used up. Returns false to stop. */
   private async withinBudget(entry: ActiveRun): Promise<boolean> {
     const { instance, run } = entry;
     // The runtime's own count can trip slightly before ours, so trust either.
+    this.warnNearBudget(entry);
     while ((this.remainingBudget(entry) ?? 1) <= 0 || entry.overBudget) {
       const project = this.store.getProject(instance.projectId);
-      const projectSpent = this.store.projectCost(project.id);
-      const whole = project.budgetUsd !== null && projectSpent >= project.budgetUsd;
-      const budget = whole ? project.budgetUsd! : entry.taskBudget ?? project.budgetUsd!;
-      const spent = whole ? projectSpent : this.store.runCost(run.id);
+      // Of the used-up levels (team, its ancestors, project), the outermost is asked about first: raising an inner one would not help.
+      const used = this.budgetLevels(entry).filter((l) => l.spentUsd >= l.budgetUsd);
+      const level = used.length ? used[used.length - 1]! : null;
+      const whole = level?.kind === 'project';
+      const budget = level ? level.budgetUsd : entry.taskBudget ?? project.budgetUsd!;
+      const spent = level ? level.spentUsd : this.store.runCost(run.id);
+      const what = level ? (level.kind === 'project' ? `The project ${level.name}` : `The team ${level.name}`) : 'This task';
       const decision = await this.approvals.request({
         kind: 'budget', projectId: project.id, instanceId: instance.id, runId: run.id,
-        summary: `${whole ? `The project ${project.name}` : 'This task'} has used $${spent.toFixed(2)} of its $${budget.toFixed(2)} budget`,
-        reason: run.input.slice(0, 300), payload: { scope: whole ? 'project' : 'task', spent, budget },
+        summary: `${what} has used $${spent.toFixed(2)} of its $${budget.toFixed(2)} budget`,
+        reason: run.input.slice(0, 300), payload: { scope: level ? level.kind : 'task', spent, budget, ...(level?.kind === 'team' ? { teamId: level.id, teamName: level.name } : {}) },
       }, entry.abort.signal);
       if (!decision.approved) return false;
       entry.overBudget = false;
       if (decision.scope === 'once') entry.ignoreBudget = true;
       else if (whole) this.store.setProjectBudget(project.id, Math.max(budget, spent) + budget);
+      else if (level) this.store.db.prepare('UPDATE org_teams SET budget = ? WHERE id = ?').run(JSON.stringify({ usd: Math.max(budget, spent) + budget }), level.id);
       else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
     }
     return true;
+  }
+
+  /** Once per run and level, records in the audit log that a team or project budget has passed 80%. */
+  private warnNearBudget(entry: ActiveRun): void {
+    const seen = this.budgetWarned.get(entry) ?? new Set<string>();
+    this.budgetWarned.set(entry, seen);
+    for (const l of this.budgetLevels(entry)) {
+      if (l.spentUsd < l.budgetUsd * NEAR_BUDGET || l.spentUsd >= l.budgetUsd || seen.has(l.id)) continue;
+      seen.add(l.id);
+      this.store.audit({ instanceId: entry.instance.id, runId: entry.run.id, action: 'budget warning', outcome: 'allowed',
+        detail: `The ${l.kind} ${l.name} has used $${l.spentUsd.toFixed(2)} of its $${l.budgetUsd.toFixed(2)} budget (${Math.round((l.spentUsd / l.budgetUsd) * 100)}%).` });
+    }
   }
 
   // What agents are told
 
   /** Put in front of a task: the project doc, what the agent remembers, and news. */
   private context(instance: AgentInstance, task: string): string {
-    const doc = instance.folderKind ? '' : this.store.getDoc(instance.projectId).trim();
+    const doc = buildDocContext(this.store, { ...instance, teamId: instance.folderKind ? null : this.store.getInstance(instance.id).teamId });
     const memory = this.memory.relevant(instance.id, task);
     const parts = [
-      doc && `<project_doc>\n${doc}\n</project_doc>`,
+      doc,
       memory.length && `<your_memory>\n${memory.map((m) => `- (${new Date(m.createdAt).toISOString().slice(0, 10)}) ${m.text}`).join('\n')}\n</your_memory>`,
     ].filter(Boolean).join('\n\n');
     return parts && `${parts}\n\n`;

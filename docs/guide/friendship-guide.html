@@ -1533,6 +1533,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <section id="te-orgteams">
 <h2>Teams (organization), Phase 1</h2>
+<p><b>Phase 5, budgets and docs (core only, no screens yet).</b> A team's budget is a slice of its parent's, and the project budget is the root. Before and during a run the app checks the task budget, the agent's team, every ancestor team and the project; the outermost used-up level is asked about first and the approval names it. A slice larger than its parent's only warns when saved, and spending is still capped by the parent. A team or project passing 80% leaves a "budget warning" in the audit log. A floating agent has the project budget only. An agent's context is the project doc, then the docs of its ancestor teams (root first), then its own team's, each labelled with the team name; empty ones are skipped, long ones are cut (6000 characters each, 16000 together) and permissions are never inherited.</p>
 <p>Data only: there are no screens yet. A new table <code>org_teams</code> holds a tree of teams for each project (name, parent, its own git folder, default branch). Agents get an optional team and, for floating agents, their own folder. Every existing project becomes one root team named after the project; it mirrors the project's folder, which stays the source of truth for now.</p>
 <ul>
 <li><b>Window-only calls</b>: list, create, rename, move, preview delete, delete and move agent to team. No agent tool can use them.</li>
