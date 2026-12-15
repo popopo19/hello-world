@@ -48,9 +48,23 @@ export class ReadGrants {
     });
   }
 
+  /** Folders of files the user attached to one message (private copies made by the app), by run id. Never stored: gone with the run. */
+  private lent = new Map<string, { instanceId: string; path: string }>();
+  lend(runId: string, instanceId: string, folder: string): void { this.lent.set(runId, { instanceId, path: folder }); }
+  unlend(runId: string): void { this.lent.delete(runId); }
+  /** Only for the run the files were attached to: another run of the same agent does not get them. */
+  private lentRoots(instanceId: string, runId?: string): ReadRoot[] {
+    const l = runId ? this.lent.get(runId) : undefined;
+    return l && l.instanceId === instanceId ? [{ path: l.path, kind: 'folder' as const, approved: true }] : [];
+  }
+  /** Is this real path inside what was attached to this run? */
+  isLent(instanceId: string, runId: string, real: string): boolean {
+    return this.lentRoots(instanceId, runId).some((r) => inside(r.path, real));
+  }
+
   /** What may be read right now, as real locations: checked fresh, so a removal or a swapped link takes effect at once. */
-  active(instanceId: string): ReadRoot[] {
-    const roots: ReadRoot[] = [];
+  active(instanceId: string, runId?: string): ReadRoot[] {
+    const roots: ReadRoot[] = this.lentRoots(instanceId, runId);
     for (const g of this.store.listReadPaths(instanceId)) {
       const c = this.check(instanceId, g.path);
       if (c.ok && !this.tooLarge(c)) {
@@ -61,11 +75,12 @@ export class ReadGrants {
   }
 
   /** What a sandbox may mount. `asked` = leave out what still asks on each read (a command cannot be asked about file by file). */
-  mounts(instanceId: string, p: PermissionSet, asked = false): ReadRoot[] {
+  mounts(instanceId: string, p: PermissionSet, asked = false, runId?: string): ReadRoot[] {
     const mode = access(p, 'read_extra');
-    if (mode === 'deny') return [];
+    // What the user attached to this message is theirs to give, even when extra read access is off.
+    if (mode === 'deny') return this.lentRoots(instanceId, runId);
     const write = access(p, 'write_files') !== 'deny';
-    return this.active(instanceId).filter((r) => !asked || mode === 'allow' || r.approved)
+    return this.active(instanceId, runId).filter((r) => !asked || mode === 'allow' || r.approved)
       .map((r) => ({ path: r.path, kind: r.kind, ...(r.write && write ? { write: true } : {}) }));
   }
 

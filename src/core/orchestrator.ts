@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Approvals } from './approvals';
+import { Attachments } from './attachments';
+import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls } from './calls';
 import { emptyDoc } from './context/doc';
@@ -66,6 +68,8 @@ interface ActiveRun {
   finished: Promise<Run>;
   /** The run this one interrupted. */
   parent?: ActiveRun;
+  /** Tells the agent where the files attached to this message are. */
+  attachNote?: string;
 }
 
 export interface OrchestratorOptions {
@@ -98,6 +102,7 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly gate: PermissionGate;
   /** Extra read access (read-only folders and files), per agent. Only the user changes them. */
   readonly readGrants: ReadGrants;
+  readonly attachments: Attachments;
   readonly calls: Calls;
   readonly memory: Memory;
   readonly teams: Teams;
@@ -135,6 +140,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.questions = new Questions(this.store, this.approvals);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
+    this.attachments = new Attachments(this.store, opts.dataDir, this.projectFiles, this.readGrants);
     this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);
     this.calls = new Calls(this, this.store, this.approvals, this.settings);
     this.runtimes = opts.runtimes ?? {
@@ -516,6 +522,7 @@ export class Orchestrator extends EventEmitter<Events> {
     // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
     await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
     this.store.deleteInstance(instanceId);
+    this.attachments.discardAgent(instanceId);
     this.emit('free', instanceId);
   }
 
@@ -609,6 +616,7 @@ export class Orchestrator extends EventEmitter<Events> {
       detail = 'Private folder removed.';
     }
     this.store.deleteInstance(id);
+    this.attachments.discardAgent(id);
     this.store.audit({ instanceId: id, runId: null, action: 'delete standalone agent', outcome: 'allowed', detail: `By the user. ${detail}` });
     if (this.gate.yolo.forget(instance.projectId)) this.emit('yolo', this.yoloList(), this.standaloneYoloList());
     this.emit('free', id);
@@ -757,14 +765,15 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** Starts a run and returns at once. Pass resumeRunId to continue an earlier run's session. */
-  startRun(instanceId: string, input: string, resumeRunId?: string, expectedMs?: number): { run: Run; finished: Promise<Run> } {
+  startRun(instanceId: string, input: string, resumeRunId?: string, expectedMs?: number, attachmentIds: string[] = []): { run: Run; finished: Promise<Run> } {
     const instance = this.store.getInstance(instanceId);
+    if (attachmentIds.length) this.attachments.check(instanceId, attachmentIds);
     if (this.active.has(instanceId)) throw new Error(`${instance.name} is busy.`);
     if (instance.status === 'paused') throw new Error(`${instance.name} is paused.`);
     const previous = resumeRunId ? this.store.getRun(resumeRunId) : undefined;
     if (previous && (previous.instanceId !== instanceId || !previous.sessionId)) throw new Error('That run cannot be resumed.');
     const missed = this.calls.missed(instanceId);
-    const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text });
+    const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text, attachmentIds });
     missed?.given();
     return { run: entry.run, finished: entry.finished };
   }
@@ -815,7 +824,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.db.close();
   }
 
-  private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string }): ActiveRun {
+  private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string; attachmentIds?: string[] }): ActiveRun {
     if (instance.projectId && this.deletingProjects.has(instance.projectId)) throw new Error('This project is being deleted.');
     // Every team in a deleted subtree is marked, so the agent's own team is enough to check.
     if (instance.teamId && this.orgTeams.isTeamDeleting(instance.teamId)) throw new Error(`${instance.name}'s team is being deleted.`);
@@ -833,12 +842,24 @@ export class Orchestrator extends EventEmitter<Events> {
       throw new Error(`${caps.label} cannot ask before each action, so it only runs if you allow: ${lacking.map((c) => c.replaceAll('_', ' ')).join(', ')}.`);
     }
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
+    // Files attached to this message: the run's input names them (the window shows them); the agent is also told where they are.
+    const attach = o.attachmentIds?.length ? this.attachments.check(instance.id, o.attachmentIds).map((f) => f.name) : null;
+    const shownInput = attach ? `${input}\n\n${ATTACHED_PREFIX}${JSON.stringify(attach)}` : input;
+    const run = this.store.createRun(instance.id, template, shownInput, expectedMs);
     const entry: ActiveRun = {
-      run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
+      run, instance, template,
       abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, waived: new Set<string>(),
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
+    if (attach) {
+      try { entry.attachNote = this.attachments.take(instance.id, run.id, o.attachmentIds!).note; } catch (e) {
+        this.attachments.release(run.id);
+        this.store.finishRun(run.id, 'failed', null, (e as Error).message);
+        throw e;
+      }
+      this.store.audit({ instanceId: instance.id, runId: entry.run.id, action: 'files attached to a message', outcome: 'allowed', detail: `By the user, read-only for this message only: ${attach.join(', ')}` });
+    }
     this.active.set(instance.id, entry);
     this.setStatus(instance.id, 'running');
     this.startTimer(entry);
@@ -851,7 +872,7 @@ export class Orchestrator extends EventEmitter<Events> {
     let result: Done | undefined;
     let error: string | null = null;
     try {
-      let next = { message: this.context(instance, run.input) + missed + run.input, sessionId: entry.sessionId };
+      let next = { message: this.context(instance, run.input) + missed + run.input + (entry.attachNote ?? ''), sessionId: entry.sessionId };
       let stalled = 0;
       for (;;) {
         while (entry.interruptions.length && !abort.signal.aborted) await entry.interruptions.shift()!.run();
@@ -888,6 +909,7 @@ export class Orchestrator extends EventEmitter<Events> {
       error = (e as Error).message;
     }
     clearTimeout(entry.timer);
+    if (entry.attachNote) this.attachments.release(run.id); // access to the attached files ends with the message
     for (const i of entry.interruptions) i.reject(new Error(`${instance.name} was stopped.`));
     error ??= result?.error ?? (result ? null : 'The runtime stopped without a result.');
     const status = abort.signal.aborted ? 'cancelled' : result?.ok && !error ? 'succeeded' : 'failed';
@@ -924,13 +946,13 @@ export class Orchestrator extends EventEmitter<Events> {
       const settings = this.settings.get();
       const remaining = this.remainingBudget(entry);
       const context = {
-        worktree: instance.worktreePath, systemPrompt: this.systemPrompt(instance, template), model: template.model,
+        worktree: instance.worktreePath, systemPrompt: this.systemPrompt(instance, template, run.id), model: template.model,
         mcpSocket: server.socketPath, stateDir: this.stateDir(instance.id),
         provider: template.provider, apiKey: await this.opts.apiKey?.(template.provider),
         baseUrl: settings.servers.find((s) => s.id === template.provider)?.baseUrl,
         free: settings.servers.find((s) => s.id === template.provider)?.free,
         permissions: this.gate.permissions(run.id), projectFolder: this.readableProject(instance, template), toolPaths: settings.toolPaths,
-        readPaths: this.readableExtra(instance, template),
+        readPaths: this.readableExtra(instance, template, run.id),
         ...(remaining !== null ? { maxCostUsd: remaining } : {}),
       };
       if (abort.signal.aborted) return undefined;
@@ -1092,16 +1114,16 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** The user's extra read-only folders and files for this agent, unless reading them is turned off. Each read is still checked. */
-  private readableExtra(instance: AgentInstance, template: AgentTemplate): ReadRoot[] {
+  private readableExtra(instance: AgentInstance, template: AgentTemplate, runId: string): ReadRoot[] {
     const p = effectivePermissions(template.permissions, this.store.getInstance(instance.id).overrides);
-    return this.readGrants.mounts(instance.id, p);
+    return this.readGrants.mounts(instance.id, p, false, runId);
   }
 
-  private systemPrompt(instance: AgentInstance, template: AgentTemplate): string {
+  private systemPrompt(instance: AgentInstance, template: AgentTemplate, runId: string): string {
     const p = effectivePermissions(template.permissions, instance.overrides);
     const folder = this.readableProject(instance, template);
     // An agent is told only of its own paths, and only what it needs: that they exist and are read-only.
-    const extra = this.readableExtra(instance, template);
+    const extra = this.readableExtra(instance, template, runId);
     const granted = CAPABILITIES.filter((c) => p.modes[c] === 'allow');
     const standalone = !!instance.folderKind;
     return [

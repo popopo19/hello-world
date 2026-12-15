@@ -1,7 +1,7 @@
 import type {
   AgentUsage, AgentIdentity, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocFileStatus, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
-  ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview, OrgTeamUsage, TeamSpend,
+  StagedAttachment, ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview, OrgTeamUsage, TeamSpend,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
@@ -85,7 +85,13 @@ export interface Api {
   /** Saves on this agent only (never the library template), after the same checks as a library agent. Applies from its next run. */
   agentIdentitySave(req: { agentId: string; config: TemplateConfig }): AgentIdentity;
   /** expectedMinutes: when to say it is taking too long. */
-  startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number): Run;
+  startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number, attachmentIds?: string[]): Run;
+  /** Chat attachments (window-only). Each call copies the files into a waiting area; send them with startRun's attachmentIds. They are read-only for that one message. At most 5 files of 20 MB. */
+  attachmentsPick(req: { agentId: string }): { staged: StagedAttachment[]; errors: string[] };
+  attachmentsDrop(req: { agentId: string; paths: string[] }): { staged: StagedAttachment[]; errors: string[] };
+  /** From the project's Files tab. Refused for a standalone agent. */
+  attachmentsFromProject(req: { agentId: string; names: string[] }): { staged: StagedAttachment[]; errors: string[] };
+  attachmentsRemove(req: { agentId: string; id: string }): void;
   keepWaiting(runId: string): void;
   cancelRun(agentId: string): void;
   listRuns(agentId: string): Run[];
@@ -282,4 +288,6 @@ export interface Bridge {
   invoke(method: string, args: unknown[]): Promise<ApiResult>;
   /** Returns a function that stops listening. */
   onEvent(listener: (e: AppEvent) => void): () => void;
+  /** The real path of a file the user dropped on the window ('' if it is not a file on disk). */
+  pathForFile?(file: File): string;
 }
