@@ -101,7 +101,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h2>What the app is</h2>
 <ul>
 <li>A desktop app (Electron, React, TypeScript, SQLite) for running several AI coding agents on your projects.</li>
-<li>You keep a <b>library</b> of agent templates, add them (or whole teams) to a project, give them tasks and approve what they ask to do.</li>
+<li>You keep a <b>library</b> of agent templates, add them (or whole starter packs) to a project, give them tasks and approve what they ask to do.</li>
+<li>A new meaning of <b>Team</b> is coming: an organizational unit inside a project. A project becomes a tree of teams, each with its own git folder. It is being built in phases. Phase 1 is data only, so there are no screens for it yet. The old feature that was called "team" (a saved list of agents) is now called a <b>Starter pack</b>.</li>
 <li>Each agent works on its <b>own git branch</b>, in its <b>own copy of the code</b> (a git worktree).</li>
 <li>Nothing is allowed until you grant it. An ungranted action asks you; a turned-off one is blocked without asking.</li>
 <li>Arch Linux only for now. Needs Node 24 or later. Commands run inside <code>bubblewrap</code>.</li>
@@ -175,12 +176,12 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-small" x="212" y="88">local models card</text>
 <rect class="f-box" x="470" y="10" width="240" height="90" rx="8"/>
 <text class="f-text" x="590" y="34" text-anchor="middle">Library, Usage, Settings</text>
-<text class="f-small" x="482" y="56">Templates and teams; spend and</text>
+<text class="f-small" x="482" y="56">Templates and starter packs; spend and</text>
 <text class="f-small" x="482" y="72">budgets; Appearance, keys,</text>
 <text class="f-small" x="482" y="88">servers, prices, tool folders</text>
 <rect class="f-ok" x="200" y="130" width="510" height="110" rx="8"/>
 <text class="f-text" x="455" y="154" text-anchor="middle">Project page</text>
-<text class="f-small" x="212" y="178">Team and agents (Activity, Changes, Memory, Identity tabs)</text>
+<text class="f-small" x="212" y="178">The project's agents (Activity, Changes, Memory, Identity tabs)</text>
 <text class="f-small" x="212" y="198">Calls, Tasks, Files, Project</text>
 <text class="f-small" x="212" y="218">YOLO switch, Add agent/s</text>
 <rect class="f-box" x="200" y="260" width="510" height="60" rx="8"/>
@@ -198,7 +199,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li><b>Dashboard</b> is where the window opens. Sections: Approvals, Running (projects, agents up), Tasks (Open and In progress tasks of all projects, with an Add task button), Usage, and a read-only "Local models" card. There is no separate Approvals page.</li>
 <li>Agent activity on the Dashboard shows status only.</li>
-<li><b>Agent library</b>: templates (name, description, instructions, runtime, model, budget, permissions), earlier versions, Duplicate, and teams.</li>
+<li><b>Agent library</b>: templates (name, description, instructions, runtime, model, budget, permissions), earlier versions, Duplicate, and starter packs.</li>
 <li><b>Usage</b>: spend per project and agent, and project budgets. A budget warning comes at 80%.</li>
 <li><b>Settings</b>: Appearance (System, Light or Dark), API keys, local model servers, agents talking to each other, tasks, memory, prices, tool folders.</li>
 <li>The side panel shows a badge for each project with approvals waiting, and a coloured dot for working or waiting agents.</li>
@@ -210,7 +211,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h2>Project pages</h2>
 <ul>
 <li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
-<li>One "Add agent/s" button, with an Agents tab and a Team tab. A team member is an independent copy of a template.</li>
+<li>One "Add agent/s" button, with an Agents tab and a Starter pack tab. A starter pack member is an independent copy of a template.</li>
 <li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
 <li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project</b> (sections: Project doc, as rendered Markdown with Edit for the raw editor, and Branches, with protected branches and pre-approved merge targets).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
@@ -311,7 +312,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <!-- TOC:how-a -->
 <li><a href="#ha-projects">Projects: the New project dialog</a></li>
-<li><a href="#ha-agents-teams">Adding agents and teams to a project</a></li>
+<li><a href="#ha-agents-teams">Adding agents and starter packs to a project</a></li>
 <li><a href="#ha-library">Library and templates</a></li>
 <li><a href="#ha-identity">The Identity tab</a></li>
 <li><a href="#ha-header">The agent header: status and usage</a></li>
@@ -379,7 +380,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Also in the dialog</h3>
 <ul>
 <li><b>Name</b>: defaults to the folder name; you can change it.</li>
-<li><b>Team</b> (only if you have teams): its agents are added to the new project right away. If adding a team member fails, the project still exists and opens.</li>
+<li><b>Starter pack</b> (only if you have starter packs): its agents are added to the new project right away. If adding a starter pack member fails, the project still exists and opens.</li>
 <li>The git commands the app runs have hooks and your git settings turned off, because files in a worktree are untrusted.</li>
 </ul>
 <figure>
@@ -423,14 +424,14 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <path class="f-line" d="M660,318 V350 H460" marker-end="url(#ha-m1)"/>
 <rect class="f-ok" x="300" y="328" width="160" height="44" rx="6"/>
 <text class="f-text" x="380" y="348" text-anchor="middle">Project created</text>
-<text class="f-small" x="380" y="363" text-anchor="middle">optional team added</text>
+<text class="f-small" x="380" y="363" text-anchor="middle">optional starter pack added</text>
 </svg>
 <figcaption>The three ways to start a project. Nothing in any branch of this flow deletes a file or folder.</figcaption>
 </figure>
 </section>
 
 <section id="ha-agents-teams">
-<h2>Adding agents and teams to a project</h2>
+<h2>Adding agents and starter packs to a project</h2>
 <p>Every project page has one <b>Add agent/s</b> button (in the list, and in the empty state). Its dialog has two tabs.</p>
 <h3>Agents tab: one agent from the library</h3>
 <ul>
@@ -440,28 +441,28 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>This agent <b>follows the library template</b>: when you save a new version of the template, it applies to this agent from its next run. It stops following once you edit the agent on its Identity tab or approve an "Always allow" for it (see <a href="#ha-identity">Identity tab</a>).</li>
 <li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
 </ul>
-<h3>Team tab: a whole team at once</h3>
+<h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
-<li>Pick a <b>Team</b>. The dialog says which agents it will add, and which names the project already has ("Already in this project: …").</li>
-<li>Members whose name is already used in the project are skipped. If nothing is left to add, <b>Add team</b> is disabled.</li>
-<li>If you have no teams, the dialog offers <b>Open agent library</b> (teams are made there).</li>
+<li>Pick a <b>Starter pack</b>. The dialog says which agents it will add, and which names the project already has ("Already in this project: …").</li>
+<li>Members whose name is already used in the project are skipped. If nothing is left to add, <b>Add starter pack</b> is disabled.</li>
+<li>If you have no starter packs, the dialog offers <b>Open agent library</b> (starter packs are made there).</li>
 </ul>
-<h3>Teams, and how members are copied</h3>
+<h3>Starter packs, and how members are copied</h3>
 <ul>
-<li>A <b>team member is an independent copy</b> of an agent's settings. It has no link back to the library: changing the template later does not change the member, and editing the member never changes the library.</li>
-<li>When a team is added to a project, each member becomes an agent with a hidden copy of its own settings. "Projects that already have these agents are not changed" when you save a team.</li>
-<li>In the team editor you can:
+<li>A <b>starter pack member is an independent copy</b> of an agent's settings. It has no link back to the library: changing the template later does not change the member, and editing the member never changes the library.</li>
+<li>When a starter pack is added to a project, each member becomes an agent with a hidden copy of its own settings. "Projects that already have these agents are not changed" when you save a starter pack.</li>
+<li>In the starter pack editor you can:
   <ul>
   <li><b>Add an agent</b>: copies a library template (the name gets a number if it clashes).</li>
-  <li><b>Create a new agent</b>: a <b>team-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this team.</li>
-  <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the team already has agents, a dialog <b>"Replace the agents in this team?"</b> asks first, and says nothing is saved until you save the team.</li>
-  <li>Edit or Remove each member. Names in a team must differ; a team needs at least one agent and a title.</li>
+  <li><b>Create a new agent</b>: a <b>starter-pack-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this starter pack.</li>
+  <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the starter pack already has agents, a dialog <b>"Replace the agents in this starter pack?"</b> asks first, and says nothing is saved until you save the starter pack.</li>
+  <li>Edit or Remove each member. Names in a starter pack must differ; a starter pack needs at least one agent and a title.</li>
   </ul></li>
-<li>Deleting a team keeps the agents in your library and projects.</li>
-<li>The New project dialog can also add a team on creation.</li>
+<li>Deleting a starter pack keeps the agents in your library and projects.</li>
+<li>The New project dialog can also add a starter pack on creation.</li>
 </ul>
 <figure>
-<svg viewBox="0 0 760 330" role="img" aria-label="How library templates and team members are copied into projects">
+<svg viewBox="0 0 760 330" role="img" aria-label="How library templates and starter pack members are copied into projects">
 <defs><marker id="ha-m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
 <rect class="f-fill" x="20" y="20" width="200" height="60" rx="6"/>
 <text class="f-text" x="120" y="44" text-anchor="middle">Library template</text>
@@ -481,20 +482,20 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-small" x="650" y="108">first edit in Identity, or</text>
 <text class="f-small" x="650" y="120">first "Always allow"</text>
 <rect class="f-fill" x="20" y="250" width="200" height="60" rx="6"/>
-<text class="f-text" x="120" y="274" text-anchor="middle">Team (in the library)</text>
+<text class="f-text" x="120" y="274" text-anchor="middle">Starter pack (in the library)</text>
 <text class="f-small" x="120" y="292" text-anchor="middle">members = independent copies</text>
 <rect class="f-box" x="280" y="250" width="200" height="60" rx="6"/>
-<text class="f-text" x="380" y="274" text-anchor="middle">Team tab → Add team</text>
+<text class="f-text" x="380" y="274" text-anchor="middle">Starter pack tab → Add</text>
 <text class="f-small" x="380" y="292" text-anchor="middle">skips names already used</text>
 <path class="f-line" d="M220,280 H280" marker-end="url(#ha-m2)"/>
 <path class="f-line" d="M480,280 H510 V160 H540" marker-end="url(#ha-m2)"/>
-<text class="f-small" x="20" y="130">Template copy into a team:</text>
+<text class="f-small" x="20" y="130">Template copy into a pack:</text>
 <text class="f-small" x="20" y="144">the member keeps no link to it.</text>
 <path class="f-line" d="M120,150 V250" marker-end="url(#ha-m2)"/>
 <text class="f-small" x="130" y="215">Add an agent</text>
 <text class="f-small" x="130" y="227">(copy of a template)</text>
 </svg>
-<figcaption>Agents added one by one follow their library template until they are changed; team members are copies from the start.</figcaption>
+<figcaption>Agents added one by one follow their library template until they are changed; starter pack members are copies from the start.</figcaption>
 </figure>
 </section>
 
@@ -504,14 +505,14 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>The <b>library</b> holds <b>agent templates</b>: name, description, instructions, runtime, provider, model, expected minutes, task budget and permissions.</li>
 <li>Saving a template creates a new version (<b>Save as v2</b>, v3…). A <b>Version history</b> list loads an earlier version into the form.</li>
 <li>"Saving applies to this agent in every project, from its next run": project agents that still follow the template get the new version.</li>
-<li><b>Export…</b> and <b>Import…</b> (top of the library list) save the agent or team on screen to a JSON file, and read one back. A file holds only name, description, instructions, runtime, provider, model, time estimate, budget limits and permissions: never keys, memory, run history, project paths, extra read access or ids. Import first shows what would be created (names, permissions, instruction length, runtime and model) and saves nothing until you confirm; if the name is taken you rename it (default "&lt;name&gt; imported") or skip, and nothing is overwritten. Files over 1 MB, with unknown fields or more than 20 team members are refused. Imports are new library agents (or a new team of independent copies), never added to a project. Window only; agents cannot reach it.</li>
+<li><b>Export…</b> and <b>Import…</b> (top of the library list) save the agent or starter pack on screen to a JSON file, and read one back. A file holds only name, description, instructions, runtime, provider, model, time estimate, budget limits and permissions: never keys, memory, run history, project paths, extra read access or ids. Import first shows what would be created (names, permissions, instruction length, runtime and model) and saves nothing until you confirm; if the name is taken you rename it (default "&lt;name&gt; imported") or skip, and nothing is overwritten. Files over 1 MB, with unknown fields or more than 20 starter pack members are refused. Imports are new library agents (or a new starter pack of independent copies), never added to a project. Window only; agents cannot reach it.</li>
 <li><b>Duplicate</b> makes a copy of the saved template and opens it.
   <ul>
   <li>If the form has unsaved edits, a dialog "Discard your unsaved changes?" asks first; it duplicates the <i>saved</i> version, not your edits.</li>
   </ul></li>
-<li><b>Delete agent…</b> is refused while a project or standalone agent still uses the template directly; the dialog lists those agents and tells you to remove them on their Identity tab first. Otherwise the dialog says how many project and standalone agents were made from it (older agents with no recorded origin may not be counted; team members keep no link, so they are not counted), and that those agents and team members are independent copies: not deleted or changed, but Reset to template is disabled for them and their origin says the library agent was deleted. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or teams. Deleting a team likewise leaves every agent in projects and the library untouched.</li>
+<li><b>Delete agent…</b> is refused while a project or standalone agent still uses the template directly; the dialog lists those agents and tells you to remove them on their Identity tab first. Otherwise the dialog says how many project and standalone agents were made from it (older agents with no recorded origin may not be counted; starter pack members keep no link, so they are not counted), and that those agents and starter pack members are independent copies: not deleted or changed, but Reset to template is disabled for them and their origin says the library agent was deleted. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or starter packs. Deleting a starter pack likewise leaves every agent in projects and the library untouched.</li>
 <li>A built-in-runtime agent cannot be saved with a model that does not support tools (<b>Save</b> is disabled while that is true).</li>
-<li>Teams live in the library too (see <a href="#ha-agents-teams">Adding agents and teams</a>). A saved team's form has a <b>Duplicate</b> button: it saves a copy named "&lt;name&gt; copy" (then "copy 2"…), with every member an independent copy, and opens it so you can rename it. The original is untouched. With unsaved edits it asks "Discard your unsaved changes?" first and copies the saved team.</li>
+<li>Starter packs live in the library too (see <a href="#ha-agents-teams">Adding agents and starter packs</a>). A saved starter pack's form has a <b>Duplicate</b> button: it saves a copy named "&lt;name&gt; copy" (then "copy 2"…), with every member an independent copy, and opens it so you can rename it. The original is untouched. With unsaved edits it asks "Discard your unsaved changes?" first and copies the saved starter pack.</li>
 </ul>
 </section>
 
@@ -520,7 +521,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Every project agent and every standalone agent has an <b>Identity</b> tab. It is where one agent is edited. The permissions are part of it (there is no separate Permissions tab).</p>
 <h3>What it shows and edits</h3>
 <ul>
-<li><b>Template</b>: notes on where the agent came from: a library agent (name and version, and whether the library one has changed since), "Team-only", "Blank", or "Origin unknown" for older agents. It also says whether the agent still uses the library agent directly.</li>
+<li><b>Template</b>: notes on where the agent came from: a library agent (name and version, and whether the library one has changed since), "Starter-pack-only", "Blank", or "Origin unknown" for older agents. It also says whether the agent still uses the library agent directly.</li>
 <li><b>Instructions</b>, as saved, rendered as Markdown.</li>
 <li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>.</li>
 <li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
@@ -541,7 +542,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>It copies the library template's settings onto this agent. <b>Permissions and allowed commands are replaced</b>, so anything you added or approved for this agent is lost.</li>
 <li><b>Extra read access is kept.</b></li>
 <li>The library template is not changed.</li>
-<li>The button is disabled, with the reason shown, when there is nothing to reset to: the template is gone, the agent was made Blank, came from a team, has an unknown origin, still uses the library settings, or already matches them.</li>
+<li>The button is disabled, with the reason shown, when there is nothing to reset to: the template is gone, the agent was made Blank, came from a starter pack, has an unknown origin, still uses the library settings, or already matches them.</li>
 </ul>
 <h3>Permissions inside the tab</h3>
 <table>
@@ -975,7 +976,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>What is in the sidebar (top to bottom)</h3>
 <ul>
 <li><b>Dashboard</b>: the home screen. The window opens on it every launch. A badge shows how many things wait for you (approvals plus overdue runs).</li>
-<li><b>Agent library</b>: your agent templates and teams.</li>
+<li><b>Agent library</b>: your agent templates and starter packs.</li>
 <li><b>Usage</b>: spending tables and project budgets.</li>
 <li><b>Settings</b>: theme, API keys, Ollama, prices and limits.</li>
 <li><b>Projects</b>: one row per project, with a letter tile, a status dot (working, waiting for you, or idle) and a badge for what waits there.</li>
@@ -1018,7 +1019,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-fill" x="300" y="17" width="220" height="36" rx="6"/>
 <text class="f-text" x="310" y="32">Dashboard</text><text class="f-small" x="310" y="46">approvals, running, models, usage</text>
 <rect class="f-box" x="300" y="61" width="220" height="36" rx="6"/>
-<text class="f-text" x="310" y="76">Agent library</text><text class="f-small" x="310" y="90">templates and teams</text>
+<text class="f-text" x="310" y="76">Agent library</text><text class="f-small" x="310" y="90">templates and starter packs</text>
 <rect class="f-box" x="300" y="105" width="220" height="36" rx="6"/>
 <text class="f-text" x="310" y="120">Usage</text><text class="f-small" x="310" y="134">tables and project budgets</text>
 <rect class="f-box" x="300" y="149" width="220" height="36" rx="6"/>

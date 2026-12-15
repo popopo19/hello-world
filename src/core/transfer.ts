@@ -85,8 +85,8 @@ export class Transfer {
 
   exportTeam(id: string): { json: string; name: string } {
     const team = this.teams.list().find((t) => t.id === id);
-    if (!team) throw new Error('That team no longer exists.');
-    this.audit('export', `team: ${team.members.length} agents`);
+    if (!team) throw new Error('That starter pack no longer exists.');
+    this.audit('export', `starter pack: ${team.members.length} agents`);
     return {
       json: JSON.stringify({ format: EXPORT_FORMAT, version: EXPORT_VERSION, kind: 'team', team: { name: team.name, members: team.members.map(configForExport) } }, null, 2) + '\n', name: team.name,
     };
@@ -111,8 +111,8 @@ export class Transfer {
       throw new Error(`That file is not a valid friendship export: ${e instanceof z.ZodError ? `${e.issues[0]?.path.join('.')}: ${e.issues[0]?.message}` : (e as Error).message}.`);
     }
     if (parsed.kind === 'team') {
-      if (!parsed.teamName) throw new Error('That file is not a valid friendship export: the team has no name.');
-      if (new Set(parsed.members.map((m) => m.name.toLowerCase())).size !== parsed.members.length) throw new Error('That file is not a valid friendship export: two agents in the team have the same name.');
+      if (!parsed.teamName) throw new Error('That file is not a valid friendship export: the starter pack has no name.');
+      if (new Set(parsed.members.map((m) => m.name.toLowerCase())).size !== parsed.members.length) throw new Error('That file is not a valid friendship export: two agents in the starter pack have the same name.');
     }
     const now = Date.now();
     for (const [k, h] of this.held) if (now - h.at > PREVIEW_TTL_MS) this.held.delete(k);
@@ -154,7 +154,7 @@ export class Transfer {
     const wanted = (choice.name ?? (parsed.kind === 'agent' ? parsed.config.name : parsed.teamName)).trim();
     if (!wanted) throw new Error('Give it a name.');
     if (wanted.length > 200) throw new Error('That name is too long.');
-    if (this.clashes(parsed.kind, wanted)) throw new Error(`There is already ${parsed.kind === 'agent' ? 'an agent' : 'a team'} named "${wanted}". Choose another name.`);
+    if (this.clashes(parsed.kind, wanted)) throw new Error(`There is already ${parsed.kind === 'agent' ? 'an agent' : 'a starter pack'} named "${wanted}". Choose another name.`);
     let result: ImportResult;
     if (parsed.kind === 'agent') {
       this.store.createTemplate({ ...parsed.config, name: wanted });
@@ -164,7 +164,7 @@ export class Transfer {
       result = { agents: parsed.members.length, teams: 1, skipped: false, name: wanted };
     }
     this.held.delete(token);
-    this.audit('import', `${result.teams ? 'team' : 'agent'}: ${result.agents} agents`);
+    this.audit('import', `${result.teams ? 'starter pack' : 'agent'}:${result.agents} agents`);
     return result;
   }
 

@@ -105,10 +105,10 @@ describe('deleting a team', () => {
     expect(JSON.stringify(w.app.store.listInstances())).toBe(before);
     expect(JSON.stringify(w.app.store.listTemplates())).toBe(templates);
     expect(w.app.store.getInstance(added[0]!.id).name).toBe('Member');
-    const rows = w.audit('delete team%');
-    expect(rows).toEqual([expect.objectContaining({ action: 'delete team: Crew', outcome: 'allowed' })]);
+    const rows = w.audit('delete starter pack%');
+    expect(rows).toEqual([expect.objectContaining({ action: 'delete starter pack: Crew', outcome: 'allowed' })]);
     w.app.teams.delete(team.id); // already gone: nothing more is logged
-    expect(w.audit('delete team%')).toHaveLength(1);
+    expect(w.audit('delete starter pack%')).toHaveLength(1);
   });
 });
 

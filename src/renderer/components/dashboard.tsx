@@ -56,7 +56,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       {selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
-          <p>Add one from your library, or a whole team at once. Each gets its own copy of the code on its own branch.</p>
+          <p>Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.</p>
           <div className="actions">
             <button className="primary" onClick={() => setAdding(true)}>Add agent/s</button>
           </div>
@@ -99,14 +99,14 @@ function Status({ agent }: { agent: AgentInstance }) {
 
 interface AddProps { project: Project; state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: AgentInstance) => void }
 
-/** One dialog for both: a single agent from the library, or a whole team. */
+/** One dialog for both: a single agent from the library, or a whole starter pack. */
 function AddDialog(props: AddProps) {
   const [tab, setTab] = useState<'agent' | 'team'>('agent');
   return (
     <Dialog title="Add agent/s" onClose={props.onClose}>
       <div className="tabs" role="tablist">
         {(['agent', 'team'] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t === 'agent' ? 'Agents' : 'Team'}</button>
+          <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>{t === 'agent' ? 'Agents' : 'Starter pack'}</button>
         ))}
       </div>
       {tab === 'agent' ? <AddAgent {...props} /> : <AddTeam {...props} />}
@@ -151,18 +151,18 @@ function AddTeam(props: AddProps) {
   return (
     <>
       {!team ? <>
-        <p>You have no teams yet. Create one in the agent library first.</p>
+        <p>You have no starter packs yet. Create one in the agent library first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
         <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id))[0]!)); }}>
-          <label className="field"><span>Team</span>
+          <label className="field"><span>Starter pack</span>
             <select value={team.id} onChange={(e) => setTeamId(e.target.value)}>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this team.' : 'This team has no agents.'}
+          <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this starter pack.' : 'This starter pack has no agents.'}
             {fresh && already && ` Already in this project: ${already}.`}</p>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh}>Add team</button></div>
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh}>Add starter pack</button></div>
         </form>
       )}
     </>

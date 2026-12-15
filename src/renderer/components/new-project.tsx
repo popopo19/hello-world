@@ -98,7 +98,7 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
             <select value={branch} onChange={(e) => setBranch(e.target.value)}>{pick.repo.branches.map((b) => <option key={b}>{b}</option>)}</select>
             <small>Agents branch off from here.</small>
           </label>}
-          {teams.length > 0 && <label className="field"><span>Team</span>
+          {teams.length > 0 && <label className="field"><span>Starter pack</span>
             <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
               <option value="">None</option>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

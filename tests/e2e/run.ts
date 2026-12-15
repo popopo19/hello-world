@@ -502,11 +502,11 @@ try {
     await button('Cancel').click();
     if ((await desc.inputValue()) !== old + ' edited') throw new Error('Cancel lost the edit');
     await desc.fill(old);
-    await button('+ New team').click();
+    await button('+ New starter pack').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
     await button('Add an agent').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
-    await page.getByRole('dialog').getByText(/Nothing is saved until you save the team/).waitFor();
+    await page.getByRole('dialog').getByText(/Nothing is saved until you save the starter pack/).waitFor();
     await button('Cancel').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
     await button('Replace agents').click();
@@ -515,20 +515,20 @@ try {
     await page.getByRole('heading', { name: 'Helper', level: 2 }).waitFor();
   });
   await step('a team is made from a project, then added to a new one all at once', async () => {
-    await button('+ New team').click();
+    await button('+ New starter pack').click();
     await page.getByLabel('Copy the agents from a project').selectOption({ label: 'sample' });
     await page.getByLabel('Template to add').selectOption({ label: 'Lead' });
     await button('Add an agent').click();
-    await page.getByLabel('Team title').fill('Crew');
+    await page.getByLabel('Starter pack title').fill('Crew');
     await shot('team');
-    await button('Create team').click();
-    await button('Delete team…').waitFor();
+    await button('Create starter pack').click();
+    await button('Delete starter pack…').waitFor();
     await button('New project').click();
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('second');
-    await dialog.getByLabel('Team').selectOption({ label: 'Crew' });
+    await dialog.getByLabel('Starter pack').selectOption({ label: 'Crew' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
     await page.locator('.item').nth(2).waitFor();
@@ -538,33 +538,33 @@ try {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
     await button('+ Add agent/s').click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('tab', { name: 'Team' }).click();
+    await dialog.getByRole('tab', { name: 'Starter pack' }).click();
     await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
     await shot('add-team');
-    await dialog.getByRole('button', { name: 'Add team' }).click();
+    await dialog.getByRole('button', { name: 'Add starter pack' }).click();
     await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
     await button('+ Add agent/s').click();
-    await dialog.getByRole('tab', { name: 'Team' }).click();
+    await dialog.getByRole('tab', { name: 'Starter pack' }).click();
     await dialog.getByText('already has every agent').waitFor();
-    assert.ok(await dialog.getByRole('button', { name: 'Add team' }).isDisabled());
+    assert.ok(await dialog.getByRole('button', { name: 'Add starter pack' }).isDisabled());
     await button('Cancel').click();
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('a team can hold a brand-new agent that is not in the library', async () => {
     await button('Agent library').click();
-    await button('+ New team').click();
+    await button('+ New starter pack').click();
     await button('Create a new agent').click();
-    const save = () => page.getByRole('button', { name: 'Create team', exact: true });
-    await page.getByLabel('Team title').fill('Fresh crew');
+    const save = () => page.getByRole('button', { name: 'Create starter pack', exact: true });
+    await page.getByLabel('Starter pack title').fill('Fresh crew');
     assert.ok(await save().isDisabled(), 'an unnamed member blocks saving');
     await page.getByRole('group', { name: 'Member', exact: true }).getByLabel('Name', { exact: true }).fill('Newbie');
     await page.getByRole('group', { name: 'Member Newbie', exact: true }).getByLabel('Instructions').fill('hello');
     await save().click();
-    await button('Delete team…').waitFor();
+    await button('Delete starter pack…').waitFor();
     await page.getByRole('group', { name: 'Member Newbie', exact: true }).waitFor();
     assert.equal(await page.getByLabel('Template to add').locator('option', { hasText: 'Newbie' }).count(), 0, 'not added to the library');
-    await button('Delete team…').click();
-    await button('Delete team').click();
+    await button('Delete starter pack…').click();
+    await button('Delete starter pack').click();
   });
   await step('a team can be duplicated: copy named "<name> copy", unsaved edits asked about first, taken name refused', () => teamDuplicateTest(page));
   await step('team members are independent copies: editing one never changes the library, and deleting the template keeps the team', async () => {
@@ -574,7 +574,7 @@ try {
     await page.getByLabel('Instructions').fill('scratch prompt');
     await button('Create agent').click();
     await page.getByRole('heading', { name: 'Scratch', level: 2 }).waitFor();
-    await button('+ New team').click();
+    await button('+ New starter pack').click();
     await page.getByLabel('Template to add').selectOption({ label: 'Scratch' });
     await button('Add an agent').click();
     await button('Add an agent').click(); // the same template twice; the name stays unique
@@ -589,9 +589,9 @@ try {
     await member('Scratch 2').getByRole('button', { name: 'Done' }).click();
     await member('Scratch').getByRole('button', { name: 'Edit' }).click();
     await member('Scratch').getByLabel('Instructions').fill('first prompt');
-    await page.getByLabel('Team title').fill('Duo');
-    await button('Create team').click();
-    await button('Delete team…').waitFor();
+    await page.getByLabel('Starter pack title').fill('Duo');
+    await button('Create starter pack').click();
+    await button('Delete starter pack…').waitFor();
     // Reopened from what was stored, each member keeps its own setup.
     await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
     assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
@@ -619,7 +619,7 @@ try {
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Name').fill('third');
-    await dialog.getByLabel('Team').selectOption({ label: 'Duo' });
+    await dialog.getByLabel('Starter pack').selectOption({ label: 'Duo' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'third' }).waitFor();
     await page.locator('.item').nth(1).waitFor();

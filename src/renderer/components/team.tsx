@@ -70,10 +70,10 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const projects = state.projects.filter((p) => state.agents.some((a) => a.projectId === p.id));
   return <>
     <form className="pane form" onSubmit={(e) => { e.preventDefault(); void act(async () => onSaved((await api.saveTeam(team?.id ?? null, name, members)).id)); }}>
-      <header className="row"><h2>{team ? team.name : 'New team'}</h2></header>
+      <header className="row"><h2>{team ? team.name : 'New starter pack'}</h2></header>
       <div className="team">
         <p className="hint">A set of agents you can add to a project all at once. Each is its own copy, so changing it here never changes the library.</p>
-        <label className="field"><span>Team title</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="field"><span>Starter pack title</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
         {projects.length > 0 && (
           <label className="field"><span>Copy the agents from a project</span>
             <select value="" onChange={(e) => { const id = e.target.value; if (!id) return; if (rows.length) setReplacing(id); else copy(id); }}>
@@ -108,21 +108,21 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
           <button type="button" disabled={!templates.length} onClick={add}>Add an agent</button>
           <button type="button" onClick={create}>Create a new agent</button>
         </div>
-        {duplicate && <p className="hint" role="alert">Two agents in a team cannot have the same name.</p>}
+        {duplicate && <p className="hint" role="alert">Two agents in a starter pack cannot have the same name.</p>}
       </div>
       <div style={{ flex: 1 }} />
       <footer className="row">
         <small>{team ? 'Projects that already have these agents are not changed.' : ''}</small>
         <span className="links">
-          {team && <button type="button" aria-label={`Duplicate team ${team.name}`} disabled={busy} onClick={() => (dirty ? setConfirmDup(true) : duplicateTeam(team))}>Duplicate</button>}
-          {team && <button type="button" className="danger" onClick={() => setDeleting(true)}>Delete team…</button>}
-          <button className="primary" disabled={busy || !dirty || !name.trim() || !rows.length || duplicate || blocked}>{team ? 'Save team' : 'Create team'}</button>
+          {team && <button type="button" aria-label={`Duplicate starter pack ${team.name}`} disabled={busy} onClick={() => (dirty ? setConfirmDup(true) : duplicateTeam(team))}>Duplicate</button>}
+          {team && <button type="button" className="danger" onClick={() => setDeleting(true)}>Delete starter pack…</button>}
+          <button className="primary" disabled={busy || !dirty || !name.trim() || !rows.length || duplicate || blocked}>{team ? 'Save starter pack' : 'Create starter pack'}</button>
         </span>
       </footer>
     </form>
     {replacing && (
-      <Dialog title="Replace the agents in this team?" onClose={() => setReplacing(null)}>
-        <p>This removes the {rows.length === 1 ? 'agent' : `${rows.length} agents`} listed here, including any changes to them, and copies the agents from {state.projects.find((p) => p.id === replacing)?.name}. Nothing is saved until you save the team.</p>
+      <Dialog title="Replace the agents in this starter pack?" onClose={() => setReplacing(null)}>
+        <p>This removes the {rows.length === 1 ? 'agent' : `${rows.length} agents`} listed here, including any changes to them, and copies the agents from {state.projects.find((p) => p.id === replacing)?.name}. Nothing is saved until you save the starter pack.</p>
         <div className="actions">
           <button onClick={() => setReplacing(null)}>Cancel</button>
           <button className="danger" onClick={() => { copy(replacing); setReplacing(null); }}>Replace agents</button>
@@ -140,11 +140,11 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
     )}
     {deleting && team && (
       <Dialog title={`Delete ${team.name}?`} onClose={() => setDeleting(false)}>
-        <p>This removes the team and its {team.members.length === 1 ? 'one agent setting' : `${team.members.length} agent settings`} from your teams list. It cannot be undone.</p>
-        <p>Agents already added to projects from this team are independent copies: they are not deleted or changed, and neither are the agents in your library. The app does not record which projects got copies, so they cannot be counted. Past tasks and their costs are kept.</p>
+        <p>This removes the starter pack and its {team.members.length === 1 ? 'one agent setting' : `${team.members.length} agent settings`} from your starter packs list. It cannot be undone.</p>
+        <p>Agents already added to projects from this starter pack are independent copies: they are not deleted or changed, and neither are the agents in your library. The app does not record which projects got copies, so they cannot be counted. Past tasks and their costs are kept.</p>
         <div className="actions">
           <button onClick={() => setDeleting(false)}>Cancel</button>
-          <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTeam(team.id); onDeleted(); })}>Delete team</button>
+          <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTeam(team.id); onDeleted(); })}>Delete starter pack</button>
         </div>
       </Dialog>
     )}
