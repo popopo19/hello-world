@@ -53,7 +53,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
         <div className="agents-head"><div className="side-head">Agents</div>
-          <button className="nav" aria-current={selected === 'teams'} onClick={() => setSelected('teams')}><span className="lab"><Icon name="teams" />Teams</span></button></div>
+          <button className="nav" aria-current={selected === 'teams' || !!selected?.startsWith('team:')} onClick={() => setSelected('teams')}><span className="lab"><Icon name="teams" />Teams</span></button></div>
         {reorder.items.map(row)}
         <ReorderStatus r={reorder} />
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
