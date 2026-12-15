@@ -292,6 +292,45 @@ describe('review fixes', () => {
   }, 60000);
 });
 
+describe('folder rules: no sharing or nesting', () => {
+  const pickExisting = (w: Awaited<ReturnType<typeof world>>, folder: string) => w.app.addStandalone(w.t.id, 'Solo', 'existing', async () => folder);
+
+  it('a standalone agent folder is refused when it is, is inside, or contains a team folder', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    const sub = path.join(b.repoPath, 'sub');
+    fs.mkdirSync(sub);
+    await expect(pickExisting(w, b.repoPath)).rejects.toThrow(/Refused/);
+    await expect(pickExisting(w, sub)).rejects.toThrow(/Refused/);
+    const parent = path.join(w.dir, 'par');
+    await w.team('Child', 'par/child');
+    await expect(pickExisting(w, parent)).rejects.toThrow(/Refused/);
+  }, 60000);
+
+  it('a standalone agent folder is refused when it overlaps a floating agent\'s repo', async () => {
+    const w = await world();
+    const own = w.repo('own');
+    await w.app.addAgent(w.project.id, w.t.id, 'Floater', { teamId: null, repoPath: own });
+    fs.mkdirSync(path.join(own, 'sub'));
+    await expect(pickExisting(w, own)).rejects.toThrow(/Refused/);
+    await expect(pickExisting(w, path.join(own, 'sub'))).rejects.toThrow(/Refused/);
+  }, 60000);
+
+  it('a new project is refused inside, or around, another project\'s root team folder, but the same repo may be added again', async () => {
+    const w = await world();
+    const inner = makeRepo(path.join(w.project.repoPath, 'inner'));
+    await expect(w.app.createProject('Inner', inner, 'main')).rejects.toThrow(/Refused/);
+    // around: a project whose folder contains an existing project's folder
+    const around = makeRepo(path.join(w.dir, 'around'));
+    const nested = await w.app.createProject('Nested', makeRepo(path.join(around, 'nested')), 'main');
+    expect(nested.id).toBeTruthy();
+    await expect(w.app.createProject('Around', around, 'main')).rejects.toThrow(/Refused/);
+    // the very same repository, added again, is still allowed
+    const again = await w.app.createProject('Same again', w.project.repoPath, 'main');
+    expect(again.id).not.toBe(w.project.id);
+  }, 60000);
+});
+
 describe('migration: branch settings per team', () => {
   it('copies each project\'s settings to its root team, and runs safely twice', () => {
     const db = new Database(':memory:');
