@@ -214,7 +214,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>One "Add agent/team" button, with an Agents tab, a Starter pack tab and a New team tab. A starter pack member is an independent copy of a template.</li>
 <li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
 <li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project</b> (sections: Project doc, as rendered Markdown with Edit for the raw editor, and Branches, with protected branches and pre-approved merge targets).</li>
-<li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete.</li>
+<li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete and "Move to team".</li>
 <li>The chat, calls and project doc use the full window width.</li>
 <li><b>Teams</b> (in the agent column): a project holds a tree of teams, shown in the left list. Each team row has a Collapse/Expand toggle, its agents indented below it and its sub-teams nested; agents with no team sit under a "No team" row. Click a team's name to open its page. Right-click a team row (or press the ContextMenu key or Shift+F10) for Settings, Rename, Move, Add agent here, Add sub-team and Delete. Each team has its own git folder (chosen with the folder picker when the team is made; read-only afterwards), a default branch, a doc (rendered Markdown; raw text only after Edit; no images or HTML), a budget with what has been used and what is left, and its agents. A team page offers Rename, Move (the team keeps its folder and agents; a team cannot go under itself or its sub-teams) and Delete. Delete lists the team, every sub-team and every agent with run counts, and needs the team's name typed; "Move agents first" is offered before it. Folders on disk are never deleted. A budget above the parent's only warns; spending is still capped by the parent.</li>
 <li>Move an agent to another team with <b>Move agent…</b> in its header, or <b>Move…</b> on the team page. Moving to <i>No team</i> (a floating agent; the Add dialog's Team list has the same option) asks for the agent's own git folder. An agent row's menu also has <b>Move to team</b>. The agent must be stopped first.</li>
@@ -1016,7 +1016,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Inside a project</h3>
 <ul>
-<li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete), then <b>+ Add agent/team</b>. Teams show as a tree here.</li>
+<li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete and "Move to team"), then <b>+ Add agent/team</b>. Teams show as a tree here.</li>
 <li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project</b> (the project doc and Branches).</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
 <li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
@@ -1560,8 +1560,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li><b>Window-only calls</b>: list, create, rename, move, preview delete, delete and move agent to team. No agent tool can use them.</li>
 <li><b>Folder rules</b>: a git repository, with the same refusals as a project folder (home, logins, app data); one folder cannot be shared by two teams or agents, nor sit inside another's.</li>
-<li><b>Delete</b>: removes the team, its sub-teams and all their agents after the user confirms a list; refused while an agent runs and for the project's last top-level team. Folders on disk are never deleted.</li>
-<li><b>Moving an agent</b> changes records only; its worktree stays where it is until a later phase.</li>
+<li><b>Delete</b>: removes the team, its sub-teams and all their agents after the user confirms a list; refused while an agent runs. The last top-level team may be deleted (a project with no teams is valid). Folders on disk are never deleted.</li>
+<li><b>Moving an agent</b> also moves its worktree to the new team's folder (or its own folder when it has no team); if it would lose something, the window asks first.</li>
 <li>Each action writes one line in the audit log.</li>
 </ul>
 </section>
