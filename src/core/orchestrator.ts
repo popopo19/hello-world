@@ -159,13 +159,13 @@ export class Orchestrator extends EventEmitter<Events> {
 
   // Projects and agents
 
-  async createProject(name: string, repoPath: string, defaultBranch: string): Promise<Project> {
+  async createProject(name: string, repoPath: string, defaultBranch: string, rootTeamName?: string): Promise<Project> {
     const top = await this.workspaces.checkRepo(repoPath, defaultBranch);
     // Before store.createProject, which also inserts the project's root team: no row may be made on a folder another team or floating agent owns.
     const place = checkProjectFolder(top, this.locationRules(false, top));
     if (!place.ok) throw new Error(place.reason);
     const taken = this.store.projectSlugs();
-    const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
+    const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)), rootTeamName });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
     return project;
   }
@@ -260,7 +260,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   /** A new folder inside `location`, git init, an empty first commit, and the project. */
-  async createProjectInNewFolder(name: string, location: string, folderName: string): Promise<Project> {
+  async createProjectInNewFolder(name: string, location: string, folderName: string, rootTeamName?: string): Promise<Project> {
     // Checked before the folder is made: a failure later would leave an empty folder behind, and nothing here deletes.
     const ok = checkParentFolder(location, this.locationRules(true));
     if (!ok.ok) throw new Error(ok.reason);
@@ -268,15 +268,15 @@ export class Orchestrator extends EventEmitter<Events> {
     if (where.git) throw new Error(`${location} is inside the git repository ${where.top}. Choose a place outside it for a new project folder.`);
     const folder = makeFolder(location, folderName, this.locationRules(true));
     const done = await initAndCommit(folder, 'Initial commit (created by friendship)');
-    return this.createProject(name, folder, done.branch);
+    return this.createProject(name, folder, done.branch, rootTeamName);
   }
 
   /** git init (if needed) and a first commit of the folder's files, then the project. The window has asked the user first. */
-  async createProjectFromPlainFolder(name: string, folder: string): Promise<StartedProject> {
+  async createProjectFromPlainFolder(name: string, folder: string, rootTeamName?: string): Promise<StartedProject> {
     const check = checkProjectFolder(folder, this.locationRules(true));
     if (!check.ok) throw new Error(check.reason);
     const done = await initAndCommit(check.path, 'Initial commit of the existing files (created by friendship)');
-    const project = await this.createProject(name, check.path, done.branch);
+    const project = await this.createProject(name, check.path, done.branch, rootTeamName);
     return { project, skipped: done.skipped };
   }
 

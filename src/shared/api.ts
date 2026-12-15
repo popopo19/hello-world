@@ -37,11 +37,12 @@ export interface Api {
   /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */
   pickProjectLocation(): string | null;
   // (pickTeamFolder is declared with the organization team calls below.)
-  createProject(name: string, repoPath: string, defaultBranch: string): Project;
+  /** rootTeamName (optional, at most 100 characters): names the project's root team; absent or empty = the project name. */
+  createProject(name: string, repoPath: string, defaultBranch: string, rootTeamName?: string): Project;
   /** Makes folderName inside a location from pickProjectLocation, runs git init and makes a first (empty) commit. Never reuses a folder. */
-  createProjectInNewFolder(name: string, location: string, folderName: string): Project;
+  createProjectInNewFolder(name: string, location: string, folderName: string, rootTeamName?: string): Project;
   /** Runs git init if needed and commits the folder's files (skipping secret-looking ones). confirm must be true: the window asks first. */
-  createProjectFromPlainFolder(name: string, folder: string, confirm: true): StartedProject;
+  createProjectFromPlainFolder(name: string, folder: string, confirm: true, rootTeamName?: string): StartedProject;
   /** where: a team of the project, or floating with its own folder (repoPath from pickTeamFolder). Absent = the first top-level team; a project with no teams then refuses ("no teams yet"). */
   addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere): AgentInstance;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */

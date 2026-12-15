@@ -21,6 +21,8 @@ type OllamaInstaller = ReturnType<typeof createOllamaInstaller>;
 type Handlers = { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> };
 
 const str = z.string().min(1);
+/** Optional name for a new project's root team: trimmed, at most 100 characters; empty or absent means the project name. */
+const rootTeam = z.string().trim().max(100).optional();
 const orgName = z.string().trim().min(1).max(100);
 const orgPath = z.string().min(1).max(4096);
 const decisionSchema = z.discriminatedUnion('approved', [
@@ -152,19 +154,19 @@ export function createHandlers(app: Orchestrator, opts: {
       pickedFolders.add(real);
       return real;
     },
-    createProjectInNewFolder: async (name, location, folderName) => {
+    createProjectInNewFolder: async (name, location, folderName, rootTeamName) => {
       const where = pickedOnly(location);
-      return thenChanged(await app.createProjectInNewFolder(str.parse(name.trim()), where, z.string().max(200).parse(folderName)));
+      return thenChanged(await app.createProjectInNewFolder(str.parse(name.trim()), where, z.string().max(200).parse(folderName), rootTeam.parse(rootTeamName)));
     },
-    createProjectFromPlainFolder: async (name, folder, confirm) => {
+    createProjectFromPlainFolder: async (name, folder, confirm, rootTeamName) => {
       z.literal(true).parse(confirm);
-      return thenChanged(await app.createProjectFromPlainFolder(str.parse(name.trim()), pickedOnly(folder)));
+      return thenChanged(await app.createProjectFromPlainFolder(str.parse(name.trim()), pickedOnly(folder), rootTeam.parse(rootTeamName)));
     },
-    createProject: async (name, repoPath, branch) => {
+    createProject: async (name, repoPath, branch, rootTeamName) => {
       const p = str.parse(repoPath);
       // Re-adding a repository that already is a project is allowed; anything else must come from the picker.
       if (!store.listProjects().some((x) => x.repoPath === p)) pickedOnly(p);
-      return thenChanged(await app.createProject(str.parse(name.trim()), p, str.parse(branch)));
+      return thenChanged(await app.createProject(str.parse(name.trim()), p, str.parse(branch), rootTeam.parse(rootTeamName)));
     },
     deleteProject: async (req) => {
       const r = z.strictObject({ projectId: str, confirm: z.literal(true) }).parse(req);

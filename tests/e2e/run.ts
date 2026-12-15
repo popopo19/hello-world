@@ -528,7 +528,7 @@ try {
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Name').fill('second');
+    await dialog.getByLabel('Name', { exact: true }).fill('second');
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Crew' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
@@ -619,7 +619,7 @@ try {
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
     await button('Choose folder…').click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Name').fill('third');
+    await dialog.getByLabel('Name', { exact: true }).fill('third');
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Duo' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'third' }).waitFor();
@@ -1166,9 +1166,22 @@ async function newProjectTest() {
   await button('Choose folder…').click();
   await dialog.getByLabel('Default branch').waitFor();
   assert.equal(await dialog.getByText('This folder is not a git repository.').count(), 0);
-  await dialog.getByLabel('Name').fill('repo-again');
+  const projectName = dialog.getByLabel('Name', { exact: true });
+  const teamName = dialog.getByLabel('Team name');
+  await projectName.fill('repo-again');
+  assert.equal(await teamName.inputValue(), 'repo-again'); // follows the project name until edited
+  await teamName.fill('');
+  assert.equal(await button('Create project').isDisabled(), true); // the team name is required
+  await teamName.fill('Founders');
+  await projectName.fill('repo-again-2');
+  assert.equal(await teamName.inputValue(), 'Founders'); // an edited team name stays
+  await projectName.fill('repo-again');
   await button('Create project').click();
   await page.getByRole('heading', { name: 'repo-again' }).waitFor();
+  const asked = async (method: string, ...args: unknown[]) =>
+    (await page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]) as { ok: boolean; value?: any; error?: string }).value;
+  const made = (await asked('getState')).projects.find((p: any) => p.name === 'repo-again');
+  assert.deepEqual((await asked('listOrgTeams', made.id)).map((t: any) => t.name), ['Founders']);
 }
 
 // ---- Per-team folders (Phase 2): a second repository, through the window's own calls (no team screen exists yet) ----
@@ -1765,6 +1778,7 @@ async function todoTest() {
   await handle('Second').focus();
   await page.keyboard.press('Alt+ArrowUp');
   await page.getByText('Second moved to position 2 of 3', { exact: true }).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid=todo-row] .todo-title')].map((e) => e.textContent).join('|') === 'Third, edited|Second|First');
   assert.deepEqual(await open(), ['Third, edited', 'Second', 'First']);
   // It was saved: leave and come back.
   await page.locator('.side .nav', { hasText: 'Dashboard' }).click();

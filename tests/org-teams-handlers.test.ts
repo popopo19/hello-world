@@ -28,6 +28,19 @@ async function world() {
   return { ...s, h, changed, audit, pick };
 }
 
+describe('project creation: root team name', () => {
+  it('is validated (string, at most 100) and trimmed before reaching the core; absent stays absent', async () => {
+    const w = await world();
+    const core = vi.spyOn(w.app, 'createProject').mockResolvedValue(w.project);
+    const repo = w.project.repoPath; // already a project's folder, so no picker is needed
+    for (const bad of ['x'.repeat(101), 5, null, {}]) await expect(Promise.resolve().then(() => w.h.createProject!('N', repo, 'main', bad)), String(bad).slice(0, 5)).rejects.toThrow();
+    expect(core).not.toHaveBeenCalled();
+    await w.h.createProject!('N', repo, 'main', '  Crew ');
+    await w.h.createProject!('N', repo, 'main');
+    expect(core.mock.calls.map((c) => c[3])).toEqual(['Crew', undefined]);
+  });
+});
+
 describe('org team calls: arguments', () => {
   it('reject bad shapes before reaching the core', async () => {
     const w = await world();
