@@ -1775,6 +1775,14 @@ async function todoTest() {
   await dialog.getByRole('button', { name: 'Save' }).click();
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(await open(), ['First', 'Second', 'Third, edited']);
+  // Subcategory: optional plain text on the card; nothing extra when empty.
+  assert.equal(await page.locator('.todo-subcategory').count(), 0);
+  await cardMenu('Third, edited', 'Edit');
+  await dialog.getByLabel('Subcategory').fill('<i>UI</i>');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.todo-subcategory').innerText(), '<i>UI</i>');
+  assert.equal(await page.locator('.todo-subcategory i').count(), 0);
   // Drag the bottom one to the top.
   await handle('Third, edited').dragTo(page.getByTestId('todo-row').first(), { sourcePosition: { x: 10, y: 4 }, targetPosition: { x: 40, y: 2 } });
   await page.waitForFunction(() => document.querySelector('[data-testid=todo-row] .todo-title')?.textContent === 'Third, edited');

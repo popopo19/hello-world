@@ -51,7 +51,7 @@ function Column({ name, status, rows, openTasks }: { name: string; status: strin
             <li key={r.todo.id}>
               <button className="home-row home-task" title={`Open the Tasks page of ${r.projectName}`} onClick={() => openTasks(r.todo.projectId)}>
                 <span className="clip">{r.todo.title}</span>
-                <small className="clip">{r.projectName}</small>
+                <small className="clip">{r.todo.subcategory ? `${r.projectName} · ${r.todo.subcategory}` : r.projectName}</small>
               </button>
             </li>
           ))}
@@ -71,13 +71,14 @@ function AddTask({ projects, onClose }: { projects: Project[]; onClose: () => vo
   const [projectId, setProjectId] = useState(projects.some((p) => p.id === lastProjectId) ? lastProjectId : projects[0]!.id);
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
+  const [subcategory, setSubcategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (busy) return;
     setBusy(true); setError('');
     try {
-      await api.todoAdd({ projectId, title: title.trim(), details });
+      await api.todoAdd({ projectId, title: title.trim(), details, subcategory: subcategory.trim() });
       lastProjectId = projectId;
       onClose();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -92,6 +93,7 @@ function AddTask({ projects, onClose }: { projects: Project[]; onClose: () => vo
         </label>
         <label className="field"><span>Title</span><input required maxLength={200} placeholder="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={4} maxLength={5000} placeholder="Optional, Markdown" value={details} onChange={(e) => setDetails(e.target.value)} /></label>
+        <label className="field"><span>Subcategory</span><input maxLength={40} placeholder="Optional" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} /></label>
         <p className="hint">The task starts in Open, at the bottom.</p>
         {error && <p className="warn" role="alert">{error}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Add task</button></div>

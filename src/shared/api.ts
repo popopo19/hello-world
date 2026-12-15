@@ -117,8 +117,9 @@ export interface Api {
   /** A project's to-do list (window only; agents can only read it). Open ones by position, then done ones, newest completed first. */
   todoList(projectId: string): Todo[];
   /** Goes to the bottom of the open list. title 1..200 characters (trimmed), details up to 5000. */
-  todoAdd(req: { projectId: string; title: string; details?: string }): Todo;
-  todoEdit(req: { id: string; title: string; details: string }): Todo;
+  todoAdd(req: { projectId: string; title: string; details?: string; subcategory?: string }): Todo;
+  /** subcategory: optional plain text, trimmed, up to 40 characters; left out keeps the current one, "" clears it. */
+  todoEdit(req: { id: string; title: string; details: string; subcategory?: string }): Todo;
   todoDelete(req: { id: string; confirm: true }): void;
   /** ids must be exactly the project's to-dos in that column ('open' unless given), each once. Returns the whole list. */
   todoReorder(req: { projectId: string; ids: string[]; status?: string }): Todo[];
