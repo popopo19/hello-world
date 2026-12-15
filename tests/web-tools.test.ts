@@ -10,7 +10,7 @@ vi.mock('../src/core/web', () => ({
   webFetch: (...a: unknown[]) => web.fetch(...a),
   describeWebUrl: (u: string) => {
     if (!/^https?:\/\//.test(u)) throw new Error('That is not a web address (http or https).');
-    return u;
+    return `${new URL(u).host} (${new URL(u).href})`;
   },
 }));
 
@@ -44,7 +44,18 @@ describe('web tools and the network permission', () => {
     expect(web.search.mock.calls.at(-1)![0]).toBe('cats');
     const audit = r.audit();
     expect(audit.some((e) => e.action.includes('web search: "cats"'))).toBe(true);
-    expect(audit.some((e) => e.action.includes('https://example.com/a?b=1'))).toBe(true);
+    expect(audit.some((e) => e.action === 'fetch web page: example.com (https://example.com/a?b=1)')).toBe(true);
+  });
+
+  it('uses a fresh random boundary per call, in the opening and the closing line', async () => {
+    const r = await scenario({ permissions: perms({ network: 'allow' }), calls: [['web_search', { query: 'cats', reason: 'x' }], ['web_search', { query: 'cats', reason: 'x' }]] });
+    await r.started.finished;
+    const ids = r.results.map((x) => {
+      const m = x.text.match(/^[^\n]*"END OF WEB RESULTS ([0-9a-f-]{36})"[^\n]*\n[\s\S]*\nEND OF WEB RESULTS \1$/);
+      expect(m).not.toBeNull();
+      return m![1];
+    });
+    expect(ids[0]).not.toBe(ids[1]);
   });
 
   it('asks when the network is not granted, naming the search; approval runs it', async () => {
@@ -64,7 +75,7 @@ describe('web tools and the network permission', () => {
     const r = await scenario({ calls: [['web_fetch', { url: 'https://example.com/page', reason: 'read docs' }]] });
     await vi.waitFor(() => expect(r.app.approvals.list()).toHaveLength(1));
     const ap = r.app.approvals.list()[0]!;
-    expect(ap.summary).toBe('fetch web page: https://example.com/page');
+    expect(ap.summary).toBe('fetch web page: example.com (https://example.com/page)');
     r.app.approvals.resolve(ap.id, { approved: false });
     await r.started.finished;
     expect(r.results[0]!.isError).toBe(true);
