@@ -912,6 +912,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Org</b>: any agent in the project, floating ones included.</li>
 </ul>
 <p>An agent outside the reach is not listed anywhere (tool list, teammates text); asking for it by name gets the same answer as for a name that does not exist. A call between teams is text only and gives the callee no access to the caller's files. It uses the same approval flow, depth limit and budgets as any call.</p>
+<p><b>Reach is not transitive-safe, by design.</b> Reach is decided by the caller only, one call at a time. If A can reach B and B can reach C, A still cannot reach C, and nothing (replies, handed-off tasks) can pass extra reach along to A. B may still use its own reach to involve C. Calls are text only and give no file access. It is your job to set each agent's reach with that in mind: an agent with a wide reach can be asked by anyone who can reach it.</p>
 <h3>What the receiving agent sees</h3>
 <ul>
 <li>A message starting "A question from &lt;name&gt;, another agent on this project (not the user)" with the reason and instructions to work only in its own worktree and finish with a short reply.</li>
