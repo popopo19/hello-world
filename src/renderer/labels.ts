@@ -6,7 +6,7 @@ export const AVAILABLE: { group: string; id: Capability; label: string; help: st
   { group: 'Files and commands', id: 'read_extra', label: 'Extra read access', help: 'Folders and files outside its own that you pick or approve. Never also stops it asking for any' },
   { group: 'Files and commands', id: 'write_files', label: 'Write files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
-  { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs' },
+  { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs, and for web search and fetching pages' },
   { group: 'Git', id: 'git_commit', label: 'Commit', help: 'To its own branch' },
   { group: 'Git', id: 'read_default_branch', label: 'Read git history', help: "Every branch, including other agents' work, and the repo's git config" },
   { group: 'Git', id: 'merge', label: 'Merge', help: "Any agent's work, into the project's main branch" },
