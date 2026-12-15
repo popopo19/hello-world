@@ -108,7 +108,7 @@ function TemplateForm({ template, setup, onSaved, onDelete }: {
       </header>
       <ConfigFields form={form} set={set} setup={setup} resetKey={loaded} />
       <footer className="row">
-        <small>{template ? 'Saving applies to this agent in every project, from its next run.' : ''}</small>
+        <small>{template ? 'Saving changes the library only. Agents already added are not changed.' : ''}</small>
         <span className="links">
         {template && <button type="button" aria-label={`Duplicate ${template.name}`} disabled={busy} onClick={() => (dirty ? setConfirmDup(true) : duplicate(template))}>Duplicate</button>}
         {template && <button type="button" className="danger" onClick={() => onDelete(template)}>Delete agent…</button>}

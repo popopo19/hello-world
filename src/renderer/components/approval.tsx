@@ -105,9 +105,9 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
       {detail && <pre>{shorten(detail, agent)}</pre>}
       {agent && missing.includes('network') && <NetworkReadWarning agentId={agent.id} />}
       {request.reason && <p>{request.kind === 'budget' ? 'Task' : 'Why'}: {request.reason}</p>}
-      {accessWanted(request) && <p className="hint">If you allow it, it is not asked again: it covers everything in that place, commands included, until you remove it in the agent's Identity tab. Secrets and git data stay hidden. The first "Always allow" on an agent that still follows a library template moves it onto its own copy, so it stops following library edits.</p>}
+      {accessWanted(request) && <p className="hint">If you allow it, it is not asked again: it covers everything in that place, commands included, until you remove it in the agent's Identity tab. Secrets and git data stay hidden.</p>}
       {targetMerge(request) && <p className="hint">Always allow is not offered for merges into other branches; add the branch to the pre-approved list in the project's Project page (Branches section) instead.</p>}
-      {programs && <p className="hint">Always allow means every use of {programs.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)} by {agent?.name ?? 'this agent'} runs without asking, in its sandbox.{missing.includes('network') && ' Using the network still asks each time.'} The first "Always allow" on an agent that still follows a library template moves it onto its own copy, so it stops following library edits.</p>}
+      {programs && <p className="hint">Always allow means every use of {programs.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)} by {agent?.name ?? 'this agent'} runs without asking, in its sandbox.{missing.includes('network') && ' Using the network still asks each time.'}</p>}
       <div className="row">
         {w.note && <input aria-label="Note if you deny" placeholder="Note if you deny (optional)" value={note} onChange={(e) => setNote(e.target.value)} />}
         <button disabled={busy} onClick={() => answer({ approved: false, message: note.trim() || undefined })}>{w.deny}</button>

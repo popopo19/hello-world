@@ -803,7 +803,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!make) throw new Error(`Unknown runtime: ${template.runtime}`);
     const caps = make().capabilities();
     if (caps.providers !== 'any' && !caps.providers.includes(template.provider)) {
-      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent library.`);
+      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent's Identity tab.`);
     }
     const p = effectivePermissions(template.permissions, instance.overrides);
     const lacking = caps.requires.filter((c) => access(p, c) !== 'allow');
