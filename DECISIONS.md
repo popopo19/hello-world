@@ -13,6 +13,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Deleting the last top-level team is refused** (add another first, or delete the project). Delete also refuses while any agent in it runs, and never deletes a folder.
 - **Window calls are async where they touch git or agents** (create, delete, move agent). Window-only; no agent tool.
 - **Moving an agent changes records only** (team_id, repo_path) until Phase 2 moves worktrees.
+- **Review fixes (2026-12-14):** team folders and floating agents' repos come only from `pickTeamFolder` (typed paths refused). A new project's folder is checked against every team folder (all projects) and every floating agent's repo before the project and root team are made (re-adding an existing project's own repo is still allowed). Adds to a project are refused while one of its teams is being deleted. A team delete continues if an agent's cleanup fails and reports those agents in `skipped`. Starter-pack wording fixed in addTeam errors.
 - **Folder checks reuse the `checkProjectFolder` refusals** (home, logins, app data) plus the git check, then the no-share/no-nesting rules.
 - **One audit row per action**, written by the core (`org-teams.ts`); the orchestrator adds none.
 

@@ -33,33 +33,36 @@ export interface Api {
   pickProjectFolder(): FolderPick | null;
   /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */
   pickProjectLocation(): string | null;
+  // (pickTeamFolder is declared with the organization team calls below.)
   createProject(name: string, repoPath: string, defaultBranch: string): Project;
   /** Makes folderName inside a location from pickProjectLocation, runs git init and makes a first (empty) commit. Never reuses a folder. */
   createProjectInNewFolder(name: string, location: string, folderName: string): Project;
   /** Runs git init if needed and commits the folder's files (skipping secret-looking ones). confirm must be true: the window asks first. */
   createProjectFromPlainFolder(name: string, folder: string, confirm: true): StartedProject;
   addAgent(projectId: string, templateId: string, name: string): AgentInstance;
-  /** id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
+  /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;
-  /** Saves a copy named "<name> copy" with independent members and returns it. */
+  /** Starter pack: saves a copy named "<name> copy" with independent members and returns it. */
   duplicateTeam(id: string): Team;
-  /** Returns the agents it added. */
+  /** Adds a starter pack's agents. Returns the agents it added. */
   addTeam(projectId: string, teamId: string): AgentInstance[];
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
   // Organization teams (window only: no agent tool, MCP call or standalone agent reaches these; all are audit-logged).
   /** A project's teams, parents before children. */
   listOrgTeams(projectId: string): OrgTeam[];
-  /** parentTeamId null = a new root team. repoPath is a git folder no other team uses; names are unique among siblings (max 100). */
+  /** Opens a folder picker for a team's folder (or a floating agent's own repo). null = cancelled. createOrgTeam and moveAgentToTeam accept only a folder chosen this way. */
+  pickTeamFolder(): FolderPick | null;
+  /** parentTeamId null = a new root team. repoPath: a folder from pickTeamFolder, a git folder no other team uses; names are unique among siblings (max 100). */
   createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam>;
   renameOrgTeam(id: string, name: string): OrgTeam;
   /** Keeps the team's folder and agents. Refused if newParentId is the team or one of its sub-teams. */
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam;
   /** Read-only: every team, sub-team and agent a delete would remove. */
   previewDeleteOrgTeam(id: string): OrgTeamDeletePreview;
-  /** Deletes the team, its sub-teams and all their agents (never their folders on disk). Needs confirm === true. Refused while any of those agents runs, and for a project's only top-level team. */
+  /** Deletes the team, its sub-teams and all their agents (never their folders on disk). Needs confirm === true. Refused while any of those agents runs, and for a project's only top-level team. The delete goes on if an agent's cleanup fails; those agents are listed in `skipped` of the result. */
   deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview>;
-  /** teamId null = floating (needs its own repoPath). Refused while the agent runs. Returns the agent with its new teamId / repoPath. */
+  /** teamId null = floating (needs its own repoPath, from pickTeamFolder). Refused while the agent runs. Returns the agent with its new teamId / repoPath. */
   moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance>;
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
@@ -154,7 +157,7 @@ export interface Api {
   yoloSet(projectId: string, on: boolean, confirm?: boolean): string[];
 
   // Standalone agents: general agents that belong to no project. They have no repo, branches, Changes tab, project doc,
-  // project budget, team or agent-to-agent calls; the core refuses those for them (in both directions).
+  // project budget, organization team or agent-to-agent calls; the core refuses those for them (in both directions).
   // These calls accept a standalone agent's id, as well as a project agent's: startRun, keepWaiting (run id), cancelRun, listRuns,
   // runEvents, resolveApproval (its requests are in getState().approvals; their projectId matches no project: use
   // instanceId), listMemory/updateMemory/deleteMemory, usage (own rows, flagged `standalone`).
@@ -205,14 +208,14 @@ export interface Api {
   /** Imports the picked file into the local Ollama (loopback only). Resolves when done. Needs confirm === true. Errors start with a code: BAD_NAME, NAME_EXISTS (call again with overwrite: true), TOO_LARGE, SERVER_NOT_RUNNING, REFUSED, NOT_GGUF, IMPORT_FAILED, CANCELLED. After BAD_NAME, NAME_EXISTS, TOO_LARGE, SERVER_NOT_RUNNING the token stays valid; otherwise it is used up. Progress: AppEvent 'ollama:import-progress'. */
   ollamaImportStart(arg: { token: string; name: string; confirm: true; overwrite?: boolean }): OllamaImportResult;
   ollamaImportCancel(): void;
-  // Export / import of library agents and teams as a JSON file (window only; no agent path). The file is chosen and read in the main process.
+  // Export / import of library agents and starter packs as a JSON file (window only; no agent path). The file is chosen and read in the main process.
   /** Opens the native save dialog and writes one library agent (only its settings: no keys, memory, paths or ids). Needs confirm === true. saved false = cancelled. */
   exportTemplate(req: { id: string; confirm: true }): ExportResult;
-  /** Same for one team and its members. */
+  /** Same for one starter pack and its members. */
   exportTeam(req: { id: string; confirm: true }): ExportResult;
   /** Opens the native open dialog, checks the file (1 MB at most) and returns what would be created. Saves nothing. null = cancelled. */
   importPreview(): ImportPreview | null;
-  /** Creates the previewed agent or team as NEW (never overwrites; a taken name is refused). Needs confirm === true. */
+  /** Creates the previewed agent or starter pack as NEW (never overwrites; a taken name is refused). Needs confirm === true. */
   importCommit(req: { token: string; choice: { action: 'import' | 'skip'; name?: string }; confirm: true }): ImportResult;
   /** Window-only. Deletes the project's app data, Files copies, worktrees and agent branches; never the user's repository folder. Refused while an agent runs. Needs confirm === true. */
   deleteProject(req: { projectId: string; confirm: true }): Promise<ProjectDeleteResult>;
@@ -231,12 +234,12 @@ export interface ImportPreview {
   /** Single use; held in the main process. */
   token: string;
   kind: 'agent' | 'team';
-  /** The agent's or the team's name. */
+  /** The agent's or the starter pack's name. */
   name: string;
   /** That name is already taken: rename or skip. */
   clash: boolean;
   suggestedName: string;
-  /** One agent, or the team's members. */
+  /** One agent, or the starter pack's members. */
   items: ImportItemPreview[];
 }
 export interface ImportResult { agents: number; teams: number; skipped: boolean; name: string }

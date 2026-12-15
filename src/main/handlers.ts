@@ -130,6 +130,13 @@ export function createHandlers(app: Orchestrator, opts: {
       pickedFolders.add(pick.kind === 'repo' ? pick.repo.path : pick.path);
       return pick;
     },
+    pickTeamFolder: async () => {
+      const folder = await opts.pickFolder('Choose the team folder');
+      if (!folder) return null;
+      const pick = await app.inspectProjectFolder(folder);
+      pickedFolders.add(pick.kind === 'repo' ? pick.repo.path : pick.path);
+      return pick;
+    },
     pickProjectLocation: async () => {
       const folder = await opts.pickFolder('Choose where to create the new project folder');
       if (!folder) return null;
@@ -164,16 +171,17 @@ export function createHandlers(app: Orchestrator, opts: {
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
     listOrgTeams: (...a) => app.listOrgTeams(z.tuple([str.max(200)]).parse(a)[0]),
-    createOrgTeam: async (...a) => thenChanged(await app.createOrgTeam(z.tuple([z.strictObject({
+    createOrgTeam: async (...a) => { const r = z.tuple([z.strictObject({
       projectId: str.max(200), parentTeamId: str.max(200).nullable(), name: orgName, repoPath: orgPath, defaultBranch: z.string().min(1).max(200).optional(),
-    })]).parse(a)[0])),
+    })]).parse(a)[0]; return thenChanged(await app.createOrgTeam({ ...r, repoPath: pickedOnly(r.repoPath) })); },
     renameOrgTeam: (...a) => { const [id, name] = z.tuple([str.max(200), orgName]).parse(a); return thenChanged(app.renameOrgTeam(id, name)); },
     moveOrgTeam: (...a) => { const [id, to] = z.tuple([str.max(200), str.max(200).nullable()]).parse(a); return thenChanged(app.moveOrgTeam(id, to)); },
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),
     deleteOrgTeam: async (...a) => thenChanged(await app.deleteOrgTeam(z.tuple([z.strictObject({ id: str.max(200), confirm: z.literal(true) })]).parse(a)[0])),
-    moveAgentToTeam: async (...a) => thenChanged(await app.moveAgentToTeam(z.tuple([z.strictObject({
-      instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional(),
-    })]).parse(a)[0])),
+    moveAgentToTeam: async (...a) => {
+      const r = z.tuple([z.strictObject({ instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional() })]).parse(a)[0];
+      return thenChanged(await app.moveAgentToTeam(r.repoPath === undefined ? r : { ...r, repoPath: pickedOnly(r.repoPath) }));
+    },
     reorderAgents: async (projectId, ids) => {
       const list = z.array(str).max(500).parse(ids);
       if (new Set(list).size !== list.length) throw new Error('An agent is listed twice.');

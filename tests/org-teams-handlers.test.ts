@@ -16,9 +16,16 @@ const team = (o: Partial<OrgTeam> = {}): OrgTeam => ({
 async function world() {
   const s = await setup({ loop: async () => 'done' });
   const changed = vi.fn();
-  const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed }) as unknown as Record<string, (...a: unknown[]) => any>;
+  let next: string | null = null;
+  const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => next, changed }) as unknown as Record<string, (...a: unknown[]) => any>;
+  // Marks a folder as chosen with the picker (the real inspection is mocked away for fake paths).
+  const pick = (p: string) => {
+    vi.spyOn(s.app, 'inspectProjectFolder').mockResolvedValue({ kind: 'plain', path: p, hasGit: false });
+    next = p;
+    return h.pickTeamFolder!();
+  };
   const audit = (like: string) => (s.app.store.db.prepare('SELECT action, outcome, detail FROM audit_log WHERE action LIKE ?').all(like) as { action: string; outcome: string; detail: string }[]);
-  return { ...s, h, changed, audit };
+  return { ...s, h, changed, audit, pick };
 }
 
 describe('org team calls: arguments', () => {
@@ -63,6 +70,9 @@ describe('org team calls: reach the core and are audit-logged', () => {
     vi.spyOn(w.app.orgTeams, 'list').mockReturnValue([t]);
 
     const req = { projectId: w.project.id, parentTeamId: null, name: 'Core', repoPath: '/tmp/core' };
+    await expect(w.h.createOrgTeam!(req)).rejects.toThrow(/folder picker/); // free-typed paths are refused
+    expect(create).not.toHaveBeenCalled();
+    await w.pick('/tmp/core');
     expect(await w.h.createOrgTeam!(req)).toEqual(t);
     expect(create).toHaveBeenCalledWith(req);
     expect(w.h.listOrgTeams!(w.project.id)).toEqual([t]);
@@ -126,6 +136,8 @@ describe('org team calls: reach the core and are audit-logged', () => {
     busy.mockReturnValue(false);
 
     expect(await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: 't1' })).toMatchObject({ id: w.agent.id, name: w.agent.name });
+    await expect(w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).rejects.toThrow(/folder picker/);
+    await w.pick('/tmp/own');
     expect(await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).toMatchObject({ id: w.agent.id });
     expect(move).toHaveBeenNthCalledWith(1, w.agent.id, 't1', undefined);
     expect(move).toHaveBeenNthCalledWith(2, w.agent.id, null, '/tmp/own');
