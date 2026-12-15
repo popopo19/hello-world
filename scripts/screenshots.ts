@@ -102,7 +102,7 @@ try {
   await side('Usage').click(); await page.getByRole('cell', { name: 'sonnet-e2e' }).waitFor(); await snap('usage');
   await side('Settings').click(); await page.getByLabel('OpenAI API key').waitFor(); await snap('settings');
   await side('Agent library').click(); await snap('library-agent');
-  await button('+ New team').click(); await snap('team');
+  await button('+ New starter pack').click(); await snap('team');
 
   await side('sample').click();
   const sw = page.getByRole('switch', { name: 'YOLO mode' });
