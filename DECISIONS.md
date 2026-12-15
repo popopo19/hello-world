@@ -21,7 +21,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 
 ## Organization teams, Phase 1 (2026-12-14)
 - **Table name is `org_teams`**, because `teams` is already the saved Starter-pack setting.
-- **Root-team mirror:** every project has one root team mirroring `projects.repo_path` and `default_branch`. The project row stays the source of truth until Phase 2; `store.syncRootTeam(projectId)` re-copies it. No code changes those fields today, so nothing calls it yet.
+- **Root-team mirror:** every project has one root team mirroring `projects.repo_path` and `default_branch`. `store.syncRootTeam` no longer exists (see "Mirroring retired" above): the team row is the only source for a team's folder and branch.
 - **(Superseded in Phase 2: the last top-level team may now be deleted.)** Delete also refuses while any agent in it runs, and never deletes a folder.
 - **Window calls are async where they touch git or agents** (create, delete, move agent). Window-only; no agent tool.
 - **Moving an agent changes records only** (team_id, repo_path) until Phase 2 moves worktrees.

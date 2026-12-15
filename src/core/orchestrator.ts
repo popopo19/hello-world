@@ -430,7 +430,15 @@ export class Orchestrator extends EventEmitter<Events> {
     this.changed();
     return t;
   }
-  previewDeleteOrgTeam(id: string): OrgTeamDeletePreview { return this.orgTeams.deletePreview(id); }
+  /** Read-only. Adds, per agent, the unmerged commits and uncommitted files that deleting the team would discard. */
+  async previewDeleteOrgTeam(id: string): Promise<OrgTeamDeletePreview> {
+    const p = this.orgTeams.deletePreview(id);
+    const agents = await Promise.all(p.agents.map(async (a) => {
+      try { const l = await this.orgTeams.previewMoveAgent(a.instanceId); return { ...a, ahead: l.ahead, dirty: l.dirty }; }
+      catch { return { ...a, unknownLoss: true }; }
+    }));
+    return { ...p, agents };
+  }
   /** Deleting a project's last top-level team is allowed (a project with no teams is valid). */
   async deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview> {
     if (req.confirm !== true) throw new Error('Deleting a team needs confirmation.');
@@ -810,6 +818,8 @@ export class Orchestrator extends EventEmitter<Events> {
 
   private launch(instance: AgentInstance, input: string, o: { sessionId?: string; parent?: ActiveRun; expectedMs?: number; missed?: string }): ActiveRun {
     if (instance.projectId && this.deletingProjects.has(instance.projectId)) throw new Error('This project is being deleted.');
+    // Every team in a deleted subtree is marked, so the agent's own team is enough to check.
+    if (instance.teamId && this.orgTeams.isTeamDeleting(instance.teamId)) throw new Error(`${instance.name}'s team is being deleted.`);
     if (instance.folderKind) this.verifyFolder(instance);
     const template = this.store.getTemplate(instance.templateId);
     const make = this.runtimes[template.runtime];

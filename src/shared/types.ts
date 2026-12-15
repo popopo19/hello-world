@@ -92,7 +92,9 @@ export interface TeamSpend { teamId: string | null; spentUsd: number }
 /** What deleting a team would remove: the team, its sub-teams (depth 0 = the team itself) and every agent in them. */
 export interface OrgTeamDeletePreview {
   teams: { id: string; name: string; depth: number }[];
-  agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number }[];
+  agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number;
+    /** Only in the window's preview: commits not in the team's default branch, uncommitted files, or true if that could not be checked. */
+    ahead?: number; dirty?: boolean; unknownLoss?: boolean }[];
   /** Agents whose worktree or branch cleanup failed; their records were still removed. Only set after a delete. */
   skipped?: string[];
 }

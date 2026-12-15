@@ -198,7 +198,8 @@ function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; 
         <ul aria-label="Teams to delete">{preview.teams.map((t) => <li key={t.id} style={{ marginLeft: t.depth * 16 }}>{t.name}</li>)}</ul>
         <h3>Agents</h3>
         {preview.agents.length === 0 ? <p className="hint">No agents.</p>
-          : <ul aria-label="Agents to delete">{preview.agents.map((a) => <li key={a.instanceId}>{a.name} <small>in {a.teamName}, {a.runCount} run{a.runCount === 1 ? '' : 's'}</small></li>)}</ul>}
+          : <ul aria-label="Agents to delete">{preview.agents.map((a) => <li key={a.instanceId}>{a.name} <small>in {a.teamName}, {a.runCount} run{a.runCount === 1 ? '' : 's'}</small>
+            {(a.ahead || a.dirty || a.unknownLoss) ? <small className="warn"> Will be lost: {a.unknownLoss ? 'could not check for unmerged or uncommitted work' : [a.ahead ? `${a.ahead} unmerged commit${a.ahead === 1 ? '' : 's'}` : '', a.dirty ? 'uncommitted files' : ''].filter(Boolean).join(' and ')}.</small> : null}</li>)}</ul>}
         <label className="field"><span>Type the team name ({team.name}) to confirm</span>
           <input value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>
         {problem && <p className="warn" role="alert">{problem}</p>}
