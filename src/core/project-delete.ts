@@ -94,6 +94,7 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
     `DELETE FROM agent_read_paths WHERE instance_id IN ${inst}`,
     `DELETE FROM board_posts WHERE project_id = :p OR instance_id IN ${inst}`,
     `DELETE FROM project_doc_revisions WHERE project_id = :p`,
+    `DELETE FROM settings WHERE key = 'docfile:' || :p`, // the hash of the .friendship/PROJECT.md copy (the file itself stays in the repo)
     `DELETE FROM todos WHERE project_id = :p`,
     `DELETE FROM todo_columns WHERE project_id = :p`,
     `DELETE FROM project_files WHERE project_id = :p`,

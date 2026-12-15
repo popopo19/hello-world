@@ -1,5 +1,5 @@
 import type {
-  AgentUsage, AgentIdentity,AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
+  AgentUsage, AgentIdentity, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocFileStatus, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview, OrgTeamUsage, TeamSpend,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -100,8 +100,12 @@ export interface Api {
   getDoc(projectId: string): { content: string; revisions: DocRevision[] };
   /** Refused if the doc is no longer what the user started from. */
   saveDoc(projectId: string, startedFrom: string, content: string, reason: string): void;
-  /** Commits the doc to the default branch as PROJECT.md. Returns the commit id. */
+  /** Commits the doc to the default branch as .friendship/PROJECT.md. Returns the commit id. */
   publishDoc(projectId: string): string;
+  /** Brings the file copy of the doc (.friendship/PROJECT.md in the project's checkout, uncommitted) up to date where safe, and reports its state. Window only. */
+  docFileStatus(projectId: string): DocFileStatus;
+  /** Settles a "file changed outside the app" conflict: 'file' makes the file the doc, 'app' overwrites the file with the doc. Window only. */
+  docFileResolve(projectId: string, use: 'file' | 'app', shownHash?: string): DocFileStatus;
   /** Open and In progress tasks of every project, projects in project order, each project's tasks in its priority order (window only). Adding uses todoAdd. */
   dashboardTasks(): { todo: Todo; projectName: string }[];
   /** A project's to-do list (window only; agents can only read it). Open ones by position, then done ones, newest completed first. */
