@@ -181,6 +181,17 @@ describe('move agent to team', () => {
     expect(moved.teamId).toBe(b.id);
     expect(w.branches(w.project.repoPath)).toEqual(['main']);
   }, 60000);
+  it('gitignored files in the worktree also need confirmLoss', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    fs.writeFileSync(path.join(w.agent.worktreePath, '.gitignore'), '.env\n');
+    await w.commitFile(w.agent.id, 'c.txt');
+    await w.app.mergeAsUser(w.agent.id);
+    fs.writeFileSync(path.join(w.agent.worktreePath, '.env'), 'SECRET=1');
+    expect(await w.app.previewMoveAgent(w.agent.id)).toEqual({ ahead: 0, dirty: true });
+    await expect(w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: b.id })).rejects.toBeInstanceOf(MoveNeedsConfirmation);
+    expect(fs.existsSync(path.join(w.agent.worktreePath, '.env'))).toBe(true);
+  }, 60000);
   it('merged work moves without asking', async () => {
     const w = await world();
     const b = await w.team('Beta');

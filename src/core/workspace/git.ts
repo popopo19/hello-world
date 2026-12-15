@@ -160,6 +160,12 @@ export class Workspaces {
     return inTree(t, ['status', '--porcelain', '--ignore-submodules=all', '--', '.', ':(exclude,top).aider*']);
   }
 
+  /** How many gitignored files or folders (.env, build output, ...) the worktree holds; `status` does not list them. */
+  async ignoredCount(t: Tree): Promise<number> {
+    const out = await inTree(t, ['status', '--porcelain', '--ignored=matching', '--ignore-submodules=all', '--', '.', ':(exclude,top).aider*']);
+    return out.split('\n').filter((l) => l.startsWith('!! ')).length;
+  }
+
   /** Commits everything in the worktree to the agent's own branch. Returns the commit id. */
   async commit(t: Tree, author: Identity, message: string): Promise<string> {
     if (!message.trim()) throw new Error('A commit message is required.');
