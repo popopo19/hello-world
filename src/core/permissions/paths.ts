@@ -62,7 +62,7 @@ export function checkStandaloneFolder(folder: string, o: { dataDir: string; othe
   const realHome = realLocation(home) ?? home;
   if (inside(real, realHome)) return { ok: false, reason: `Refused: ${real} is your home folder or a folder containing it. Pick a folder inside it.` };
   const data = realLocation(o.dataDir) ?? o.dataDir;
-  if (inside(data, real) || inside(real, data)) return { ok: false, reason: `Refused: ${real} is, is inside or contains hello-world's own data folder (${data}).` };
+  if (inside(data, real) || inside(real, data)) return { ok: false, reason: `Refused: ${real} is, is inside or contains hello world's own data folder (${data}).` };
   if (projectFolder(real, o.dataDir) === null) {
     return { ok: false, reason: `Refused: ${real} holds logins or credentials (such as ~/.ssh, ~/.gnupg, ~/.claude, ~/.codex).` };
   }
@@ -129,7 +129,7 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
     if (!standalone.ok) return standalone;
   } else {
     const data = realLocation(o.dataDir) ?? o.dataDir;
-    if (inside(data, real)) return refuse(`Refused: ${real} is inside hello-world's own data folder.`);
+    if (inside(data, real)) return refuse(`Refused: ${real} is inside hello world's own data folder.`);
     if (projectFolder(real, o.dataDir) === null) return refuse(`Refused: ${real} is inside a folder that holds logins or credentials (such as ~/.ssh, ~/.gnupg, ~/.claude, ~/.codex).`);
     const config = realLocation(path.join(os.homedir(), '.config')) ?? path.join(os.homedir(), '.config');
     if (inside(config, real)) return refuse(`Refused: ${real} is inside ~/.config, which holds settings and credentials.`);

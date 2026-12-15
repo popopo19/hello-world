@@ -1,4 +1,4 @@
-# hello-world
+# hello world
 
 A desktop app for running several AI coding agents on your projects. You keep a library of agents, add them (or whole starter packs) to a project, give them tasks, and approve what they ask to do. Each agent works on its own branch, in its own copy of the code. Nothing is allowed until the user grants it.
 
@@ -41,7 +41,7 @@ To add something the window can do: add it to `src/shared/api.ts`, handle it in 
 - `npm run typecheck`: check types.
 - `npm test`: unit tests (vitest).
 - `npm run test:e2e`: build, then test the real window with scripted agents (Playwright). It uses no AI model.
-- `npm run install-app`: build, then add hello-world to the application menu and the desktop. It points at this checkout, so moving the folder breaks the entry. Run it again after updates to rebuild.
+- `npm run install-app`: build, then add hello world to the application menu and the desktop. It points at this checkout, so moving the folder breaks the entry. Run it again after updates to rebuild.
 - `npm run demo`: runs `scripts/milestone1.ts`, a script that shows the core working without a window.
 
 ### Good to know

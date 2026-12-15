@@ -53,7 +53,7 @@ export async function transferTest(page: Page, dataDir: string, button: (n: stri
   fs.writeFileSync(path.join(dataDir, 'bad.json'), JSON.stringify({ format: 'hello-world-export', version: 1, kind: 'agent', agent: { ...member('Evil', {}), apiKey: 'sk-x' } }));
   point(path.join(dataDir, 'bad.json'));
   await button('Import…').click();
-  await page.getByText(/not a valid hello-world export/).first().waitFor();
+  await page.getByText(/not a valid hello world export/).first().waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0);
 
   // A team file: the dialog counts the agents and shows each one's permissions.

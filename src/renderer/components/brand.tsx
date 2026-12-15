@@ -7,8 +7,8 @@ import mark from '../assets/helloworld-mark.svg';
 export function Brand({ collapsed }: { collapsed: boolean }) {
   return (
     <div className="brand">
-      <img className="on-light" src={collapsed ? mark : logo} alt="hello-world" draggable={false} />
-      <img className="on-dark" src={collapsed ? markReversed : logoWhite} alt="hello-world" draggable={false} />
+      <img className="on-light" src={collapsed ? mark : logo} alt="hello world" draggable={false} />
+      <img className="on-dark" src={collapsed ? markReversed : logoWhite} alt="hello world" draggable={false} />
     </div>
   );
 }

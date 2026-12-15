@@ -76,7 +76,7 @@ describe('local server', () => {
     const s = setup({ alreadyUp: true });
     expect(await s.server.start()).toMatchObject({ state: 'running', startedByApp: false });
     expect(s.state.spawns).toHaveLength(0);
-    await expect(s.server.stop()).rejects.toThrow(/not started by hello-world/);
+    await expect(s.server.stop()).rejects.toThrow(/not started by hello world/);
   });
 
   it('starts with the fixed address, models folder and context, then stops', async () => {

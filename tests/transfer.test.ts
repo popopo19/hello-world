@@ -99,7 +99,7 @@ describe('round trip', () => {
 });
 
 describe('import is untrusted', () => {
-  const reject = (raw: string) => { const { t } = setup(); expect(() => t.preview(raw)).toThrow(/hello-world export|too large/); };
+  const reject = (raw: string) => { const { t } = setup(); expect(() => t.preview(raw)).toThrow(/hello world export|too large/); };
   it('rejects bad JSON, format, version and kind', () => {
     reject('not json');
     reject(JSON.stringify({ format: 'other', version: 1, kind: 'agent', agent: cfg('A') }));

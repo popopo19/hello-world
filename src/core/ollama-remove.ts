@@ -1,4 +1,4 @@
-// Removes the Ollama that hello-world installed: the folder <data dir>/ollama and nothing else.
+// Removes the Ollama that hello world installed: the folder <data dir>/ollama and nothing else.
 // A program found elsewhere on the machine and the user's own models (~/.ollama) are never touched.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +57,7 @@ export function createOllamaRemover(deps: OllamaRemoverDeps): OllamaRemover {
   /** The folder's problem, or null if it is exactly the real directory the app made. */
   function folderProblem(): string | null {
     let st: fs.Stats;
-    try { st = fs.lstatSync(folder); } catch { return 'Nothing installed by hello-world was found.'; }
+    try { st = fs.lstatSync(folder); } catch { return 'Nothing installed by hello world was found.'; }
     if (st.isSymbolicLink() || !st.isDirectory()) return 'Not removing: the Ollama folder is not a plain folder (it is a link or a file).';
     let realData: string; let realFolder: string;
     try { realData = fs.realpathSync(deps.dataDir); realFolder = fs.realpathSync(folder); } catch { return 'Not removing: the Ollama folder could not be checked.'; }

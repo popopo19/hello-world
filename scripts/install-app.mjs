@@ -1,4 +1,4 @@
-/** Adds hello-world to the application menu and the desktop. Run with: npm run install-app */
+/** Adds hello world to the application menu and the desktop. Run with: npm run install-app */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +11,7 @@ const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'
 const quote = (s) => `"${s.replace(/[\\"`$]/g, '\\$&').replaceAll('\\', '\\\\').replaceAll('%', '%%')}"`;
 const entry = `[Desktop Entry]
 Type=Application
-Name=hello-world
+Name=hello world
 Comment=Run AI coding agents on your projects
 Exec=${quote(electron)} ${quote(root)}
 Icon=hello-world

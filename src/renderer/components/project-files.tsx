@@ -84,7 +84,7 @@ export function ProjectFiles({ project }: { project: Project }) {
       {renaming && <Rename project={project} file={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); setPreview(null); reload(); }} />}
       {opening && (
         <Dialog title="Open in browser" onClose={() => setOpening(null)}>
-          <p className="wrap">This opens a copy of the file in your web browser, outside hello-world. Scripts and outside links in it are blocked by a security rule added to the copy, but only open pages you trust.</p>
+          <p className="wrap">This opens a copy of the file in your web browser, outside hello world. Scripts and outside links in it are blocked by a security rule added to the copy, but only open pages you trust.</p>
           <p className="wrap"><b>{opening.name}</b></p>
           <div className="actions">
             <button onClick={() => setOpening(null)}>Cancel</button>

@@ -69,7 +69,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
   const win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 900, minHeight: 560, title: 'hello-world', icon: path.join(here, 'icon.png'), autoHideMenuBar: true, show: false,
+    width: 1280, height: 820, minWidth: 900, minHeight: 560, title: 'hello world', icon: path.join(here, 'icon.png'), autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -146,11 +146,11 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
       },
     // Window tests (HELLO_WORLD_E2E=1 only): the "dialogs" use the path in <data dir>/e2e-transfer-path.txt, else <data dir>/e2e-export.json.
     pickOpenJson: process.env.HELLO_WORLD_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title) => {
-      const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'hello-world export (JSON)', extensions: ['json'] }] });
+      const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'hello world export (JSON)', extensions: ['json'] }] });
       return r.canceled ? null : r.filePaths[0] ?? null;
     },
     pickSaveJson: process.env.HELLO_WORLD_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title, defaultName) => {
-      const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName, filters: [{ name: 'hello-world export (JSON)', extensions: ['json'] }] });
+      const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName, filters: [{ name: 'hello world export (JSON)', extensions: ['json'] }] });
       return r.canceled ? null : r.filePath ?? null;
     },
     pickFolder: opts.pickFolder ?? (async (title) => {

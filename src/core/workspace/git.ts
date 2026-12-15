@@ -61,7 +61,7 @@ export function userIdentity(repoPath: string): Identity {
   const get = (key: string) => {
     try { return execFileSync('git', ['config', '--get', key], { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
   };
-  return { name: get('user.name') || 'hello-world', email: get('user.email') || 'user@hello-world.invalid' };
+  return { name: get('user.name') || 'hello world', email: get('user.email') || 'user@hello-world.invalid' };
 }
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });

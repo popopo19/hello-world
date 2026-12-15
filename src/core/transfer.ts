@@ -60,10 +60,10 @@ export function readLimited(file: string): string {
   try {
     const st = fs.fstatSync(fd);
     if (!st.isFile()) throw new Error('That is not a file.');
-    if (st.size > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello-world export (1 MB at most).');
+    if (st.size > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello world export (1 MB at most).');
     const buf = Buffer.alloc(MAX_IMPORT_BYTES + 1);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    if (n > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello-world export (1 MB at most).');
+    if (n > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello world export (1 MB at most).');
     return buf.subarray(0, n).toString('utf8');
   } finally { fs.closeSync(fd); }
 }
@@ -98,13 +98,13 @@ export class Transfer {
 
   /** Checks untrusted file text and holds it in memory under a token. Nothing is saved. */
   preview(raw: string): ImportPreview {
-    if (Buffer.byteLength(raw) > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello-world export (1 MB at most).');
+    if (Buffer.byteLength(raw) > MAX_IMPORT_BYTES) throw new Error('That file is too large to be a hello world export (1 MB at most).');
     let json: unknown;
-    try { json = JSON.parse(raw); } catch { throw new Error('That file is not a hello-world export (it is not valid JSON).'); }
+    try { json = JSON.parse(raw); } catch { throw new Error('That file is not a hello world export (it is not valid JSON).'); }
     const r = fileSchema.safeParse(json);
     if (!r.success) {
       const i = r.error.issues[0];
-      throw new Error(`That file is not a valid hello-world export: ${i?.path.join('.') || 'the file'}: ${i?.message ?? 'invalid'}.`);
+      throw new Error(`That file is not a valid hello world export: ${i?.path.join('.') || 'the file'}: ${i?.message ?? 'invalid'}.`);
     }
     let parsed: Parsed;
     try {
@@ -112,11 +112,11 @@ export class Transfer {
         ? { kind: 'agent', config: parseTemplate(r.data.agent) }
         : { kind: 'team', teamName: r.data.team.name.trim(), members: r.data.team.members.map((m) => parseTemplate(m)) };
     } catch (e) {
-      throw new Error(`That file is not a valid hello-world export: ${e instanceof z.ZodError ? `${e.issues[0]?.path.join('.')}: ${e.issues[0]?.message}` : (e as Error).message}.`);
+      throw new Error(`That file is not a valid hello world export: ${e instanceof z.ZodError ? `${e.issues[0]?.path.join('.')}: ${e.issues[0]?.message}` : (e as Error).message}.`);
     }
     if (parsed.kind === 'team') {
-      if (!parsed.teamName) throw new Error('That file is not a valid hello-world export: the starter pack has no name.');
-      if (new Set(parsed.members.map((m) => m.name.toLowerCase())).size !== parsed.members.length) throw new Error('That file is not a valid hello-world export: two agents in the starter pack have the same name.');
+      if (!parsed.teamName) throw new Error('That file is not a valid hello world export: the starter pack has no name.');
+      if (new Set(parsed.members.map((m) => m.name.toLowerCase())).size !== parsed.members.length) throw new Error('That file is not a valid hello world export: two agents in the starter pack have the same name.');
     }
     const now = Date.now();
     for (const [k, h] of this.held) if (now - h.at > PREVIEW_TTL_MS) this.held.delete(k);

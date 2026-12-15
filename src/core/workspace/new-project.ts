@@ -89,7 +89,7 @@ export function makeFolder(parent: string, name: string, rules: LocationRules): 
   const check = checkParentFolder(parent, rules);
   if (!check.ok) throw new Error(check.reason);
   const target = path.join(check.path, name);
-  if (fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${target} already exists. Choose a different name; hello-world never reuses or changes a folder that is already there.`);
+  if (fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error(`${target} already exists. Choose a different name; hello world never reuses or changes a folder that is already there.`);
   try {
     fs.mkdirSync(target, { mode: 0o755 }); // not recursive: fails if anything appeared meanwhile
   } catch (e) {
@@ -120,7 +120,7 @@ export interface InitResult { branch: string; skipped: string[]; committed: numb
 /**
  * Makes a git repository in `folder` (if there is none) and commits what is there. Skipped, and reported: secret-looking files
  * (any name from secrets.ts, on any part of the path), links, and other git repositories inside it. .gitignore is respected.
- * The commit's author is the user's git name if they have one, else "hello-world"; the user's git config is never written.
+ * The commit's author is the user's git name if they have one, else "hello world"; the user's git config is never written.
  */
 export async function initAndCommit(folder: string, message: string, who?: Identity): Promise<InitResult> {
   const state = await runGit(folder, 'Checking the folder', () => folderState(folder));
