@@ -30,7 +30,7 @@ import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
-import { agentIdentity, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
+import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
@@ -214,8 +214,9 @@ export class Orchestrator extends EventEmitter<Events> {
     // when projects are not listed: adding that same repository again is allowed (a root team mirrors its project's folder).
     const known = new Set(projects.map((p) => p.repoPath));
     const db = this.store.db;
-    for (const r of db.prepare('SELECT name, repo_path FROM org_teams').all() as { name: string; repo_path: string }[]) {
-      if (withProjects || !known.has(r.repo_path)) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
+    for (const r of db.prepare('SELECT name, repo_path, is_root FROM org_teams').all() as { name: string; repo_path: string; is_root: number }[]) {
+      // Only a ROOT team's folder mirrors its project's folder; any other team on that folder is a real overlap.
+      if (withProjects || !(r.is_root && known.has(r.repo_path))) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
     }
     for (const r of db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[]) {
       others.push({ path: r.repo_path, owner: `the agent ${r.name}` });
@@ -275,15 +276,16 @@ export class Orchestrator extends EventEmitter<Events> {
    * `where.repoPath` (its own repository, never shared with a team, the project or another agent). Omitted: the project's first top-level team.
    * A project with no team and no repository for the agent refuses.
    */
-  private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean }> {
+  private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean; release?: () => void }> {
     if (where && where.teamId === null) {
       if (!where.repoPath?.trim()) throw new Error('A floating agent needs its own repository folder.');
       const repo = await this.inspectTeamRepo(where.repoPath);
-      const folder = this.orgTeams.checkAgentFolder(repo.path, projectId, 'new-agent');
+      // Checked and held in one synchronous step: a second concurrent add or move cannot take the same folder before this record is written.
+      const held = this.orgTeams.reserveAgentFolder(repo.path, projectId, `new-agent-${randomUUID()}`);
       const p = this.store.getRealProject(projectId);
-      return { view: { ...p, repoPath: folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true };
+      return { view: { ...p, repoPath: held.folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true, release: held.release };
     }
-    const teamId = where?.teamId ?? this.store.rootTeamId(projectId);
+    const teamId = where?.teamId ?? this.store.defaultTeamId(projectId);
     if (!teamId) throw new Error('This project has no teams yet. Create a team first, or give the agent its own repository folder.');
     if (this.orgTeams.get(teamId).projectId !== projectId) throw new Error('That team belongs to a different project.');
     if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
@@ -300,14 +302,16 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.requireTemplate(templateId);
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const place = await this.placeAgent(projectId, where);
-    const tree = await this.workspaces.create(place.view, name);
     try {
-      this.store.requireTemplate(templateId); // it may have been deleted meanwhile
-      return this.createPlaced(projectId, templateId, name, place, tree);
-    } catch (e) {
-      await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        this.store.requireTemplate(templateId); // it may have been deleted meanwhile
+        return this.createPlaced(projectId, templateId, name, place, tree);
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
@@ -318,14 +322,16 @@ export class Orchestrator extends EventEmitter<Events> {
     const name = config.name;
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const place = await this.placeAgent(projectId, where);
-    const tree = await this.workspaces.create(place.view, name);
     try {
-      const template = this.store.createTemplate(config, true);
-      return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
-    } catch (e) {
-      await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        const template = this.store.createTemplate(config, true);
+        return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** Adds a team's agents, except any whose name the project already uses. */
@@ -440,9 +446,18 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   private async assessMove(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
     const instance = this.projectAgent(instanceId);
-    try { return await this.workspaces.progress(this.store.repoFor(instance), instance); } catch {
-      // The worktree or branch is already gone: nothing to lose.
-      return { ahead: 0, dirty: false };
+    const view = this.store.repoFor(instance);
+    try { return await this.workspaces.progress(view, instance); } catch (e) {
+      // "Nothing to lose" only when the agent's branch is verifiably gone (git says the ref does not exist) and the worktree
+      // is gone or clean. Any other failure (default branch missing, repo unreadable, ...) refuses the move.
+      let branchGone = false;
+      try { await git(['rev-parse', '--verify', '--quiet', `refs/heads/${instance.branch}`], { cwd: view.repoPath }); } catch (g) {
+        branchGone = g instanceof GitError && g.code === 1;
+      }
+      if (!branchGone) throw new Error(`Cannot tell whether ${instance.name} has unmerged work, so it was not moved: ${(e as Error).message}`);
+      if (!fs.existsSync(instance.worktreePath)) return { ahead: 0, dirty: false };
+      const dirty = !!(await this.workspaces.status(instance).catch((s) => { throw new Error(`Cannot tell whether ${instance.name} has uncommitted files, so it was not moved: ${(s as Error).message}`); })).trim();
+      return { ahead: 0, dirty };
     }
   }
   /** New worktree first; the record is switched only after it exists; the old worktree and branch go last (a failure there is only noted). */

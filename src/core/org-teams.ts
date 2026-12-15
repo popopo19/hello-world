@@ -27,8 +27,10 @@ export function describeLoss(l: MoveLoss): string {
 /** Thrown when a move would lose work and the user has not confirmed. `loss` says what; send the request again with confirmLoss: true to go on. */
 export class MoveNeedsConfirmation extends Error {
   constructor(agent: string, readonly loss: MoveLoss) {
-    super(`${agent} has ${describeLoss(loss)} on its current branch. Moving gives it a fresh branch in the new repository and removes the old branch and worktree, so this work would be lost. Merge or copy it first, or confirm to discard it.`);
+    super(`Moving would lose work: ${agent} has ${describeLoss(loss)} on its current branch (loss: ${loss.ahead} commit${loss.ahead === 1 ? '' : 's'} ahead, ${loss.dirty ? 'uncommitted changes' : 'no uncommitted changes'}). Moving gives it a fresh branch in the new repository and removes the old branch and worktree. Merge or copy the work first, or confirm to discard it.`);
+    this.name = 'MoveNeedsConfirmation';
   }
+  toJSON() { return { name: this.name, message: this.message, loss: this.loss }; }
 }
 
 export const MAX_TEAM_NAME = 100;
@@ -120,6 +122,8 @@ export class OrgTeams {
     for (const r of this.all(`SELECT name, worktree_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL`)) {
       owners.push({ path: r.worktree_path, owner: `the standalone agent ${r.name}` });
     }
+    // Folders promised to a floating agent that is still being placed or moved (not in the database yet).
+    for (const [, r] of this.reserved) if (r.agent !== o.forAgent) owners.push({ path: r.folder, owner: 'a floating agent being set up' });
     for (const x of owners) {
       if (x.path && related(mine, normalisePath(x.path))) {
         throw new Error(`That folder overlaps ${x.owner} (${x.path}). Each team and each floating agent needs its own folder, not inside or around another one.`);
@@ -131,6 +135,19 @@ export class OrgTeams {
   /** For a floating agent's own repository: throws if the folder overlaps a team, project, another floating agent or a standalone agent. Returns the normalised folder. */
   checkAgentFolder(folder: string, projectId: string, forAgent: string): string {
     return this.checkFolder(folder, { projectId, forAgent });
+  }
+
+  /** Folders held by floating agents that are being added or moved, until their record is written (in memory only). */
+  private readonly reserved = new Map<symbol, { folder: string; agent: string }>();
+  /**
+   * Checks the folder and, in the same synchronous step, holds it so a concurrent add or move cannot take it too.
+   * Call `release()` when the agent's record has been written or the attempt failed.
+   */
+  reserveAgentFolder(folder: string, projectId: string, forAgent: string): { folder: string; release: () => void } {
+    const mine = this.checkFolder(folder, { projectId, forAgent });
+    const key = Symbol('reservation');
+    this.reserved.set(key, { folder: mine, agent: forAgent });
+    return { folder: mine, release: () => { this.reserved.delete(key); } };
   }
 
   private async repo(repoPath: string, branch?: string): Promise<{ path: string; defaultBranch: string }> {
@@ -273,6 +290,8 @@ export class OrgTeams {
     if (this.deps.isBusy?.(instanceId) || inst.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
     let folder: string | null = null;
     let branch: string | null = null;
+    let release = () => {};
+    try {
     if (teamId !== null) {
       if (this.get(teamId).projectId !== inst.projectId) throw new Error('An agent can only move to a team in its own project.');
       if (this.deleting.has(teamId)) throw new Error('That team is being deleted.');
@@ -282,7 +301,9 @@ export class OrgTeams {
       const repo = await this.repo(repoPath);
       const now = this.store.getInstance(instanceId);
       if (this.deps.isBusy?.(instanceId) || now.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
-      folder = this.checkFolder(repo.path, { projectId: inst.projectId, forAgent: instanceId });
+      const held = this.reserveAgentFolder(repo.path, inst.projectId, instanceId);
+      release = held.release;
+      folder = held.folder;
       branch = repo.defaultBranch;
     }
     const loss = await this.previewMoveAgent(instanceId);
@@ -296,5 +317,6 @@ export class OrgTeams {
       detail: `By the user. ${inst.name} moved to ${teamId ? `team ${this.get(teamId).name}` : `floating, folder ${folder}`}. ` +
         `${this.deps.relocate ? 'It got a fresh worktree and branch; the old ones were removed' : 'Its worktree is unchanged'}${loss.ahead || loss.dirty ? ` (discarded, as confirmed: ${describeLoss(loss)})` : ''}.` });
     return { instanceId, projectId: inst.projectId, teamId, repoPath: folder };
+    } finally { release(); }
   }
 }

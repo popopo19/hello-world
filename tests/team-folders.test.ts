@@ -218,11 +218,74 @@ describe('move agent to team', () => {
   }, 60000);
 });
 
+describe('review fixes', () => {
+  it('a move is refused, and nothing is deleted, when git cannot tell what would be lost (default branch gone)', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    await w.commitFile(w.agent.id, 'c.txt');
+    sh(w.project.repoPath, 'branch', '-m', 'main', 'renamed');
+    const err = await w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: b.id, confirmLoss: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toMatch(/not moved/);
+    expect(w.app.store.getInstance(w.agent.id).teamId).toBe(w.root.id);
+    expect(fs.existsSync(w.agent.worktreePath)).toBe(true);
+    expect(w.branches(w.project.repoPath)).toContain(w.agent.branch);
+  }, 60000);
+  it('a move whose branch and worktree are really gone has nothing to lose', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    await w.app.workspaces.remove(w.app.store.repoFor(w.agent), w.agent, { discardUncommitted: true });
+    sh(w.project.repoPath, 'branch', '-D', w.agent.branch);
+    expect(await w.app.previewMoveAgent(w.agent.id)).toEqual({ ahead: 0, dirty: false });
+    await w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: b.id });
+  }, 60000);
+  it('the confirmation error says "lose" and carries the loss', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    await w.commitFile(w.agent.id, 'c.txt');
+    const err = await w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: b.id }).catch((e) => e);
+    expect(err.message).toMatch(/lose/);
+    expect(err.loss).toEqual({ ahead: 1, dirty: false });
+  }, 60000);
+  it('two concurrent adds on one floating folder: only one wins', async () => {
+    const w = await world();
+    const own = w.repo('own');
+    const r = await Promise.allSettled([
+      w.app.addAgent(w.project.id, w.t.id, 'F1', { teamId: null, repoPath: own }),
+      w.app.addAgent(w.project.id, w.t.id, 'F2', { teamId: null, repoPath: own }),
+    ]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    // and the reservation is released afterwards
+    await expect(w.app.addAgent(w.project.id, w.t.id, 'F3', { teamId: null, repoPath: w.repo('own2') })).resolves.toBeTruthy();
+  }, 60000);
+  it('two concurrent moves to one floating folder: only one wins', async () => {
+    const w = await world();
+    const second = await w.app.addAgent(w.project.id, w.t.id, 'Second');
+    const own = w.repo('own');
+    const r = await Promise.allSettled([
+      w.app.moveAgentToTeam({ instanceId: w.agent.id, teamId: null, repoPath: own }),
+      w.app.moveAgentToTeam({ instanceId: second.id, teamId: null, repoPath: own }),
+    ]);
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+  }, 60000);
+  it('the root team stays the root when another team is deleted or moved', async () => {
+    const w = await world();
+    const b = await w.team('Beta');
+    expect(w.app.store.rootTeamId(w.project.id)).toBe(w.root.id);
+    w.app.orgTeams.move(w.root.id, b.id);
+    expect(w.app.store.rootTeamId(w.project.id)).toBe(w.root.id);
+    expect(w.app.store.repoFor(w.agent).teamSlug).toBeUndefined();
+    await w.app.deleteOrgTeam({ id: w.root.id, confirm: true });
+    expect(w.app.store.rootTeamId(w.project.id)).toBeNull();
+    expect(w.app.store.defaultTeamId(w.project.id)).toBe(b.id);
+  }, 60000);
+});
+
 describe('migration: branch settings per team', () => {
   it('copies each project\'s settings to its root team, and runs safely twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN repo_default_branch'));
-    expect(at).toBe(MIGRATIONS.length - 1);
+    expect(at).toBe(MIGRATIONS.length - 2);
     const phase1 = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
     migrate(db, MIGRATIONS.slice(0, phase1));
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at, protected_branches, merge_targets) VALUES ('p1','One','one','/r1','main',1,'["rel"]','["stage"]')`).run();

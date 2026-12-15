@@ -303,4 +303,11 @@ export const MIGRATIONS: string[] = [
     merge_targets = (SELECT p.merge_targets FROM projects p WHERE p.id = org_teams.project_id)
     WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
   `,
+  // The root team is now marked, so deleting or moving the oldest top-level team cannot change which team carries the project's branch
+  // settings and the unprefixed branch names. Existing projects: the oldest top-level team becomes the root.
+  `
+  ALTER TABLE org_teams ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0;
+  UPDATE org_teams SET is_root = 1
+    WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
+  `,
 ];
