@@ -16,9 +16,16 @@ const team = (o: Partial<OrgTeam> = {}): OrgTeam => ({
 async function world() {
   const s = await setup({ loop: async () => 'done' });
   const changed = vi.fn();
-  const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed }) as unknown as Record<string, (...a: unknown[]) => any>;
+  let next: string | null = null;
+  const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => next, changed }) as unknown as Record<string, (...a: unknown[]) => any>;
+  // Marks a folder as chosen with the picker (the real inspection is mocked away for fake paths).
+  const pick = (p: string) => {
+    vi.spyOn(s.app, 'inspectProjectFolder').mockResolvedValue({ kind: 'plain', path: p, hasGit: false });
+    next = p;
+    return h.pickTeamFolder!();
+  };
   const audit = (like: string) => (s.app.store.db.prepare('SELECT action, outcome, detail FROM audit_log WHERE action LIKE ?').all(like) as { action: string; outcome: string; detail: string }[]);
-  return { ...s, h, changed, audit };
+  return { ...s, h, changed, audit, pick };
 }
 
 describe('org team calls: arguments', () => {
@@ -63,6 +70,9 @@ describe('org team calls: reach the core and are audit-logged', () => {
     vi.spyOn(w.app.orgTeams, 'list').mockReturnValue([t]);
 
     const req = { projectId: w.project.id, parentTeamId: null, name: 'Core', repoPath: '/tmp/core' };
+    await expect(w.h.createOrgTeam!(req)).rejects.toThrow(/folder picker/); // free-typed paths are refused
+    expect(create).not.toHaveBeenCalled();
+    await w.pick('/tmp/core');
     expect(await w.h.createOrgTeam!(req)).toEqual(t);
     expect(create).toHaveBeenCalledWith(req);
     expect(w.h.listOrgTeams!(w.project.id)).toEqual([t]);
@@ -71,11 +81,20 @@ describe('org team calls: reach the core and are audit-logged', () => {
     expect(w.h.moveOrgTeam!('t1', 'par')).toMatchObject({ parentTeamId: 'par' });
     expect(move).toHaveBeenCalledWith('t1', 'par');
 
-    expect(w.audit('create team%')).toHaveLength(1);
-    expect(w.audit('rename team%')).toHaveLength(1);
-    expect(w.audit('move team%')).toHaveLength(1);
-    expect(w.audit('move team%')[0]!.detail).toMatch(/By the user.*Parent/);
+    // the core is mocked here, so the orchestrator itself must add no audit rows (the core writes the single row per action)
+    expect(w.audit('%team%')).toEqual([]);
     expect(w.changed).toHaveBeenCalledTimes(3);
+  });
+
+  it('with the real core, rename and agent move each leave exactly one audit row', async () => {
+    const w = await world();
+    const root = w.app.listOrgTeams(w.project.id)[0]!;
+    w.h.renameOrgTeam!(root.id, 'Renamed root');
+    expect(w.audit('team renamed')).toHaveLength(1);
+    expect(w.audit('%rename team%')).toEqual([]);
+    await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: root.id });
+    expect(w.audit('agent moved')).toHaveLength(1);
+    expect(w.audit('%move agent to team%')).toEqual([]);
   });
 
   it('listOrgTeams refuses a standalone agent hidden project id', async () => {
@@ -98,15 +117,12 @@ describe('org team calls: reach the core and are audit-logged', () => {
     vi.spyOn(w.app as any, 'isBusy').mockReturnValue(true);
     await expect(w.h.deleteOrgTeam!({ id: 't1', confirm: true })).rejects.toThrow(/Stop .* running/);
     expect(del).not.toHaveBeenCalled();
-    expect(w.audit('delete team%')).toEqual([]);
+    expect(w.audit('%delete team%')).toEqual([]);
     vi.spyOn(w.app as any, 'isBusy').mockReturnValue(false);
 
     expect(await w.h.deleteOrgTeam!({ id: 't1', confirm: true })).toEqual(preview);
     expect(del).toHaveBeenCalledWith('t1', { confirm: true });
-    const rows = w.audit('delete team%');
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.detail).toContain('2 team(s) and 1 agent(s)');
-    expect(rows[0]!.detail).toContain('Folders on disk were kept');
+    expect(w.audit('%delete team%')).toEqual([]); // core mocked: the orchestrator adds no row of its own
     expect(fs.existsSync(w.repo)).toBe(true);
   });
 
@@ -120,12 +136,12 @@ describe('org team calls: reach the core and are audit-logged', () => {
     busy.mockReturnValue(false);
 
     expect(await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: 't1' })).toMatchObject({ id: w.agent.id, name: w.agent.name });
+    await expect(w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).rejects.toThrow(/folder picker/);
+    await w.pick('/tmp/own');
     expect(await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).toMatchObject({ id: w.agent.id });
     expect(move).toHaveBeenNthCalledWith(1, w.agent.id, 't1', undefined);
     expect(move).toHaveBeenNthCalledWith(2, w.agent.id, null, '/tmp/own');
-    const rows = w.audit('move agent to team%');
-    expect(rows).toHaveLength(2);
-    expect(rows[1]!.detail).toContain('floating');
+    expect(w.audit('%move agent to team%')).toEqual([]);
   });
 
 });

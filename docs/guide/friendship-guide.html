@@ -1531,6 +1531,18 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 </section>
 
+<section id="te-orgteams">
+<h2>Teams (organization), Phase 1</h2>
+<p>Data only: there are no screens yet. A new table <code>org_teams</code> holds a tree of teams for each project (name, parent, its own git folder, default branch). Agents get an optional team and, for floating agents, their own folder. Every existing project becomes one root team named after the project; it mirrors the project's folder, which stays the source of truth for now.</p>
+<ul>
+<li><b>Window-only calls</b>: list, create, rename, move, preview delete, delete and move agent to team. No agent tool can use them.</li>
+<li><b>Folder rules</b>: a git repository, with the same refusals as a project folder (home, logins, app data); one folder cannot be shared by two teams or agents, nor sit inside another's.</li>
+<li><b>Delete</b>: removes the team, its sub-teams and all their agents after the user confirms a list; refused while an agent runs and for the project's last top-level team. Folders on disk are never deleted.</li>
+<li><b>Moving an agent</b> changes records only; its worktree stays where it is until a later phase.</li>
+<li>Each action writes one line in the audit log.</li>
+</ul>
+</section>
+
 <section id="te-db">
 <h2>Database</h2>
 <figure>
