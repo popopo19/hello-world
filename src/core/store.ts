@@ -6,6 +6,7 @@ import type {
   PermissionSet, Project, ProjectFileInfo, Todo, TodoColumn, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
+import { distinctSubcategories } from './todos';
 import { slugify, type RepoView } from './workspace/git';
 
 type Row = Record<string, any>;
@@ -601,6 +602,11 @@ export class Store {
       `SELECT * FROM todos WHERE project_id = ? ORDER BY CASE WHEN status = 'done' THEN 1 ELSE 0 END,
        CASE WHEN status != 'done' THEN position END ASC, completed_at DESC, rowid DESC`, projectId)
       .map((r) => this.todoFrom(r)).sort((a, b) => (order.get(a.status) ?? 99) - (order.get(b.status) ?? 99));
+  }
+  /** Subcategories already used by the project's tasks, for the window's suggestions. */
+  listTodoSubcategories(projectId: string): string[] {
+    return distinctSubcategories(this.all("SELECT subcategory FROM todos WHERE project_id = ? AND subcategory != '' ORDER BY rowid", projectId)
+      .map((r) => ({ subcategory: r.subcategory as string })));
   }
   getTodo(id: string): Todo {
     const r = this.one('SELECT * FROM todos WHERE id = ?', id);

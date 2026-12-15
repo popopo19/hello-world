@@ -116,6 +116,8 @@ export interface Api {
   dashboardTasks(): { todo: Todo; projectName: string }[];
   /** A project's to-do list (window only; agents can only read it). Open ones by position, then done ones, newest completed first. */
   todoList(projectId: string): Todo[];
+  /** Subcategories already used in the project (distinct ignoring case, sorted), for suggestions. Window only. */
+  todoSubcategories(projectId: string): string[];
   /** Goes to the bottom of the open list. title 1..200 characters (trimmed), details up to 5000. */
   todoAdd(req: { projectId: string; title: string; details?: string; subcategory?: string }): Todo;
   /** subcategory: optional plain text, trimmed, up to 40 characters; left out keeps the current one, "" clears it. */

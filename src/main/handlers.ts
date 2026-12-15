@@ -248,6 +248,7 @@ export function createHandlers(app: Orchestrator, opts: {
     deleteMemory: (agent, id) => { store.deleteMemory(str.parse(agent), str.parse(id)); opts.changed(); },
     dashboardTasks: (...a) => { todoSchemas.dashboard.parse(a); return dashboardTasks(store); },
     todoList: (...a) => store.listTodos(real(todoSchemas.list.parse(a)[0])),
+    todoSubcategories: (...a) => store.listTodoSubcategories(real(todoSchemas.list.parse(a)[0])),
     todoAdd: (...a) => {
       const [r] = todoSchemas.add.parse(a);
       return thenChanged(store.addTodo(real(r.projectId), r.title, r.details ?? '', null, r.subcategory ?? ''));

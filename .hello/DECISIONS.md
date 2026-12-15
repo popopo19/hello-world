@@ -526,3 +526,6 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Task subcategory (2026-12-14)
 - **Choice (user).** A task has an optional free-text `subcategory`: trimmed, at most 40 characters, empty by default (migration appends `todos.subcategory TEXT NOT NULL DEFAULT ''`). Set only from the window (project add form, Dashboard Add task dialog, Edit task dialog; the window API's `subcategory` is validated in `todoSchemas`). Shown as plain text (never Markdown or HTML) on the task card and the Dashboard Tasks rows. No agent access: the agent tools and `read_todos` output are unchanged, no new permission, and an agent edit keeps the current subcategory. No filtering, grouping, sub-tasks or managed list.
+
+## Subcategory suggestions (2026-12-15)
+- **Choice (lead).** The Subcategory field suggests subcategories already used in the same project, through a native `<input list>` + `<datalist>` (plain-text options). Window-only call `todoSubcategories(projectId)` (strict zod argument), derived from the project's tasks: distinct non-empty, case-insensitive de-dupe (first spelling kept), sorted alphabetically (`distinctSubcategories` in `core/todos.ts`). No new table or migration, not in MCP/agent tools. Typing a new value still works; the list reloads when the project changes and after any task is saved.
