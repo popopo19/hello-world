@@ -150,6 +150,9 @@ export class Orchestrator extends EventEmitter<Events> {
 
   async createProject(name: string, repoPath: string, defaultBranch: string): Promise<Project> {
     const top = await this.workspaces.checkRepo(repoPath, defaultBranch);
+    // Before store.createProject, which also inserts the project's root team: no row may be made on a folder another team or floating agent owns.
+    const place = checkProjectFolder(top, this.locationRules(false));
+    if (!place.ok) throw new Error(place.reason);
     const taken = this.store.projectSlugs();
     const project = this.store.createProject({ name, repoPath: top, defaultBranch, slug: uniqueSlug(name, (s) => taken.includes(s)) });
     this.store.setDoc(project.id, emptyDoc(name), 'User', 'Project created');
@@ -189,7 +192,18 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Rules for choosing a project's folder. Existing projects only count when a folder must be new to them (not when the same repo is added again). */
   private locationRules(withProjects: boolean) {
     const others = this.store.listStandalone().map((i) => ({ path: i.worktreePath, owner: `a standalone agent (${i.name})` }));
-    if (withProjects) others.push(...this.store.listProjects().map((p) => ({ path: p.repoPath, owner: `the project ${p.name}` })));
+    const projects = this.store.listProjects();
+    if (withProjects) others.push(...projects.map((p) => ({ path: p.repoPath, owner: `the project ${p.name}` })));
+    // Every team folder (any project) and every floating agent's repo. A folder that is exactly an existing project's repo is skipped
+    // when projects are not listed: adding that same repository again is allowed (a root team mirrors its project's folder).
+    const known = new Set(projects.map((p) => p.repoPath));
+    const db = this.store.db;
+    for (const r of db.prepare('SELECT name, repo_path FROM org_teams').all() as { name: string; repo_path: string }[]) {
+      if (withProjects || !known.has(r.repo_path)) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
+    }
+    for (const r of db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[]) {
+      others.push({ path: r.repo_path, owner: `the agent ${r.name}` });
+    }
     return { dataDir: this.opts.dataDir, others };
   }
 
@@ -236,8 +250,13 @@ export class Orchestrator extends EventEmitter<Events> {
     return { project, skipped: done.skipped };
   }
 
+  private refuseIfTeamDeleting(projectId: string): void {
+    if (this.orgTeams.isDeleting(projectId)) throw new Error("The project's team is being deleted.");
+  }
+
   async addAgent(projectId: string, templateId: string, name: string): Promise<AgentInstance> {
     const project = this.store.getRealProject(projectId);
+    this.refuseIfTeamDeleting(projectId);
     this.store.requireTemplate(templateId);
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const tree = await this.workspaces.create(project, name);
@@ -253,6 +272,7 @@ export class Orchestrator extends EventEmitter<Events> {
   /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
   private async addAgentFromConfig(projectId: string, member: TeamMember): Promise<AgentInstance> {
     const project = this.store.getRealProject(projectId);
+    this.refuseIfTeamDeleting(projectId);
     const { id: _id, ...config } = member;
     const name = config.name;
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
@@ -269,13 +289,13 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Adds a team's agents, except any whose name the project already uses. */
   async addTeam(projectId: string, teamId: string): Promise<AgentInstance[]> {
     const team = this.teams.list().find((t) => t.id === teamId);
-    if (!team) throw new Error('That team no longer exists.');
+    if (!team) throw new Error('That starter pack no longer exists.');
     const added: AgentInstance[] = [];
     for (const m of team.members) {
       const taken = this.store.listInstances().some((i) => i.projectId === projectId && i.name.toLowerCase() === m.name.toLowerCase());
       if (!taken) added.push(await this.addAgentFromConfig(projectId, m));
     }
-    if (!added.length) throw new Error(`This project already has every agent in ${team.name}.`);
+    if (!added.length) throw new Error(`This project already has every agent in the starter pack ${team.name}.`);
     return added;
   }
 
@@ -313,9 +333,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   // Organization teams. Window only; each change is audit-logged (names and counts, never file contents). Folders on disk are never deleted.
 
-  private orgAudit(action: string, detail: string): void {
-    this.store.audit({ instanceId: '', runId: null, action, outcome: 'allowed', detail: `By the user. ${detail}` });
-  }
+  // (The core, org-teams.ts, writes the audit row for each action; the orchestrator must not write a second one.)
   private refuseIfRunning(ids: string[], what: string): void {
     const busy = ids.filter((id) => this.isBusy(id));
     if (busy.length) {
@@ -338,22 +356,16 @@ export class Orchestrator extends EventEmitter<Events> {
   async createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
     this.store.getRealProject(req.projectId);
     const t = await this.orgTeams.create(req);
-    this.orgAudit(`create team: ${t.name}`, `In project ${this.store.getProject(t.projectId).name}${t.parentTeamId ? `, under ${this.orgTeams.get(t.parentTeamId).name}` : ' (root team)'}. Folder: ${t.repoPath}.`);
     this.changed();
     return t;
   }
   renameOrgTeam(id: string, name: string): OrgTeam {
-    const before = this.orgTeams.get(id).name;
     const t = this.orgTeams.rename(id, name);
-    this.orgAudit(`rename team: ${before} -> ${t.name}`, `In project ${this.store.getProject(t.projectId).name}.`);
     this.changed();
     return t;
   }
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam {
-    const from = this.orgTeams.get(id).parentTeamId;
     const t = this.orgTeams.move(id, newParentId);
-    const nm = (x: string | null) => (x ? this.orgTeams.get(x).name : '(root)');
-    this.orgAudit(`move team: ${t.name}`, `In project ${this.store.getProject(t.projectId).name}, from ${nm(from)} to ${nm(t.parentTeamId)}. Its folder and agents were kept.`);
     this.changed();
     return t;
   }
@@ -363,9 +375,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (req.confirm !== true) throw new Error('Deleting a team needs confirmation.');
     const preview = this.orgTeams.deletePreview(req.id);
     this.refuseIfRunning(preview.agents.map((a) => a.instanceId), 'deleting this team');
-    const name = this.orgTeams.get(req.id).name;
     const done = await this.orgTeams.delete(req.id, { confirm: true });
-    this.orgAudit(`delete team: ${name}`, `Removed ${done.teams.length} team(s) and ${done.agents.length} agent(s). Folders on disk were kept.`);
     this.changed();
     return done;
   }
@@ -373,10 +383,8 @@ export class Orchestrator extends EventEmitter<Events> {
     this.projectAgent(req.instanceId);
     this.refuseIfRunning([req.instanceId], 'moving it');
     await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);
-    const a = this.store.getInstance(req.instanceId);
-    this.orgAudit(`move agent to team: ${a.name}`, `To ${req.teamId ? this.orgTeams.get(req.teamId).name : 'no team (floating)'}.`);
     this.changed();
-    return a;
+    return this.store.getInstance(req.instanceId);
   }
 
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
