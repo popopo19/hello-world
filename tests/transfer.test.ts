@@ -77,6 +77,19 @@ describe('round trip', () => {
     expect(got!.members[0]!.id).not.toBe(team.members[0]!.id);
     expect(b.store.listTemplates()).toHaveLength(0);
   });
+  it('keeps reach through export and import; old data without reach still imports', () => {
+    const a = setup();
+    const src = a.store.createTemplate(cfg('Reachy', { permissions: { modes: {}, commands: [], reach: 'org' } }));
+    const json = a.t.exportAgent(src.id).json;
+    expect(JSON.parse(json).agent.permissions.reach).toBe('org');
+    const b = setup();
+    b.t.commit(b.t.preview(json).token, { action: 'import' });
+    expect(b.store.listTemplates()[0]!.permissions.reach).toBe('org');
+    const old = setup();
+    old.t.commit(old.t.preview(agentFile(cfg('Old'))).token, { action: 'import' });
+    expect(old.store.listTemplates()[0]!.permissions.reach).toBeUndefined();
+    expect(() => old.t.preview(agentFile(cfg('Bad', { permissions: { modes: {}, commands: [], reach: 'everyone' as never } })))).toThrow();
+  });
   it('missing permissions stay ungranted', () => {
     const { store, t } = setup();
     const c: Record<string, unknown> = { ...cfg('Bare'), permissions: { modes: {}, commands: [] } };
