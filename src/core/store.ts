@@ -230,7 +230,8 @@ export class Store {
       worktreePath: r.worktree_path, gitDir: r.git_dir, branch: r.branch,
       overrides: parsePermissions(JSON.parse(r.overrides)),
       templateConfig, templatePermissions: templateConfig.permissions,
-      ...(r.folder_kind ? { folderKind: r.folder_kind } : {}),
+      ...(r.folder_kind ? { folderKind: r.folder_kind } : { teamId: r.team_id ?? null }),
+      ...(r.repo_path ? { repoPath: r.repo_path } : {}),
     };
   }
   /** Works for deleted agents too. */

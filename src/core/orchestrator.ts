@@ -110,7 +110,11 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
-    this.orgTeams = new OrgTeams(this.store, { removeAgent: (id) => this.removeAgentForTeam(id) });
+    this.orgTeams = new OrgTeams(this.store, {
+      removeAgent: (id) => this.deleteAgent(id, { discardUncommitted: true }),
+      isBusy: (id) => this.isBusy(id),
+      inspectRepo: (p, branch) => this.inspectTeamRepo(p, branch),
+    });
     this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id), () => this.settings.get().servers);
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
@@ -320,9 +324,20 @@ export class Orchestrator extends EventEmitter<Events> {
     }
   }
   listOrgTeams(projectId: string): OrgTeam[] { return this.orgTeams.list(this.store.getRealProject(projectId).id); }
-  createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): OrgTeam {
+  /** A team folder or floating agent's repo: the same refusals as for a project folder (home, logins, app data), then the git check. */
+  private async inspectTeamRepo(repoPath: string, branch?: string): Promise<{ path: string; defaultBranch: string }> {
+    const check = checkProjectFolder(repoPath, this.locationRules(false));
+    if (!check.ok) throw new Error(check.reason);
+    let top: string; let defaultBranch: string;
+    if (branch) { top = await this.workspaces.checkRepo(check.path, branch); defaultBranch = branch; }
+    else { const info = await this.workspaces.inspect(check.path); top = info.path; defaultBranch = info.current; }
+    const again = checkProjectFolder(top, this.locationRules(false));
+    if (!again.ok) throw new Error(again.reason);
+    return { path: again.path, defaultBranch };
+  }
+  async createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
     this.store.getRealProject(req.projectId);
-    const t = this.orgTeams.create(req);
+    const t = await this.orgTeams.create(req);
     this.orgAudit(`create team: ${t.name}`, `In project ${this.store.getProject(t.projectId).name}${t.parentTeamId ? `, under ${this.orgTeams.get(t.parentTeamId).name}` : ' (root team)'}. Folder: ${t.repoPath}.`);
     this.changed();
     return t;
@@ -343,32 +358,25 @@ export class Orchestrator extends EventEmitter<Events> {
     return t;
   }
   previewDeleteOrgTeam(id: string): OrgTeamDeletePreview { return this.orgTeams.deletePreview(id); }
-  deleteOrgTeam(req: { id: string; confirm: true }): OrgTeamDeletePreview {
+  /** Refuses to delete a project's only top-level team (the core's rule): add another team first, or delete the project. */
+  async deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview> {
     if (req.confirm !== true) throw new Error('Deleting a team needs confirmation.');
     const preview = this.orgTeams.deletePreview(req.id);
     this.refuseIfRunning(preview.agents.map((a) => a.instanceId), 'deleting this team');
     const name = this.orgTeams.get(req.id).name;
-    const done = this.orgTeams.delete(req.id, { confirm: true });
+    const done = await this.orgTeams.delete(req.id, { confirm: true });
     this.orgAudit(`delete team: ${name}`, `Removed ${done.teams.length} team(s) and ${done.agents.length} agent(s). Folders on disk were kept.`);
-    for (const a of done.agents) this.emit('free', a.instanceId);
     this.changed();
     return done;
   }
-  moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): AgentInstance {
+  async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance> {
     this.projectAgent(req.instanceId);
     this.refuseIfRunning([req.instanceId], 'moving it');
-    const a = this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);
+    await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);
+    const a = this.store.getInstance(req.instanceId);
     this.orgAudit(`move agent to team: ${a.name}`, `To ${req.teamId ? this.orgTeams.get(req.teamId).name : 'no team (floating)'}.`);
     this.changed();
     return a;
-  }
-  /** Removes one agent's worktree and branch and its rows, for a team delete the user confirmed. Uncommitted work goes with it. */
-  private removeAgentForTeam(instanceId: string): void {
-    const instance = this.store.getInstance(instanceId);
-    const work = this.workspaces.remove(this.store.getProject(instance.projectId), instance, { discardUncommitted: true });
-    this.background.add(work);
-    void work.catch(() => {}).finally(() => this.background.delete(work));
-    this.store.deleteInstance(instanceId);
   }
 
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {

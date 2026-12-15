@@ -111,6 +111,9 @@ export interface AgentInstance {
   templatePermissions: PermissionSet;
   /** Set only for a standalone agent (no project, no git): its folder is worktreePath. Project agents leave it out. */
   folderKind?: FolderKind;
+  /** The organization team the agent belongs to; null = floating (then repoPath is its own repository folder). Absent for standalone agents. */
+  teamId?: string | null;
+  repoPath?: string;
 }
 
 /** private = a folder the app made for the agent. existing = one the user picked. */

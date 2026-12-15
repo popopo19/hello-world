@@ -164,14 +164,14 @@ export function createHandlers(app: Orchestrator, opts: {
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
     listOrgTeams: (...a) => app.listOrgTeams(z.tuple([str.max(200)]).parse(a)[0]),
-    createOrgTeam: (...a) => thenChanged(app.createOrgTeam(z.tuple([z.strictObject({
+    createOrgTeam: async (...a) => thenChanged(await app.createOrgTeam(z.tuple([z.strictObject({
       projectId: str.max(200), parentTeamId: str.max(200).nullable(), name: orgName, repoPath: orgPath, defaultBranch: z.string().min(1).max(200).optional(),
     })]).parse(a)[0])),
     renameOrgTeam: (...a) => { const [id, name] = z.tuple([str.max(200), orgName]).parse(a); return thenChanged(app.renameOrgTeam(id, name)); },
     moveOrgTeam: (...a) => { const [id, to] = z.tuple([str.max(200), str.max(200).nullable()]).parse(a); return thenChanged(app.moveOrgTeam(id, to)); },
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),
-    deleteOrgTeam: (...a) => thenChanged(app.deleteOrgTeam(z.tuple([z.strictObject({ id: str.max(200), confirm: z.literal(true) })]).parse(a)[0])),
-    moveAgentToTeam: (...a) => thenChanged(app.moveAgentToTeam(z.tuple([z.strictObject({
+    deleteOrgTeam: async (...a) => thenChanged(await app.deleteOrgTeam(z.tuple([z.strictObject({ id: str.max(200), confirm: z.literal(true) })]).parse(a)[0])),
+    moveAgentToTeam: async (...a) => thenChanged(await app.moveAgentToTeam(z.tuple([z.strictObject({
       instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional(),
     })]).parse(a)[0])),
     reorderAgents: async (projectId, ids) => {

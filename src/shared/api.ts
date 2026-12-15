@@ -51,16 +51,16 @@ export interface Api {
   /** A project's teams, parents before children. */
   listOrgTeams(projectId: string): OrgTeam[];
   /** parentTeamId null = a new root team. repoPath is a git folder no other team uses; names are unique among siblings (max 100). */
-  createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): OrgTeam;
+  createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam>;
   renameOrgTeam(id: string, name: string): OrgTeam;
   /** Keeps the team's folder and agents. Refused if newParentId is the team or one of its sub-teams. */
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam;
   /** Read-only: every team, sub-team and agent a delete would remove. */
   previewDeleteOrgTeam(id: string): OrgTeamDeletePreview;
-  /** Deletes the team, its sub-teams and all their agents (never their folders on disk). Needs confirm === true. Refused while any of those agents runs. */
-  deleteOrgTeam(req: { id: string; confirm: true }): OrgTeamDeletePreview;
-  /** teamId null = floating (needs its own repoPath). Refused while the agent runs. */
-  moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): AgentInstance;
+  /** Deletes the team, its sub-teams and all their agents (never their folders on disk). Needs confirm === true. Refused while any of those agents runs, and for a project's only top-level team. */
+  deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview>;
+  /** teamId null = floating (needs its own repoPath). Refused while the agent runs. Returns the agent with its new teamId / repoPath. */
+  moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance>;
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
   // An agent's Identity tab (project or standalone agent). Window only: no agent tool reaches these, and YOLO does not affect them.

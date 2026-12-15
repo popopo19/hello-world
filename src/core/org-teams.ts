@@ -2,17 +2,9 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Store } from './store';
+import type { OrgTeam, OrgTeamDeletePreview as OrgDeletePreview } from '../shared/types';
 
-/** A team in a project's organization. Window-only: no agent tool may reach this module. */
-export type OrgTeam = {
-  id: string; projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch: string; doc: string;
-  budget: { usd: number | null }; createdAt: number;
-};
-
-export type OrgDeletePreview = {
-  teams: { id: string; name: string; depth: number }[];
-  agents: { instanceId: string; name: string; teamId: string; teamName: string; runCount: number }[];
-};
+export type { OrgTeam, OrgDeletePreview };
 
 export interface OrgTeamsDeps {
   /** Removes one agent and its worktree the way deleting an agent does today (the orchestrator's deleteAgent). May throw. */
