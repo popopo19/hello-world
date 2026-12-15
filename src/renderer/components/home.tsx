@@ -39,6 +39,29 @@ function LocalModelsCard({ openSettings }: { openSettings: () => void }) {
   );
 }
 
+/** Spending per team, for projects that have more than one team and have spent something. */
+function TeamSpendLines({ projectIds, names }: { projectIds: string[]; names: Map<string, string> }) {
+  const lines = useLive(`team-spend:${projectIds.join(',')}`, async () => {
+    const out: { key: string; label: string; cost: number }[] = [];
+    for (const id of projectIds) {
+      const teams = await api.listOrgTeams(id);
+      if (teams.length < 2) continue;
+      const spend = await api.projectUsageByTeam(id);
+      for (const s of spend) {
+        const team = teams.find((t) => t.id === s.teamId);
+        if (s.spentUsd > 0) out.push({ key: `${id}:${s.teamId}`, label: `${names.get(id) ?? 'Project'} / ${team?.name ?? 'Floating agents'}`, cost: s.spentUsd });
+      }
+    }
+    return out;
+  });
+  if (!lines || lines.length === 0) return null;
+  return (
+    <ul className="home-list" aria-label="Spend by team">
+      {lines.map((l) => <li key={l.key} className="home-line"><span className="clip">{l.label}</span><span>{money(l.cost)}</span></li>)}
+    </ul>
+  );
+}
+
 /** The home page: what waits for you, what is running, and what has been spent. */
 export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage, openSettings }: HomeProps) {
   const usage = useLive('usage', () => api.usage());
@@ -114,6 +137,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
               {ov.usage.moreLines > 0 && <li className="hint">and {ov.usage.moreLines} more</li>}
             </ul>
           )}
+          <TeamSpendLines projectIds={state.projects.map((p) => p.id)} names={new Map(state.projects.map((p) => [p.id, p.name]))} />
           <div role="status">
             {ov.usage.warnings.map((w) => (
               <p key={w.projectId} className="home-warn">

@@ -87,6 +87,14 @@ export function createHandlers(app: Orchestrator, opts: {
     if (!pickedFolders.has(str.parse(p))) throw new Error('Choose that folder with the folder picker first.');
     return p;
   };
+  /** Where a new agent works: a team, or floating with its own picked folder. Absent = the project's first top-level team. */
+  const place = (w: unknown) => {
+    const r = z.union([
+      z.strictObject({ teamId: str.max(200) }),
+      z.strictObject({ teamId: z.null(), repoPath: orgPath }),
+    ]).optional().parse(w);
+    return r && r.teamId === null ? { teamId: null, repoPath: pickedOnly(r.repoPath) } : r;
+  };
   const transfer = new Transfer(store, app.teams);
   const exportArg = z.tuple([z.strictObject({ id: str, confirm: z.literal(true) })]);
   const importArg = z.tuple([z.strictObject({
@@ -162,12 +170,12 @@ export function createHandlers(app: Orchestrator, opts: {
       const r = z.strictObject({ projectId: str, confirm: z.literal(true) }).parse(req);
       return thenChanged(await app.deleteProject(real(r.projectId), r.confirm));
     },
-    addAgent: async (projectId, templateId, name) =>
-      thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()))),
+    addAgent: async (projectId, templateId, name, where) =>
+      thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where))),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
     deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
     duplicateTeam: (id) => thenChanged(app.teams.duplicate(str.parse(id))),
-    addTeam: async (projectId, teamId) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId))),
+    addTeam: async (projectId, teamId, where) => thenChanged(await app.addTeam(str.parse(projectId), str.parse(teamId), place(where))),
     deleteAgent: async (id, discard) =>
       thenChanged(await app.deleteAgent(str.parse(id), { discardUncommitted: z.boolean().parse(discard) })),
     listOrgTeams: (...a) => app.listOrgTeams(z.tuple([str.max(200)]).parse(a)[0]),
@@ -179,9 +187,14 @@ export function createHandlers(app: Orchestrator, opts: {
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),
     deleteOrgTeam: async (...a) => thenChanged(await app.deleteOrgTeam(z.tuple([z.strictObject({ id: str.max(200), confirm: z.literal(true) })]).parse(a)[0])),
     moveAgentToTeam: async (...a) => {
-      const r = z.tuple([z.strictObject({ instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional() })]).parse(a)[0];
+      const r = z.tuple([z.strictObject({ instanceId: str.max(200), teamId: str.max(200).nullable(), repoPath: orgPath.optional(), confirmLoss: z.literal(true).optional() })]).parse(a)[0];
       return thenChanged(await app.moveAgentToTeam(r.repoPath === undefined ? r : { ...r, repoPath: pickedOnly(r.repoPath) }));
     },
+    previewMoveAgent: (...a) => app.previewMoveAgent(z.tuple([str.max(200)]).parse(a)[0]),
+    orgTeamUsage: (...a) => app.orgTeamUsage(z.tuple([str.max(200)]).parse(a)[0]),
+    setOrgTeamBudget: (...a) => { const [id, usd] = z.tuple([str.max(200), z.number().positive().max(1e9).nullable()]).parse(a); return thenChanged(app.setOrgTeamBudget(id, usd)); },
+    setOrgTeamDoc: (...a) => { const [id, doc] = z.tuple([str.max(200), z.string().max(100_000)]).parse(a); return thenChanged(app.setOrgTeamDoc(id, doc)); },
+    projectUsageByTeam: (...a) => app.projectUsageByTeam(real(z.tuple([str.max(200)]).parse(a)[0])),
     reorderAgents: async (projectId, ids) => {
       const list = z.array(str).max(500).parse(ids);
       if (new Set(list).size !== list.length) throw new Error('An agent is listed twice.');
@@ -263,8 +276,8 @@ export function createHandlers(app: Orchestrator, opts: {
     usage: () => store.usageRows(),
     agentUsage: (id) => app.agentUsage(str.parse(id)),
     setProjectBudget: (id, usd) => thenChanged(store.setProjectBudget(real(id), z.number().positive().nullable().parse(usd))),
-    projectBranchSettings: async (id) => app.projectBranchSettings(real(id)),
-    setProjectBranchSettings: async (id, s) => thenChanged(app.setProjectBranchSettings(real(id), s)),
+    projectBranchSettings: async (id, teamId) => app.projectBranchSettings(real(id), z.string().max(200).optional().parse(teamId)),
+    setProjectBranchSettings: async (id, s, teamId) => thenChanged(app.setProjectBranchSettings(real(id), s, z.string().max(200).optional().parse(teamId))),
     runtimes: () => app.runtimeInfo(),
     getSettings: () => ({ settings: app.settings.get(), keys: opts.keys.providers(), keyProblem: opts.keys.problem() }),
     saveSettings: (settings) => {
@@ -376,7 +389,7 @@ export function createHandlers(app: Orchestrator, opts: {
       const agent = store.getInstance(str.parse(id));
       if (agent.folderKind) throw new Error(`${agent.name} is a standalone agent: it has no branch or changes.`);
       return {
-        diff: await app.workspaces.diff(store.getProject(agent.projectId), agent),
+        diff: await app.workspaces.diff(store.repoFor(agent), agent),
         uncommitted: await app.workspaces.status(agent),
       };
     },

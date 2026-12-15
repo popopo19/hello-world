@@ -4,7 +4,6 @@ import { api } from '../client';
 import { useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
-import { ProjectBranches } from './project-branches';
 import { ProjectDelete } from './project-delete';
 
 export function Doc({ project }: { project: Project }) {
@@ -53,8 +52,7 @@ export function Doc({ project }: { project: Project }) {
             <button onClick={() => write(r.content)}>Restore this version</button>
           </details>
         ))}
-        <ProjectBranches project={project} />
-        {/* The "Danger zone" (project delete) stays last, below Branches. */}
+        {/* Branch settings are per team (on the team page). The "Danger zone" (project delete) stays last. */}
         <ProjectDelete project={project} />
       </div>
     </section>

@@ -82,6 +82,13 @@ export interface OrgTeam {
   createdAt: number;
 }
 
+/** A team's spending (the team and its sub-teams) against its budget slice. null = no budget set / no parent budget. */
+export interface OrgTeamUsage {
+  spentUsd: number; budgetUsd: number | null; remainingUsd: number | null; parentBudgetUsd: number | null; percent: number | null;
+}
+/** Spending per team of one project; teamId null = floating agents. */
+export interface TeamSpend { teamId: string | null; spentUsd: number }
+
 /** What deleting a team would remove: the team, its sub-teams (depth 0 = the team itself) and every agent in them. */
 export interface OrgTeamDeletePreview {
   teams: { id: string; name: string; depth: number }[];

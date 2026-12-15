@@ -103,6 +103,11 @@ void startApp({
     if (title?.includes('agent to work in')) return process.env.E2E_SOLO!;
     if (title?.includes('may read')) return process.env.E2E_READ!;
     if (title?.includes('where to create')) return process.env.E2E_NEWLOC!;
+    // Team folders (organization teams, floating agents): a test names the next one by writing it to <data dir>/next-team-folder.txt; with no file the pick is cancelled.
+    if (title?.includes('team folder')) {
+      const f = path.join(process.env.FRIENDSHIP_DATA_DIR!, 'next-team-folder.txt');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : null;
+    }
     // A test can name the project folder the next pick returns, by writing it to this file.
     const next = path.join(process.env.FRIENDSHIP_DATA_DIR!, 'next-project-folder.txt');
     return fs.existsSync(next) ? fs.readFileSync(next, 'utf8').trim() : process.env.E2E_REPO!;

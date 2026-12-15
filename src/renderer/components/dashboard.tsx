@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AppState } from '../../shared/api';
-import type { AgentInstance, AgentTemplate, Project } from '../../shared/types';
+import type { AgentWhere, AppState } from '../../shared/api';
+import type { AgentInstance, AgentTemplate, FolderPick, Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
@@ -13,11 +13,12 @@ import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
 import { ProjectFiles } from './project-files';
+import { FolderField, MoveAgent, TeamPane, TeamsView, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { Todos } from './todos';
 
-const VIEWS = { calls: 'Calls', todo: 'Tasks', files: 'Files', doc: 'Project' } as const;
-const VIEW_ICONS = { calls: 'calls', todo: 'todo', files: 'files', doc: 'doc' } as const;
+const VIEWS = { teams: 'Teams', calls: 'Calls', todo: 'Tasks', files: 'Files', doc: 'Project' } as const;
+const VIEW_ICONS = { teams: 'teams', calls: 'calls', todo: 'todo', files: 'files', doc: 'doc' } as const;
 type View = keyof typeof VIEWS;
 const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
@@ -28,7 +29,24 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const [adding, setAdding] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<AgentInstance | null>(null);
-  const agent = isView(selected) ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  const orgTeams = useOrgTeams(project.id);
+  const teams = orgTeams ?? [];
+  const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
+  const teamName = (a: AgentInstance) => (teams.length > 1 ? teams.find((t) => t.id === a.teamId)?.name : undefined);
+  const agent = isView(selected) || selected?.startsWith('team:') ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  const row = (a: AgentInstance) => (
+    <ReorderRow key={a.id} r={reorder} agent={a}>
+      <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
+        aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
+        onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
+        <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
+        <small className="clip">{a.templateConfig.name}{teamName(a) ? ` · ${teamName(a)}` : ''}</small>
+      </button>
+      <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
+    </ReorderRow>
+  );
+  const floating = reorder.items.filter((a) => !a.teamId);
+  const noTeams = orgTeams !== null && orgTeams.length === 0;
   return (
     <main className="split">
       <section className="list">
@@ -36,24 +54,20 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
         <div className="side-head">Agents</div>
-        {reorder.items.map((a) => (
-          <ReorderRow key={a.id} r={reorder} agent={a}>
-            <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
-              aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
-              onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
-              <span className="row"><b className="clip">{a.name}</b><Status agent={a} /></span>
-              <small className="clip">{a.templateConfig.name}</small>
-            </button>
-            <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
-          </ReorderRow>
-        ))}
+        {reorder.items.filter((a) => a.teamId).map(row)}
         <ReorderStatus r={reorder} />
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent/s</button>
+        {floating.length > 0 && <>
+          <div className="side-head">Floating agents</div>
+          {floating.map(row)}
+        </>}
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
-      {selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {selected === 'teams' || (noTeams && !agent && !isView(selected)) ? <TeamsView project={project} state={state} teams={teams} onOpen={(id) => setSelected(`team:${id}`)} />
+        : teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={() => setSelected('teams')} />
+        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.</p>
@@ -114,25 +128,53 @@ function AddDialog(props: AddProps) {
   );
 }
 
+/** Where the new agent(s) work: one of the project's teams, or floating with their own folder. `where` is null until it is complete. */
+function usePlace(projectId: string) {
+  const teams = useOrgTeams(projectId);
+  const [choice, setChoice] = useState<string | null>(null); // team id, '' = floating, null = the first team
+  const [pick, setPick] = useState<FolderPick | null>(null);
+  const list = treeOrder(teams ?? []);
+  const sel = choice ?? list[0]?.team.id ?? '';
+  const floating = sel === '';
+  const repo = pick?.kind === 'repo' ? pick.repo : null;
+  const where: AgentWhere | null = teams === null ? null : floating ? (repo ? { teamId: null, repoPath: repo.path } : null) : { teamId: sel };
+  const field = (
+    <>
+      <label className="field"><span>Team</span>
+        <select aria-label="Team" value={sel} onChange={(e) => setChoice(e.target.value)}>
+          {list.map(({ team, depth }) => <option key={team.id} value={team.id}>{'  '.repeat(depth)}{team.name}</option>)}
+          <option value="">Floating (no team, its own folder)</option>
+        </select>
+      </label>
+      {list.length === 0 && teams !== null && <small className="hint">This project has no teams yet. Create a team, or give the agent its own folder.</small>}
+      {floating && <FolderField pick={pick} onPick={setPick} label="The agent's own folder" />}
+      {floating && <small className="hint">A floating agent needs its own git folder, not shared with a team or another agent.</small>}
+    </>
+  );
+  return { where, field };
+}
+
 function AddAgent(props: AddProps) {
   const { templates } = props.state;
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [name, setName] = useState(templates[0]?.name ?? '');
   const { busy, act } = useAction();
+  const place = usePlace(props.project.id);
   return (
     <>
       {templates.length === 0 ? <>
         <p>Your library is empty. Create an agent there first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name))); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined))); }}>
           <label className="field"><span>Agent</span>
             <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Add agent</button></div>
+          {place.field}
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where}>Add agent</button></div>
         </form>
       )}
     </>
@@ -144,7 +186,8 @@ function AddTeam(props: AddProps) {
   const [teamId, setTeamId] = useState(teams[0]?.id ?? '');
   const team = teams.find((t) => t.id === teamId) ?? teams[0];
   const { busy, act } = useAction();
-  const taken = new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
+  const place = usePlace(props.project.id);
+  const taken =new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
   const names = (there: boolean) => (team?.members ?? []).filter((m) => taken.has(m.name.toLowerCase()) === there).map((m) => m.name).join(', ');
   const fresh = names(false);
   const already = names(true);
@@ -154,7 +197,7 @@ function AddTeam(props: AddProps) {
         <p>You have no starter packs yet. Create one in the agent library first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id))[0]!)); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id, place.where ?? undefined))[0]!)); }}>
           <label className="field"><span>Starter pack</span>
             <select value={team.id} onChange={(e) => setTeamId(e.target.value)}>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -162,7 +205,8 @@ function AddTeam(props: AddProps) {
           </label>
           <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this starter pack.' : 'This starter pack has no agents.'}
             {fresh && already && ` Already in this project: ${already}.`}</p>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh}>Add starter pack</button></div>
+          {place.field}
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh || !place.where}>Add starter pack</button></div>
         </form>
       )}
     </>
@@ -172,6 +216,8 @@ function AddTeam(props: AddProps) {
 function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
   const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'identity'>('activity');
   const template = agent.templateConfig;
+  const teams = useOrgTeams(project.id) ?? [];
+  const [moving, setMoving] = useState(false);
   return (
     <section className="pane agent">
       <header>
@@ -179,7 +225,9 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
           <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
           <AgentUsageBar agentId={agent.id} status={agent.status} />
         </div>
-        <small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}</small>
+        <div className="row"><small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}{agent.teamId ? `, team ${teams.find((t) => t.id === agent.teamId)?.name ?? ''}` : ', floating'}</small>
+          <button disabled={agent.status !== 'idle'} title={agent.status === 'idle' ? undefined : 'Stop this agent before moving it'} onClick={() => setMoving(true)}>Move agent…</button></div>
+        {moving && <MoveAgent agent={agent} teams={teams} onClose={() => setMoving(false)} />}
         <div className="tabs" role="tablist">
           {(['activity', 'changes', 'memory', 'identity'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
