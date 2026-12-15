@@ -13,7 +13,7 @@ import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
 import { ProjectFiles } from './project-files';
-import { CreateTeamForm, FolderField, MoveAgent, TeamPane, TeamRow, treeOrder, useOrgTeams } from './org-teams';
+import { CreateTeamForm, FolderField, MoveAgent, TeamDeletedNotice, TeamPane, TeamRow, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder, type Reorder } from './reorder';
 import { Todos } from './todos';
 
@@ -33,7 +33,13 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const teams = orgTeams ?? [];
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
   const teamName = (a: AgentInstance) => (a.teamId ? teams.find((t) => t.id === a.teamId)?.name : 'No team');
-  const agent = isView(selected) || selected?.startsWith('team:') ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
+  // A team selection whose team is gone (or never existed) counts as no selection.
+  const sel = selected?.startsWith('team:') && orgTeams && !teamSel ? undefined : selected;
+  const [skipped, setSkipped] = useState<string[] | null>(null);
+  const [hintTeam, setHintTeam] = useState<string | null>(null);
+  useEffect(() => { if (hintTeam && selected !== `team:${hintTeam}`) setHintTeam(null); }, [selected]);
+  const teamGone = (id: string, skip?: string[]) => { setSelected((s) => (s === `team:${id}` ? undefined : s)); if (skip) setSkipped(skip); };
+  const agent = isView(sel) || sel?.startsWith('team:') ? undefined : agents.find((a) => a.id === sel) ?? agents[0];
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [movingAgent, setMovingAgent] = useState<AgentInstance | null>(null);
   const [addOpts, setAddOpts] = useState<{ tab?: AddTab; teamId?: string; parentId?: string }>({});
@@ -42,8 +48,10 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
     const ids = items.map((a) => a.id);
     return {
       ...reorder, items,
-      move: (id, to) => { const target = ids[to]; if (target !== undefined) reorder.move(id, reorder.items.findIndex((a) => a.id === target)); },
+      move: (id, to) => { const target = ids[to]; if (target !== undefined) reorder.move(id, reorder.items.findIndex((a) => a.id === target), ids); },
       setOver: (o) => { if (!reorder.dragId || ids.includes(reorder.dragId)) reorder.setOver(o); },
+      // A drop counts only when the drag started in this group and the pointer last hovered a row of it.
+      drop: () => { if (reorder.dragId && ids.includes(reorder.dragId) && reorder.over && ids.includes(reorder.over.id)) reorder.drop(ids); else reorder.endDrag(); },
     };
   };
   const row = (a: AgentInstance, group: Reorder<AgentInstance> = reorder) => (
@@ -67,7 +75,8 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
     <div key={t.id}>
       <TeamRow team={t} teams={teams} depth={depth} expanded={!collapsed.has(t.id)} onToggle={() => toggle(t.id)} selected={selected === `team:${t.id}`}
         onSelect={() => setSelected(`team:${t.id}`)} onAddAgent={() => { setAddOpts({ teamId: t.id }); setAdding(true); }}
-        onAddSub={() => { setAddOpts({ tab: 'new', parentId: t.id }); setAdding(true); }} onGone={() => setSelected(undefined)} />
+        onAddSub={() => { setAddOpts({ tab: 'new', parentId: t.id }); setAdding(true); }} onGone={(skip) => teamGone(t.id, skip)}
+        onMoveFirst={() => { setHintTeam(t.id); setSelected(`team:${t.id}`); }} />
       {!collapsed.has(t.id) && <>{group(t.id, depth + 1)}{subtree(t.id, depth + 1)}</>}
     </div>
   ));
@@ -91,7 +100,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
-      {teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={() => setSelected(undefined)} />
+      {teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
         : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
@@ -101,6 +110,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </div>
         </section>
       )}
+      {skipped && <TeamDeletedNotice skipped={skipped} onClose={() => setSkipped(null)} />}
       {adding && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)} {...addOpts}
         onTeamCreated={(t) => { setSelected(`team:${t.id}`); setAdding(false); }}
         onAdded={(a) => { setSelected(a.id); setAdding(false); }} />}

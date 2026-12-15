@@ -36,10 +36,12 @@ const folderOf = (p: FolderPick) => (p.kind === 'repo' ? p.repo.path : p.path);
 /** The server's message for a name that a sibling team already has, in plain words; other messages pass through. */
 const teamProblem = (e: Error) => (/There is already a team named/.test(e.message) ? 'A sibling team already has that name. Choose a different name (teams with the same parent need different names).' : e.message);
 
+const MOVE_HINT = 'Use Move… next to each agent, then delete the team.';
+
 /** One team in the agent column: name (opens the team page), a collapse chevron and a right-click menu. */
-export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSelect, onAddAgent, onAddSub, onGone }: {
+export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSelect, onAddAgent, onAddSub, onGone, onMoveFirst }: {
   team: OrgTeam; teams: OrgTeam[]; depth: number; expanded: boolean; onToggle: () => void; selected: boolean;
-  onSelect: () => void; onAddAgent: () => void; onAddSub: () => void; onGone: () => void;
+  onSelect: () => void; onAddAgent: () => void; onAddSub: () => void; onGone: (skipped?: string[]) => void; onMoveFirst: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<null | 'rename' | 'move' | 'delete'>(null);
@@ -77,7 +79,7 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
       </div>
       {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
       {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
-      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); onGone(); }} onMoveFirst={() => { setDialog(null); onSelect(); }} />}
+      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }} onMoveFirst={() => { setDialog(null); onMoveFirst(); }} />}
     </div>
   );
 }
@@ -170,26 +172,27 @@ function MoveTeam({ team, teams, onClose }: { team: OrgTeam; teams: OrgTeam[]; o
   );
 }
 
-function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; onClose: () => void; onDeleted: () => void; onMoveFirst: () => void }) {
+/** The warning shown after a delete whose cleanup did not finish for some agents. Owned by the Dashboard so it survives the team vanishing. */
+export function TeamDeletedNotice({ skipped, onClose }: { skipped: string[]; onClose: () => void }) {
+  return (
+    <Dialog title="Team deleted" onClose={onClose}>
+      <p>The team and its agents are gone. Cleaning up these agents' working copies did not finish; their records were removed anyway:</p>
+      <ul>{skipped.map((s) => <li key={s}>{s}</li>)}</ul>
+      <div className="actions"><button className="primary" onClick={onClose}>Close</button></div>
+    </Dialog>
+  );
+}
+
+function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; onClose: () => void; onDeleted: (skipped?: string[]) => void; onMoveFirst: () => void }) {
   const preview = useLive(`del:${team.id}`, () => api.previewDeleteOrgTeam(team.id));
   const [typed, setTyped] = useState('');
-  const [done, setDone] = useState<OrgTeamDeletePreview | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     setBusy(true); setProblem('');
-    try { const r = await api.deleteOrgTeam({ id: team.id, confirm: true }); if (r.skipped?.length) setDone(r); else onDeleted(); }
+    try { const r = await api.deleteOrgTeam({ id: team.id, confirm: true }); onDeleted(r.skipped?.length ? r.skipped : undefined); }
     catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
   };
-  if (done) {
-    return (
-      <Dialog title="Team deleted" onClose={onDeleted}>
-        <p>The team and its agents are gone. Cleaning up these agents' working copies did not finish; their records were removed anyway:</p>
-        <ul>{done.skipped!.map((s) => <li key={s}>{s}</li>)}</ul>
-        <div className="actions"><button className="primary" onClick={onDeleted}>Close</button></div>
-      </Dialog>
-    );
-  }
   return (
     <Dialog title={`Delete ${team.name}?`} onClose={onClose}>
       {!preview ? <p className="hint">Loading…</p> : <>
@@ -255,10 +258,11 @@ export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; tea
 }
 
 /** One team: its folder, agents, doc, budget and spending. */
-export function TeamPane({ team, teams, project, state, onSelectAgent, onGone }: { team: OrgTeam; teams: OrgTeam[]; project: Project; state: AppState; onSelectAgent: (id: string) => void; onGone: () => void }) {
+export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, moveHint }: { team: OrgTeam; teams: OrgTeam[]; project: Project; state: AppState; onSelectAgent: (id: string) => void; onGone: (skipped?: string[]) => void; moveHint?: boolean }) {
   const [dialog, setDialog] = useState<null | 'create' | 'rename' | 'move' | 'delete'>(null);
   const [moving, setMoving] = useState<AgentInstance | null>(null);
-  const [hint, setHint] = useState('');
+  const [ownHint, setHint] = useState('');
+  const hint = ownHint || (moveHint ? MOVE_HINT : '');
   const agents = state.agents.filter((a) => a.projectId === project.id && a.teamId === team.id);
   const subs = teams.filter((t) => t.parentTeamId === team.id);
   return (
@@ -290,8 +294,8 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone }:
       {dialog === 'create' && <CreateTeam project={project} teams={teams} parentId={team.id} onClose={() => setDialog(null)} onCreated={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
       {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
-      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={() => { setDialog(null); onGone(); }}
-        onMoveFirst={() => { setDialog(null); setHint('Use Move… next to each agent, then delete the team.'); }} />}
+      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }}
+        onMoveFirst={() => { setDialog(null); setHint(MOVE_HINT); }} />}
       {moving && <MoveAgent agent={moving} teams={teams} onClose={() => setMoving(null)} />}
     </section>
   );
