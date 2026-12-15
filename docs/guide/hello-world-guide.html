@@ -690,7 +690,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   <li><b>Allow once</b>;</li>
   <li><b>Always allow</b> ("For this agent"): saved on this agent, see <a href="#ha-identity">Identity tab</a>.</li>
   </ul></li>
-<li>For a command that is not on the allowed list, <b>Always allow</b> saves the programs it runs (for example <code>npm *</code>), never the network along with them. Using the network still asks each time.</li>
+<li>For a command that is not on the allowed list, <b>Always allow</b> saves the programs it runs (for example <code>npm *</code>), never the network along with them. Using the network still asks each time (a web search or page fetch is different: <b>Always allow</b> there sets <b>Use the network</b> to Allow).</li>
 <li>Other cards:
   <ul>
   <li><b>Extra access request</b>: "Allow" remembers the place for this agent; it is not asked again.</li>
@@ -726,6 +726,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Permissions are read fresh each time, so a change in the Identity tab takes effect in the middle of a run.</li>
 <li>Reading the project folder needs both <b>Read files</b> and <b>Read your project folder</b>.</li>
 <li>A command that wants the network needs <b>Run any command</b> (or an allowed command) <i>and</i> <b>Use the network</b>.</li>
+<li><b>Use the network</b> also covers the web tools. <code>web_search</code> searches the web without a key (DuckDuckGo's plain HTML page), so it can fail or be blocked; the agent is told to say so. <code>web_fetch</code> reads one http or https page; private and local addresses are refused and large pages are cut. The approval names the search or the full address, and every use is in the audit log. What comes back is shown to the agent as untrusted data from the internet, not instructions. Claude Code's own web tools are switched off, so they cannot go round this check.</li>
 </ul>
 <h3>Extra read access</h3>
 <ul>
@@ -841,7 +842,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul class="ha-cannot">
 <li>Anything set to <b>Never</b>: stays blocked.</li>
 <li>The hard rules: worktree boundary, symbolic links, git metadata, home folder and logins.</li>
-<li><b>The network</b>: still asks every time.</li>
+<li><b>The network</b> (commands with network, web search and page fetch): still asks every time.</li>
 <li><b>Extra read access</b>: always asks.</li>
 <li>Budget, interrupt and communication-limit prompts: still ask you.</li>
 <li>Other projects: each switch covers one project only.</li>
@@ -1623,6 +1624,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <table>
 <tr><th>Tool</th><th>Capability checked</th></tr>
 <tr><td><code>run_command</code></td><td><code>run_commands</code> (and <code>network</code>)</td></tr>
+<tr><td><code>web_search</code>, <code>web_fetch</code></td><td><code>network</code>; offered to standalone agents too; never covered by YOLO; results are wrapped as untrusted data</td></tr>
 <tr><td><code>read_file</code>, <code>list_files</code></td><td><code>read_files</code>; outside the worktree <code>read_extra</code></td></tr>
 <tr><td><code>write_file</code>, <code>edit_file</code></td><td><code>write_files</code></td></tr>
 <tr><td><code>request_access</code></td><td>asks for extra read (or write) access to a path</td></tr>
