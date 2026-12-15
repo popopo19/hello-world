@@ -250,9 +250,9 @@ export function createHandlers(app: Orchestrator, opts: {
     todoList: (...a) => store.listTodos(real(todoSchemas.list.parse(a)[0])),
     todoAdd: (...a) => {
       const [r] = todoSchemas.add.parse(a);
-      return thenChanged(store.addTodo(real(r.projectId), r.title, r.details ?? ''));
+      return thenChanged(store.addTodo(real(r.projectId), r.title, r.details ?? '', null, r.subcategory ?? ''));
     },
-    todoEdit: (...a) => { const [r] = todoSchemas.edit.parse(a); return thenChanged(store.editTodo(r.id, r.title, r.details)); },
+    todoEdit: (...a) => { const [r] = todoSchemas.edit.parse(a); return thenChanged(store.editTodo(r.id, r.title, r.details, null, r.subcategory)); },
     todoDelete: (...a) => { const [r] = todoSchemas.delete.parse(a); store.deleteTodo(r.id); opts.changed(); },
     todoReorder: (...a) => { const [r] = todoSchemas.reorder.parse(a); return thenChanged(store.reorderTodos(real(r.projectId), r.ids, r.status ?? 'open')); },
     todoMove: (...a) => { const [r] = todoSchemas.move.parse(a); return thenChanged(store.setTodoStatus(r.id, r.status)); },

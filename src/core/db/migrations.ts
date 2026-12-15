@@ -346,4 +346,8 @@ export const MIGRATIONS: string[] = [
   UPDATE agent_instances SET source_template_id = NULL, source_template_version = NULL, source_template_name = NULL;
   UPDATE agent_instances SET origin_kind = NULL WHERE origin_kind IS NOT NULL AND origin_kind <> 'blank';
   `,
+  // An optional free-text subcategory on each task (set in the window only). Existing tasks get an empty one.
+  `
+  ALTER TABLE todos ADD COLUMN subcategory TEXT NOT NULL DEFAULT '';
+  `,
 ];

@@ -65,6 +65,21 @@ describe('tasks: window API', () => {
     expect((await w.h.todoList(w.project.id)).map((t) => t.done)).toEqual([false, true, true]);
   });
 
+  it('subcategory: optional, trimmed, max 40, kept when left out of an edit, cleared by "", never changed by agent edits', async () => {
+    const w = await world();
+    const a = await w.add('A');
+    expect(a.subcategory).toBe('');
+    const b = await w.h.todoAdd({ projectId: w.project.id, title: 'B', subcategory: '  <b>UI</b>  ' });
+    expect(b.subcategory).toBe('<b>UI</b>');
+    await expect(w.h.todoAdd({ projectId: w.project.id, title: 'C', subcategory: 'x'.repeat(41) })).rejects.toThrow();
+    expect((await w.h.todoAdd({ projectId: w.project.id, title: 'D', subcategory: 'x'.repeat(40) })).subcategory).toHaveLength(40);
+    expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd' })).toMatchObject({ subcategory: '<b>UI</b>' });
+    expect(w.app.store.editTodo(b.id, 'B2', 'd', 'Agent')).toMatchObject({ title: 'B2', subcategory: '<b>UI</b>' });
+    expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'API' })).toMatchObject({ subcategory: 'API' });
+    expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: '' })).toMatchObject({ subcategory: '' });
+    await expect(w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'x'.repeat(41) })).rejects.toThrow();
+  });
+
   it('completes and reopens: reopened goes to the bottom of the open list', async () => {
     const w = await world();
     const a = await w.add('A'); await w.add('B');
