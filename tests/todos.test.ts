@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { access, parsePermissions } from '../src/core/permissions/capabilities';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
 import { quoteForPrompt } from '../src/core/mcp/server';
+import { distinctSubcategories } from '../src/core/todos';
 import { createHandlers } from '../src/main/handlers';
 import { CAPABILITIES } from '../src/shared/types';
 import { perms, setup, withTools } from './helpers';
@@ -78,6 +79,24 @@ describe('tasks: window API', () => {
     expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'API' })).toMatchObject({ subcategory: 'API' });
     expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: '' })).toMatchObject({ subcategory: '' });
     await expect(w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'x'.repeat(41) })).rejects.toThrow();
+  });
+
+  it('distinctSubcategories: de-dupes ignoring case (first spelling kept), sorts, skips empty', () => {
+    expect(distinctSubcategories([])).toEqual([]);
+    expect(distinctSubcategories([{ subcategory: '' }, { subcategory: '  ' }])).toEqual([]);
+    expect(distinctSubcategories(['UI', 'api', 'ui', '', 'API', 'Docs'].map((subcategory) => ({ subcategory })))).toEqual(['api', 'Docs', 'UI']);
+  });
+
+  it('todoSubcategories: per project, strict argument', async () => {
+    const w = await world();
+    const h = w.h as any;
+    await w.h.todoAdd({ projectId: w.project.id, title: 'A', subcategory: 'UI' });
+    await w.h.todoAdd({ projectId: w.project.id, title: 'B', subcategory: 'ui' });
+    await w.h.todoAdd({ projectId: w.project.id, title: 'C', subcategory: 'API' });
+    await w.add('D');
+    expect(await h.todoSubcategories(w.project.id)).toEqual(['API', 'UI']);
+    await expect(h.todoSubcategories()).rejects.toThrow();
+    await expect(h.todoSubcategories(w.project.id, 'x')).rejects.toThrow();
   });
 
   it('completes and reopens: reopened goes to the bottom of the open list', async () => {

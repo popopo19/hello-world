@@ -3,6 +3,7 @@ import type { Project, Todo } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useLive } from '../hooks';
 import { Icon } from './icons';
+import { SubcategoryInput } from './todos';
 
 /** Each column shows this many tasks until "Show more" is used (per column, not saved). Same as the project's Tasks page. */
 const LIMIT = 10;
@@ -93,7 +94,7 @@ function AddTask({ projects, onClose }: { projects: Project[]; onClose: () => vo
         </label>
         <label className="field"><span>Title</span><input required maxLength={200} placeholder="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="field"><span>Details</span><textarea rows={4} maxLength={5000} placeholder="Optional, Markdown" value={details} onChange={(e) => setDetails(e.target.value)} /></label>
-        <label className="field"><span>Subcategory</span><input maxLength={40} placeholder="Optional" value={subcategory} onChange={(e) => setSubcategory(e.target.value)} /></label>
+        <label className="field"><span>Subcategory</span><SubcategoryInput projectId={projectId} placeholder="Optional" value={subcategory} onChange={setSubcategory} /></label>
         <p className="hint">The task starts in Open, at the bottom.</p>
         {error && <p className="warn" role="alert">{error}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !title.trim()}>Add task</button></div>
