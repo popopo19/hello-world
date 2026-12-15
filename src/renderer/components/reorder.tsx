@@ -41,13 +41,15 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
     refocus.current = null;
   });
 
-  const commit = (ids: string[], movedId: string) => {
+  // `group` limits the announced position to one group of rows (ids of that group).
+  const commit = (ids: string[], movedId: string, group?: string[]) => {
     const prev = items.map((a) => a.id);
     if (ids.join() === prev.join()) return;
     const name = items.find((a) => a.id === movedId)?.name ?? '';
+    const within = (list: string[]) => (group ? list.filter((x) => group.includes(x)) : list);
     setOverride(ids);
     setError('');
-    setLive(`${name} moved to position ${ids.indexOf(movedId) + 1} of ${ids.length}`);
+    setLive(`${name} moved to position ${within(ids).indexOf(movedId) + 1} of ${within(ids).length}`);
     const mine = ++latestSave.current;
     save(ids).then(() => {
       if (mine === latestSave.current) { settledSave.current = mine; setSettled(mine); }
@@ -56,27 +58,27 @@ export function useReorder<T extends Named>(projectId: string, incoming: T[], sa
       settledSave.current = mine;
       setOverride(null);
       setError(`Could not save the new order for ${name}. It is back where it was.`);
-      setLive(`Could not save the new order. ${name} is back at position ${prev.indexOf(movedId) + 1} of ${prev.length}`);
+      setLive(`Could not save the new order. ${name} is back at position ${within(prev).indexOf(movedId) + 1} of ${within(prev).length}`);
     });
   };
 
-  const move = (id: string, to: number) => {
+  const move = (id: string, to: number, group?: string[]) => {
     const ids = items.map((a) => a.id);
     const from = ids.indexOf(id);
     if (from < 0 || to < 0 || to >= ids.length || to === from) return;
     ids.splice(to, 0, ...ids.splice(from, 1));
     refocus.current = id;
-    commit(ids, id);
+    commit(ids, id, group);
   };
 
   const endDrag = () => { setDragId(null); setOver(null); setFrozen(null); };
 
-  const drop = () => {
+  const drop = (group?: string[]) => {
     if (dragId && over && over.id !== dragId) {
       const ids = items.map((a) => a.id).filter((id) => id !== dragId);
       const at = ids.indexOf(over.id) + (over.after ? 1 : 0);
       ids.splice(at, 0, dragId);
-      commit(ids, dragId);
+      commit(ids, dragId, group);
     }
     endDrag();
   };

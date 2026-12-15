@@ -130,7 +130,7 @@ try {
     await shot('new-project');
     await button('Create project').click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
-    await button('Add agent/s').click();
+    await button('Add agent/team').click();
     await page.locator('dialog select').first().selectOption({ label: 'Implementer' });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByText('agents/sample/implementer').waitFor();
@@ -229,7 +229,7 @@ try {
     assert.match(git('branch', '--list', 'agents/*'), /implementer/);
   });
   const addAgent = async (name: string) => {
-    await button(/^(\+ )?Add agent\/s$/).first().click();
+    await button(/^(\+ )?Add agent\/team$/).first().click();
     await page.locator('dialog select').first().selectOption({ label: name });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
@@ -532,19 +532,19 @@ try {
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Crew' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
-    await page.locator('.item').nth(2).waitFor();
-    assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
+    await page.locator('[data-testid=agent-row] .item').nth(2).waitFor();
+    assert.deepEqual(await page.locator('[data-testid=agent-row] .item b').allInnerTexts(), ['Helper', 'Implementer', 'Lead']);
   });
   await step('a team is added to a project that already has some of its agents', async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    await button('+ Add agent/s').click();
+    await button('+ Add agent/team').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('tab', { name: 'Starter pack' }).click();
     await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
     await shot('add-team');
     await dialog.getByRole('button', { name: 'Add starter pack' }).click();
     await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
-    await button('+ Add agent/s').click();
+    await button('+ Add agent/team').click();
     await dialog.getByRole('tab', { name: 'Starter pack' }).click();
     await dialog.getByText('already has every agent').waitFor();
     assert.ok(await dialog.getByRole('button', { name: 'Add starter pack' }).isDisabled());
@@ -623,8 +623,8 @@ try {
     await dialog.getByLabel('Starter pack').selectOption({ label: 'Duo' });
     await button('Create project').click();
     await page.getByRole('heading', { name: 'third' }).waitFor();
-    await page.locator('.item').nth(1).waitFor();
-    assert.deepEqual(await page.locator('.item b').allInnerTexts(), ['Scratch', 'Scratch 2']);
+    await page.locator('[data-testid=agent-row] .item').nth(1).waitFor();
+    assert.deepEqual(await page.locator('[data-testid=agent-row] .item b').allInnerTexts(), ['Scratch', 'Scratch 2']);
     await page.locator('.side .nav', { hasText: 'second' }).click();
   });
   await step('an agent that gave out a task hears back, and reports', async () => {
@@ -745,7 +745,7 @@ try {
     // Only the tabs that apply; the project-only parts are absent, not disabled.
     assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Activity', 'Memory', 'Identity']);
     assert.equal(await page.getByRole('tab', { name: 'Changes' }).count(), 0);
-    for (const gone of ['Project', 'Calls', '+ Add agent/s']) assert.equal(await button(gone).count(), 0);
+    for (const gone of ['Project', 'Calls', '+ Add agent/team']) assert.equal(await button(gone).count(), 0);
     // A task that needs approval.
     await send('command');
     await page.locator('.approval').getByText(/Solo is asking to run a command/).waitFor();
@@ -1117,7 +1117,7 @@ async function newProjectTest() {
   assert.ok(fs.existsSync(path.join(fresh, '.git')));
   assert.equal(execFileSync('git', ['-C', fresh, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1');
   // Agents can be added to the fresh repository.
-  await button('Add agent/s').click();
+  await button('Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
@@ -1148,7 +1148,7 @@ async function newProjectTest() {
   await page.getByRole('heading', { name: 'plain-stuff' }).waitFor();
   assert.deepEqual(tracked(plainDir), ['.gitignore', 'readme.txt', 'src/main.txt']);
   assert.equal(fs.readFileSync(path.join(plainDir, '.env'), 'utf8'), 'KEY=secret\n'); // untouched
-  await button('Add agent/s').click();
+  await button('Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
@@ -2586,9 +2586,8 @@ async function projectFilesTest() {
 async function projectBranchesTest() {
   const open = async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    // Branch settings are per team: they are on the team page.
-    await button('Teams').click();
-    await page.getByRole('list', { name: 'Teams' }).getByRole('button', { name: /^sample/ }).click();
+    // Branch settings are per team: clicking the team row's name in the agent column opens the team page.
+    await page.getByLabel('Team sample', { exact: true }).getByText('sample', { exact: true }).first().click();
     await page.getByRole('heading', { name: 'Branches', level: 3 }).waitFor();
   };
   const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();

@@ -20,21 +20,22 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
     return fs.realpathSync(p);
   };
   const [pA, pB, pC, pD] = ['team-a', 'team-b', 'team-c', 'team-d'].map(repoAt) as [string, string, string, string];
-  // Teams are reached from the "Teams" button in the project's agent column (not the sidebar); the Teams view lists the tree.
-  const row = (name: string) => page.getByRole('list', { name: 'Teams' }).locator('li', { has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
-  const showTeams = async () => { await button('Teams').click(); await page.getByRole('heading', { name: 'Teams', level: 2 }).waitFor(); };
-  const openTeam = async (name: string) => { await showTeams(); await row(name).getByRole('button').click(); };
-  const levelOf = async (name: string) => {
-    await showTeams();
-    await row(name).waitFor();
-    return 1 + Math.round(parseInt(await row(name).evaluate((li) => (li as HTMLElement).style.paddingLeft || '0'), 10) / 18);
+  // Teams are a tree in the project's agent column: each team row has the aria-label "Team <name>"; clicking its name opens the team page
+  // in the main pane; the row's context menu (right-click) has Settings, Rename, Move, Add agent here, Add sub-team and Delete.
+  const row = (name: string) => page.getByLabel(`Team ${name}`, { exact: true });
+  const nameOf = (name: string) => row(name).getByText(name, { exact: true }).first();
+  const openTeam = async (name: string) => { await nameOf(name).click(); await page.locator('.team-page').waitFor(); };
+  const menu = async (name: string, item: string | RegExp) => { await row(name).click({ button: 'right' }); await page.getByRole('menuitem', { name: item }).click(); };
+  const xOf = async (name: string) => (await nameOf(name).boundingBox())!.x;
+  // Depth is shown by indentation: a sub-team's name starts further right than its parent's; top-level teams line up.
+  const waitNested = async (child: string, parent: string, nested = true) => {
+    await row(child).waitFor();
+    for (let i = 0; i < 50; i++) { if (((await xOf(child)) > (await xOf(parent)) + 1) === nested) return; await page.waitForTimeout(100); }
+    assert.equal((await xOf(child)) > (await xOf(parent)) + 1, nested, `${child} nested under ${parent}`);
   };
-  const waitLevel = async (name: string, n: number) => {
-    for (let i = 0; i < 50; i++) { if (await levelOf(name) === n) return; await page.waitForTimeout(100); }
-    assert.equal(await levelOf(name), n);
-  };
-  const createTeam = async (trigger: Locator, name: string, folder: string, parent?: string) => {
-    await trigger.click();
+  const addMenu = async (tab: string) => { await button(/^(\+ )?Add agent\/team$/).first().click(); await dialog.getByRole('tab', { name: tab }).click(); };
+  const createTeam = async (open: () => Promise<void>, name: string, folder: string, parent?: string) => {
+    await open();
     await dialog.getByLabel('Team name').fill(name);
     if (parent) await dialog.getByLabel('Parent team').selectOption({ label: parent });
     pickNext(folder);
@@ -49,26 +50,35 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByLabel('Folder name').fill('orgs');
   await button('Create project').click();
   await page.getByRole('heading', { name: 'orgs', level: 1 }).waitFor();
-  await button('Add agent/s').click();
+  await button(/^(\+ )?Add agent\/team$/).first().click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
+  assert.equal(await dialog.getByLabel('Team', { exact: true }).evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'orgs');
   await dialog.getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
-  // The sidebar has no team tree; the agent column is one flat list and each row names its team.
+  // The agent column is a tree: the team row "Team orgs" with the agent below it. There is no Teams button or page.
+  await row('orgs').waitFor();
+  assert.equal(await button('Teams').count(), 0);
   assert.equal(await page.locator('.side [role=tree], .side .team-tree').count(), 0);
-  await page.locator('.list .item', { hasText: 'Newcomer' }).getByText('orgs').waitFor();
+  assert.ok((await page.locator('.item', { hasText: 'Newcomer' }).first().boundingBox())!.x > (await page.getByRole('button', { name: 'Collapse orgs', exact: true }).boundingBox())!.x);
+  // Toggle: collapsing the team hides its agents; expanding shows them again.
+  await page.getByRole('button', { name: 'Collapse orgs', exact: true }).click();
+  await page.locator('.item', { hasText: 'Newcomer' }).first().waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Expand orgs', exact: true }).click();
+  await page.locator('.item', { hasText: 'Newcomer' }).first().waitFor();
 
-  // Create a top-level team: the folder comes from the picker; a plain (non-git) folder is refused in the dialog.
-  assert.equal(await levelOf('orgs'), 1);
-  let d = await createTeam(page.locator('.pane').getByRole('button', { name: 'Create team' }), 'Alpha', pA);
+  // Create a top-level team from the Add agent/team dialog's "New team" tab: the folder comes from the picker; a plain (non-git) folder is refused.
+  let d = await createTeam(() => addMenu('New team'), 'Alpha', pA);
+  assert.equal(await dialog.getByLabel('Parent team').evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'Top level');
   await dialog.getByLabel('Default branch').waitFor();
   await d.getByRole('button', { name: 'Create team' }).click();
+  await row('Alpha').waitFor();
+  await waitNested('Alpha', 'orgs', false);
+  await openTeam('Alpha');
   await page.getByRole('heading', { name: 'Alpha', level: 2 }).waitFor();
   await page.locator('.team-page code', { hasText: pA }).waitFor();
-  assert.equal(await levelOf('Alpha'), 1);
-  await openTeam('Alpha');
 
-  // Nest: Add sub-team starts with Alpha as the parent. The same folder twice is refused with the reason shown.
-  await button('Add sub-team').click();
+  // Nest: "Add sub-team" in the team row's menu starts with Alpha as the parent. The same folder twice is refused with the reason shown.
+  await menu('Alpha', 'Add sub-team');
   await dialog.getByLabel('Team name').fill('Beta');
   assert.equal(await dialog.getByLabel('Parent team').evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'Alpha');
   pickNext(pA);
@@ -81,15 +91,14 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByText(pB).waitFor();
   await d.getByRole('button', { name: 'Create team' }).click();
   await dialog.waitFor({ state: 'detached' });
-  await waitLevel('Beta', 2);
+  await waitNested('Beta', 'Alpha');
   await openTeam('Alpha');
 
   // Move: Gamma starts top level, then moves under Alpha. It keeps its folder. A team cannot be moved under itself or its sub-teams.
-  d = await createTeam(page.locator('.pane').getByRole('button', { name: 'Add sub-team' }), 'Gamma', pC);
-  await d.getByLabel('Parent team').selectOption({ label: 'None (top level)' });
+  d = await createTeam(() => menu('Alpha', 'Add sub-team'), 'Gamma', pC);
+  await d.getByLabel('Parent team').selectOption({ label: 'Top level' });
   await d.getByRole('button', { name: 'Create team' }).click();
-  await page.getByRole('heading', { name: 'Alpha', level: 2 }).waitFor(); // creating a sub-team keeps the page
-  await waitLevel('Gamma', 1);
+  await waitNested('Gamma', 'Alpha', false);
   await openTeam('Gamma');
   await page.getByRole('heading', { name: 'Gamma', level: 2 }).waitFor();
   await button('Move team…').click();
@@ -98,7 +107,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('button', { name: 'Move team' }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.locator('.team-page code', { hasText: pC }).waitFor();
-  await waitLevel('Gamma', 2);
+  await waitNested('Gamma', 'Alpha');
   await openTeam('Gamma');
   await openTeam('Alpha');
   await button('Move team…').click();
@@ -114,7 +123,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByLabel('Team name').fill('Delta');
   await dialog.getByRole('button', { name: 'Rename' }).click();
   await dialog.waitFor({ state: 'detached' });
-  await waitLevel('Delta', 2);
+  await waitNested('Delta', 'Alpha');
   await openTeam('Delta');
   await page.getByRole('heading', { name: 'Delta', level: 2 }).waitFor();
 
@@ -149,8 +158,12 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.waitFor({ state: 'detached' });
   await page.getByText(/, team Alpha/).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Floating agents' }).count() + await page.locator('.side-head', { hasText: 'Floating agents' }).count(), 0);
+  // The row's menu also has "Move to team".
+  await page.locator('.item', { hasText: 'Newcomer' }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to team' }).waitFor();
+  await page.keyboard.press('Escape');
   await button('Move agent…').click();
-  await dialog.getByLabel('Move to').selectOption({ label: 'Floating (no team, its own folder)' });
+  await dialog.getByLabel('Move to').selectOption({ label: 'No team' });
   assert.equal(await dialog.getByRole('button', { name: 'Move agent' }).isDisabled(), true); // needs its own folder first
   pickNext(pD);
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
@@ -158,7 +171,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('button', { name: 'Move agent' }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText(/, floating/).waitFor();
-  await page.locator('.list .item', { hasText: 'Newcomer' }).getByText('No team').waitFor();
+  await page.locator('.agent-tree .no-team').getByText('No team', { exact: true }).waitFor(); // the agent now sits under the "No team" row
   // Reach: Team by default; saved on this agent only.
   await page.getByRole('tab', { name: 'Identity' }).click();
   const reach = page.getByLabel('Reach', { exact: true });
@@ -204,7 +217,6 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await del.getByLabel(/Type the team name/).fill('Alpha');
   await go.click();
   await del.waitFor({ state: 'detached' });
-  await page.getByRole('heading', { name: 'Teams', level: 2 }).waitFor();
   await row('Alpha').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.list .item', { hasText: 'Newcomer' }).count(), 0);
   assert.ok(fs.existsSync(path.join(pA, 'f.txt')) && fs.existsSync(path.join(pB, 'f.txt'))); // folders on disk are never deleted
@@ -215,10 +227,9 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByLabel(/Type the team name/).fill('orgs');
   await dialog.getByRole('button', { name: 'Delete team and agents' }).click();
   await dialog.waitFor({ state: 'detached' });
-  await page.getByRole('heading', { name: 'No teams yet' }).waitFor();
-  await page.locator('.pane').getByRole('button', { name: 'Create team' }).waitFor();
+  await row('orgs').waitFor({ state: 'detached' });
   // With no teams the Add dialog only offers a floating agent with its own folder (none chosen yet, so Add is off).
-  await button('+ Add agent/s').click();
+  await button(/^(\+ )?Add agent\/team$/).first().click();
   await dialog.getByText(/has no teams yet/).waitFor();
   await dialog.getByRole('button', { name: 'Choose folder…' }).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Add agent', exact: true }).isDisabled(), true);
@@ -227,7 +238,8 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   const plainFolder = path.join(dir, 'plain-not-git');
   fs.mkdirSync(plainFolder, { recursive: true });
   pickNext(plainFolder);
-  await page.locator('.pane').getByRole('button', { name: 'Create team' }).click();
+  await button(/^(\+ )?Add agent\/team$/).first().click();
+  await dialog.getByRole('tab', { name: 'New team' }).click();
   await dialog.getByLabel('Team name').fill('Again');
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
   await dialog.getByRole('alert').getByText(/not a git repository/).waitFor();

@@ -14,7 +14,7 @@ export async function projectDeleteTest(page: Page, newLoc: string, button: (n: 
   await button('Create project').click();
   await page.getByRole('heading', { name: 'doomed' }).waitFor();
   const repo = path.join(newLoc, 'doomed');
-  await button('Add agent/s').click();
+  await button('Add agent/team').click();
   await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
