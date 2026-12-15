@@ -6,6 +6,7 @@ import type {
   PermissionSet, Project, ProjectFileInfo, Todo, TodoColumn, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
+import { slugify, type RepoView } from './workspace/git';
 
 type Row = Record<string, any>;
 
@@ -141,21 +142,52 @@ export class Store {
   rootTeamId(projectId: string): string | null {
     return this.one('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL ORDER BY created_at, id LIMIT 1', projectId)?.id ?? null;
   }
-  /** Keeps the root team mirroring the project's folder and default branch (projects.repo_path stays the source of truth). */
-  syncRootTeam(projectId: string): void {
-    const p = this.getProject(projectId);
-    const root = this.rootTeamId(projectId);
-    if (root) this.exec('UPDATE org_teams SET repo_path = ?, default_branch = ? WHERE id = ?', p.repoPath, p.defaultBranch, root);
+  // (There is no syncRootTeam any more: nothing ever changes projects.repo_path after creation, and from Phase 2 on the team row is the
+  // only source for a team's folder and branch. projects.repo_path / default_branch are the legacy values the root team started from.)
+  /** Branch settings of a team (protected extra branches and pre-approved merge targets). */
+  setTeamBranchSettings(teamId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): void {
+    this.exec('UPDATE org_teams SET protected_branches = ?, merge_targets = ? WHERE id = ?',
+      JSON.stringify(s.protectedBranches), JSON.stringify(s.mergeTargets), teamId);
   }
+  /** The project-level call used by the window today: it edits the root team's settings (the project's old values if it has no team). */
   setBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): void {
+    const root = this.rootTeamId(projectId);
+    if (root) return this.setTeamBranchSettings(root, s);
     this.exec('UPDATE projects SET protected_branches = ?, merge_targets = ? WHERE id = ?',
       JSON.stringify(s.protectedBranches), JSON.stringify(s.mergeTargets), projectId);
   }
+  /** The project with its root team's branch settings (the project's own old values when it has no team). */
   getProject(id: string): Project {
     const r = this.one('SELECT * FROM projects WHERE id = ?', id);
     if (!r) throw new Error(`No such project: ${id}`);
+    const root = this.rootTeamId(id);
+    const t = root ? this.one('SELECT protected_branches, merge_targets FROM org_teams WHERE id = ?', root) : undefined;
     return { id, name: r.name, slug: r.slug, repoPath: r.repo_path, defaultBranch: r.default_branch, budgetUsd: JSON.parse(r.budget).usd ?? null,
-      protectedBranches: JSON.parse(r.protected_branches ?? '[]'), mergeTargets: JSON.parse(r.merge_targets ?? '[]') };
+      protectedBranches: JSON.parse((t ?? r).protected_branches ?? '[]'), mergeTargets: JSON.parse((t ?? r).merge_targets ?? '[]') };
+  }
+  /** One team as a repository view: its folder, default branch and branch settings. */
+  repoForTeam(teamId: string): RepoView {
+    const t = this.one('SELECT * FROM org_teams WHERE id = ?', teamId);
+    if (!t) throw new Error('That team does not exist.');
+    const p = this.getProject(t.project_id);
+    return { ...p, repoPath: t.repo_path, defaultBranch: t.default_branch, teamId, protectedBranches: JSON.parse(t.protected_branches ?? '[]'),
+      mergeTargets: JSON.parse(t.merge_targets ?? '[]'), ...(teamId === this.rootTeamId(t.project_id) ? {} : { teamSlug: slugify(t.name) }) };
+  }
+  /**
+   * THE resolver: the repository (folder, default branch, branch settings) a project agent works against. A team agent: its team's.
+   * A floating agent: its own repository (no branch settings: nothing is pre-approved or extra-protected there).
+   * Standalone agents have none and throw. Read fresh on every call, so a change in the window applies in the middle of a run.
+   */
+  repoFor(i: Pick<AgentInstance, 'id'> | string): RepoView {
+    const id = typeof i === 'string' ? i : i.id;
+    const r = this.one('SELECT project_id, team_id, repo_path, repo_default_branch, folder_kind FROM agent_instances WHERE id = ?', id);
+    if (!r) throw new Error(`No such agent: ${id}`);
+    if (r.folder_kind) throw new Error('A standalone agent has no repository.');
+    if (r.team_id) return this.repoForTeam(r.team_id);
+    const p = this.getProject(r.project_id);
+    // Floating: its own repository. (A project agent with neither, from before teams, falls back to the project's folder.)
+    if (r.repo_path) return { ...p, repoPath: r.repo_path, defaultBranch: r.repo_default_branch ?? p.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] };
+    return { ...p, teamId: null };
   }
   projectSlugs(): string[] {
     return this.all('SELECT slug FROM projects').map((r) => r.slug);
@@ -163,15 +195,25 @@ export class Store {
 
   // Instances
   /** `origin` defaults to the library template the agent points at. Team members and blank agents pass their own. */
-  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides' | 'templateConfig' | 'templatePermissions'>, origin?: InstanceOrigin): AgentInstance {
+  /** `i.teamId`: the team (omitted: the root team; null: a floating agent, which needs `i.repoPath` and `repoBranch` for its own repository). */
+  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides' | 'templateConfig' | 'templatePermissions'>, origin?: InstanceOrigin, repoBranch?: string): AgentInstance {
     const id = randomUUID();
     const overrides: PermissionSet = { modes: {}, commands: [] };
+    const teamId = i.teamId === undefined ? this.rootTeamId(i.projectId) : i.teamId;
+    if (teamId === null && !i.repoPath) throw new Error('An agent needs a team or its own repository.');
     this.exec(
-      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position, team_id)
-       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL), ?)`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId, this.rootTeamId(i.projectId));
+      `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position, team_id, repo_path, repo_default_branch)
+       VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL), ?,?,?)`,
+      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId, teamId,
+      teamId === null ? i.repoPath ?? null : null, teamId === null ? repoBranch ?? null : null);
     this.setOrigin(id, origin ?? this.libraryOrigin(i.templateId));
     return this.getInstance(id);
+  }
+
+  /** Points an agent at a new team (or its own repo, when teamId is null) and a new worktree and branch, in one write. */
+  relocateInstance(id: string, to: { teamId: string | null; repoPath: string | null; repoBranch: string | null; worktreePath: string; gitDir: string; branch: string }): void {
+    this.exec('UPDATE agent_instances SET team_id = ?, repo_path = ?, repo_default_branch = ?, worktree_path = ?, git_dir = ?, branch = ? WHERE id = ?',
+      to.teamId, to.teamId === null ? to.repoPath : null, to.teamId === null ? to.repoBranch : null, to.worktreePath, to.gitDir, to.branch, id);
   }
 
   // Identity: where an agent came from, and its own copy of the settings. Window-only; nothing in mcp/ may call these.

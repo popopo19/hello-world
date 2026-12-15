@@ -131,7 +131,7 @@ try {
     await button('Create project').click();
     await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
     await button('Add agent/s').click();
-    await page.locator('dialog select').selectOption({ label: 'Implementer' });
+    await page.locator('dialog select').first().selectOption({ label: 'Implementer' });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByText('agents/sample/implementer').waitFor();
   });
@@ -230,7 +230,7 @@ try {
   });
   const addAgent = async (name: string) => {
     await button(/^(\+ )?Add agent\/s$/).first().click();
-    await page.locator('dialog select').selectOption({ label: name });
+    await page.locator('dialog select').first().selectOption({ label: name });
     await page.getByRole('dialog').getByRole('button', { name: 'Add agent' }).click();
     await page.getByRole('heading', { name, level: 2 }).waitFor();
   };
@@ -1073,6 +1073,7 @@ try {
   await step('project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload', projectBranchesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);
+  await step('a second repository: a team on it gets the moved agent a fresh worktree there, the old branch is gone and the first repo is untouched', secondRepoTest);
   await step('library: export an agent and a team to a file, import with a preview, rename/skip on a name clash, a bad file is refused', () => transferTest(page, path.join(dir, 'data'), button));
   await step('delete a project: Danger zone dialog lists what goes and what stays, needs the typed name, repo folder stays, back on the Dashboard', () => projectDeleteTest(page, newLoc, button));
   await step('organization teams: create, nest, collapse, rename, move (keeps folder), team doc and budget, move an agent (team, floating, back), reach selector, delete cascade dialog, empty state', () => orgTeamsTest(page, dir, path.join(dir, 'data'), newLoc, button));
@@ -1117,7 +1118,7 @@ async function newProjectTest() {
   assert.equal(execFileSync('git', ['-C', fresh, 'rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim(), '1');
   // Agents can be added to the fresh repository.
   await button('Add agent/s').click();
-  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
   // The same folder name again is refused, and nothing in it changes.
@@ -1148,7 +1149,7 @@ async function newProjectTest() {
   assert.deepEqual(tracked(plainDir), ['.gitignore', 'readme.txt', 'src/main.txt']);
   assert.equal(fs.readFileSync(path.join(plainDir, '.env'), 'utf8'), 'KEY=secret\n'); // untouched
   await button('Add agent/s').click();
-  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await page.getByRole('dialog').getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
   // The same folder is now a project's, so it cannot be started again.
@@ -1168,6 +1169,45 @@ async function newProjectTest() {
   await dialog.getByLabel('Name').fill('repo-again');
   await button('Create project').click();
   await page.getByRole('heading', { name: 'repo-again' }).waitFor();
+}
+
+// ---- Per-team folders (Phase 2): a second repository, through the window's own calls (no team screen exists yet) ----
+async function secondRepoTest() {
+  const second = path.join(dir, 'second-repo');
+  fs.mkdirSync(second);
+  const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', '-C', cwd, ...a], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(second, 's.txt'), 's\n');
+  g(second, 'init', '-q', '-b', 'main'); g(second, 'add', '-A'); g(second, 'commit', '-qm', 'init');
+  const fresh = path.join(newLoc, 'fresh-start');
+  const invoke = (method: string, ...args: unknown[]) =>
+    page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]) as Promise<{ ok: boolean; value?: any; error?: string }>;
+  const state = (await invoke('getState')).value;
+  const project = state.projects.find((p: any) => p.name === 'fresh-start');
+  const agent = state.agents.find((a: any) => a.projectId === project.id && a.name === 'Newcomer');
+  const before = g(fresh, 'branch', '--list', 'agents/*');
+  assert.ok(before.includes(agent.branch), `old branch in the first repo: ${before}`);
+  fs.writeFileSync(path.join(dir, 'data', 'next-team-folder.txt'), second);
+  const picked = await invoke('pickTeamFolder');
+  assert.ok(picked.ok, picked.error);
+  fs.rmSync(path.join(dir, 'data', 'next-team-folder.txt'));
+  const team = await invoke('createOrgTeam', { projectId: project.id, parentTeamId: null, name: 'Second', repoPath: second });
+  assert.ok(team.ok, team.error);
+  const preview = await invoke('previewMoveAgent', agent.id);
+  assert.ok(preview.ok, preview.error);
+  assert.deepEqual(Object.keys(preview.value).sort(), ['ahead', 'dirty']);
+  assert.equal((await invoke('moveAgentToTeam', { instanceId: agent.id, teamId: team.value.id, confirmLoss: false })).ok, false, 'confirmLoss must be true or absent');
+  assert.equal((await invoke('addAgent', project.id, 'x', 'Nobody', { teamId: null })).ok, false, 'a floating agent needs a picked folder');
+  const moved = await invoke('moveAgentToTeam', { instanceId: agent.id, teamId: team.value.id });
+  assert.ok(moved.ok, moved.error);
+  const after = (await invoke('getState')).value.agents.find((a: any) => a.id === agent.id);
+  assert.equal(after.teamId, team.value.id);
+  assert.equal(after.branch, 'agents/fresh-start/second.t/newcomer');
+  // The new worktree belongs to the second repository; the first one lost the agent's branch and kept its files.
+  assert.equal(fs.realpathSync(path.resolve(after.worktreePath, g(after.worktreePath, 'rev-parse', '--git-common-dir'))), fs.realpathSync(path.join(second, '.git')));
+  assert.ok(g(second, 'branch', '--list', 'agents/*').includes(after.branch));
+  assert.equal(g(fresh, 'branch', '--list', 'agents/*'), '');
+  assert.ok(fs.existsSync(path.join(fresh, '.git')));
+  assert.ok(!fs.existsSync(agent.worktreePath), 'the old worktree is gone');
 }
 
 // ---- Ollama (scripted fake: FRIENDSHIP_FAKE_OLLAMA=1, no network, no processes) ----
@@ -2532,7 +2572,8 @@ async function projectFilesTest() {
 async function projectBranchesTest() {
   const open = async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
-    await button('Project').click();
+    // Branch settings are per team: they are on the team page.
+    await page.getByRole('button', { name: 'Team sample', exact: true }).click();
     await page.getByRole('heading', { name: 'Branches', level: 3 }).waitFor();
   };
   const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();

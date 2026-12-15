@@ -7,14 +7,15 @@ import { Icon } from './icons';
 /** The two per-project branch lists. The calls are typed here so this file does not depend on the order in which the API change lands. */
 interface BranchSettings { builtIn: string[]; protectedBranches: string[]; mergeTargets: string[]; branches: string[] }
 interface BranchApi {
-  projectBranchSettings(projectId: string): Promise<BranchSettings>;
-  setProjectBranchSettings(projectId: string, v: { protectedBranches: string[]; mergeTargets: string[] }): Promise<void>;
+  projectBranchSettings(projectId: string, teamId?: string): Promise<BranchSettings>;
+  setProjectBranchSettings(projectId: string, v: { protectedBranches: string[]; mergeTargets: string[] }, teamId?: string): Promise<void>;
 }
 const branchApi = api as unknown as BranchApi;
 
-export function ProjectBranches({ project }: { project: Project }) {
+/** The branch lists of one team's folder (shown on the team page). */
+export function ProjectBranches({ project, teamId }: { project: Project; teamId: string }) {
   const [tick, setTick] = useState(0);
-  const data = useLive(`${project.id}:branches:${tick}`, () => branchApi.projectBranchSettings(project.id));
+  const data = useLive(`${project.id}:${teamId}:branches:${tick}`, () => branchApi.projectBranchSettings(project.id, teamId));
   const { busy, act } = useAction();
   const [error, setError] = useState('');
   const [prot, setProt] = useState('');
@@ -22,7 +23,7 @@ export function ProjectBranches({ project }: { project: Project }) {
 
   const save = (next: { protectedBranches: string[]; mergeTargets: string[] }, done?: () => void) => act(async () => {
     setError('');
-    try { await branchApi.setProjectBranchSettings(project.id, next); done?.(); }
+    try { await branchApi.setProjectBranchSettings(project.id, next, teamId); done?.(); }
     catch (err) { setError((err as Error).message); }
     finally { setTick((n) => n + 1); }
   });
@@ -31,9 +32,9 @@ export function ProjectBranches({ project }: { project: Project }) {
   const add = (list: string[], name: string) => (list.includes(name) ? list : [...list, name]);
 
   return (
-    <section className="pbranches" aria-labelledby={`branches-h-${project.id}`}>
+    <section className="pbranches" aria-labelledby={`branches-h-${teamId}`}>
       <div>
-        <h3 id={`branches-h-${project.id}`}>Branches</h3>
+        <h3 id={`branches-h-${teamId}`}>Branches</h3>
         <p className="hint">An agent with the Merge permission can merge its finished work into a branch listed under “Pre-approved merge targets” without asking you. Every other merge into an existing branch asks you each time. Protected branches are never merge targets. The main branch is never touched this way: merging into main works as before.</p>
         {error && <p role="alert" className="wrap error-text" data-testid="branches-error">{error}</p>}
 

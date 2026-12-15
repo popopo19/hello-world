@@ -4,6 +4,7 @@ import type { AgentInstance, FolderPick, OrgTeam, OrgTeamDeletePreview, Project 
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
 import { Markdown } from './markdown';
+import { ProjectBranches } from './project-branches';
 
 /** A project's teams, kept up to date. null while loading. */
 export const useOrgTeams = (projectId: string) => useLive(`teams:${projectId}`, () => api.listOrgTeams(projectId));
@@ -87,7 +88,7 @@ export function TeamsView({ project, state, teams, onOpen }: { project: Project;
 }
 
 /** Asks for the folder with the native picker; only a git folder with commits can be a team's. */
-function FolderField({ pick, onPick, label = 'Folder' }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string }) {
+export function FolderField({ pick, onPick, label = 'Folder' }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string }) {
   const { busy, act } = useAction();
   return (
     <div className="field"><span>{label}</span>
@@ -218,6 +219,8 @@ export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; tea
   const [problem, setProblem] = useState('');
   const [loss, setLoss] = useState(false);
   const [busy, setBusy] = useState(false);
+  const preview = useLive(`move-preview:${agent.id}`, () => api.previewMoveAgent(agent.id));
+  const atRisk = !!preview && (preview.ahead > 0 || preview.dirty);
   const floating = to === '';
   const repo = pick?.kind === 'repo' ? pick.repo : null;
   const go = async (confirmLoss: boolean) => {
@@ -238,11 +241,12 @@ export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; tea
         </label>
         {floating && <FolderField pick={pick} onPick={(p) => { setPick(p); setProblem(''); }} label="The agent's own folder" />}
         {floating && <small className="hint">A floating agent needs its own git folder, not shared with a team or another agent.</small>}
+        {atRisk && <p className="warn" role="status">{[preview!.ahead > 0 && `${preview!.ahead} commit${preview!.ahead === 1 ? '' : 's'} not yet merged`, preview!.dirty && 'uncommitted changes'].filter(Boolean).join(' and ')} on this agent's branch would be lost: moving gives it a fresh branch and removes the old one. Merge or copy the work first, or choose Move anyway.</p>}
         {problem && <p className="warn" role="alert">{problem}</p>}
         <div className="actions">
           <button type="button" onClick={onClose}>Cancel</button>
-          {loss && <button type="button" className="danger" disabled={busy} onClick={() => void go(true)}>Move anyway</button>}
-          <button className="primary" disabled={busy || to === (agent.teamId ?? '') && !floating || (floating && !repo)}>Move agent</button>
+          {(loss || atRisk) && <button type="button" className="danger" disabled={busy || (floating && !repo) || (to === (agent.teamId ?? '') && !floating)} onClick={() => void go(true)}>Move anyway</button>}
+          <button className="primary" disabled={busy || atRisk || to === (agent.teamId ?? '') && !floating || (floating && !repo)}>Move agent</button>
         </div>
       </form>
     </Dialog>
@@ -278,6 +282,7 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone }:
           </div>
         ))}
         {subs.length > 0 && <><h3>Sub-teams</h3><p className="hint">{subs.map((s) => s.name).join(', ')}</p></>}
+        <ProjectBranches project={project} teamId={team.id} />
         <TeamDoc team={team} teams={teams} />
         <TeamBudget team={team} />
       </div>

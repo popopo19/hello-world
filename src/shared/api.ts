@@ -7,6 +7,9 @@ import type {
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
 } from './types';
 
+/** Where a new agent works: a team, or floating with its own folder (chosen with pickTeamFolder). */
+export type AgentWhere = { teamId: string } | { teamId: null; repoPath: string };
+
 export interface AppState {
   templates: AgentTemplate[];
   teams: Team[];
@@ -39,14 +42,15 @@ export interface Api {
   createProjectInNewFolder(name: string, location: string, folderName: string): Project;
   /** Runs git init if needed and commits the folder's files (skipping secret-looking ones). confirm must be true: the window asks first. */
   createProjectFromPlainFolder(name: string, folder: string, confirm: true): StartedProject;
-  addAgent(projectId: string, templateId: string, name: string): AgentInstance;
+  /** where: a team of the project, or floating with its own folder (repoPath from pickTeamFolder). Absent = the first top-level team; a project with no teams then refuses ("no teams yet"). */
+  addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere): AgentInstance;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;
   /** Starter pack: saves a copy named "<name> copy" with independent members and returns it. */
   duplicateTeam(id: string): Team;
   /** Adds a starter pack's agents. Returns the agents it added. */
-  addTeam(projectId: string, teamId: string): AgentInstance[];
+  addTeam(projectId: string, teamId: string, where?: AgentWhere): AgentInstance[];
   deleteAgent(agentId: string, discardUncommitted: boolean): void;
   // Organization teams (window only: no agent tool, MCP call or standalone agent reaches these; all are audit-logged).
   /** A project's teams, parents before children. */
@@ -64,6 +68,8 @@ export interface Api {
   deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview>;
   /** teamId null = floating (needs its own repoPath, from pickTeamFolder). Refused while the agent runs. Returns the agent with its new teamId / repoPath. */
   moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string; confirmLoss?: true }): Promise<AgentInstance>;
+  /** Read-only: what moving this agent would discard (commits not yet merged, uncommitted files). moveAgentToTeam refuses with a message about the loss unless confirmLoss is true. */
+  previewMoveAgent(instanceId: string): { ahead: number; dirty: boolean };
   /** A team's spending (it and its sub-teams) against its budget slice. Read-only. */
   orgTeamUsage(id: string): OrgTeamUsage;
   /** usd null = no budget. A slice above the parent's only warns (`warning`); spending is still capped by the parent. */
@@ -142,8 +148,9 @@ export interface Api {
   agentUsage(agentId: string): AgentUsage;
   setProjectBudget(projectId: string, usd: number | null): void;
   /** Window-only. builtIn = always protected (main, master, the default branch); branches = local branches to pick from (no agent branches, built-in or protected ones). */
-  projectBranchSettings(projectId: string): Promise<{ builtIn: string[]; protectedBranches: string[]; mergeTargets: string[]; branches: string[] }>;
-  setProjectBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): Promise<void>;
+  /** teamId: that team's settings (default: the project's first top-level team). */
+  projectBranchSettings(projectId: string, teamId?: string): Promise<{ builtIn: string[]; protectedBranches: string[]; mergeTargets: string[]; branches: string[] }>;
+  setProjectBranchSettings(projectId: string, s: { protectedBranches: string[]; mergeTargets: string[] }, teamId?: string): Promise<void>;
   runtimes(): RuntimeInfo[];
   getSettings(): SettingsView;
   saveSettings(settings: Settings): void;

@@ -13,16 +13,18 @@ export type Capability = (typeof CAPABILITIES)[number];
 export type AccessMode = 'allow' | 'ask' | 'deny';
 
 /** A capability that is not mentioned is not granted: using it asks the user. */
-/** Who an agent may ask or hand tasks to: its own team, also sibling and sub-teams, or any agent in the project. */
-export type Reach = 'team' | 'siblings' | 'org';
 export interface PermissionSet {
-  /** How far the agent's calls reach. Absent = 'team'. For an override, absent = as the template says. */
-  reach?: Reach;
   /** allow = granted. deny = blocked without asking. Absent = ask the user, or for an override, as the template says. */
   modes: Partial<Record<Capability, AccessMode>>;
   /** Commands that may run without the blanket run_commands grant. See commands.ts. */
   commands: string[];
+  /** Which agents it may call or read (see calls.ts). Absent = 'team'. */
+  reach?: Reach;
 }
+/** team = its own team only; siblings = also its sub-teams and sibling teams; org = any agent in the project. */
+export type Reach = 'team' | 'siblings' | 'org';
+export const REACHES: readonly Reach[] = ['team', 'siblings', 'org'];
+export const reachOf = (p: PermissionSet): Reach => p.reach ?? 'team';
 
 export interface BudgetLimits { perTaskUsd?: number; perProjectUsd?: number }
 

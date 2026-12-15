@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AppState } from '../../shared/api';
-import type { AgentInstance, AgentTemplate, Project } from '../../shared/types';
+import type { AgentWhere, AppState } from '../../shared/api';
+import type { AgentInstance, AgentTemplate, FolderPick, Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
 import { STATUS } from '../labels';
@@ -13,7 +13,7 @@ import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
 import { ProjectFiles } from './project-files';
-import { MoveAgent, TeamPane, TeamsView, useOrgTeams } from './org-teams';
+import { FolderField, MoveAgent, TeamPane, TeamsView, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder } from './reorder';
 import { Todos } from './todos';
 
@@ -76,13 +76,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </div>
         </section>
       )}
-      {adding && noTeams && (
-        <Dialog title="Add agent/s" onClose={() => setAdding(false)}>
-          <p>This project has no teams, so there is nowhere to add an agent. Create a team first. An agent can later be made floating (with its own repository) from its team's page.</p>
-          <div className="actions"><button onClick={() => setAdding(false)}>Cancel</button><button className="primary" onClick={() => { setAdding(false); setSelected('teams'); }}>Go to Teams</button></div>
-        </Dialog>
-      )}
-      {adding && !noTeams && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)}
+      {adding && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)}
         onAdded={(a) => { setSelected(a.id); setAdding(false); }} />}
     </main>
   );
@@ -134,25 +128,53 @@ function AddDialog(props: AddProps) {
   );
 }
 
+/** Where the new agent(s) work: one of the project's teams, or floating with their own folder. `where` is null until it is complete. */
+function usePlace(projectId: string) {
+  const teams = useOrgTeams(projectId);
+  const [choice, setChoice] = useState<string | null>(null); // team id, '' = floating, null = the first team
+  const [pick, setPick] = useState<FolderPick | null>(null);
+  const list = treeOrder(teams ?? []);
+  const sel = choice ?? list[0]?.team.id ?? '';
+  const floating = sel === '';
+  const repo = pick?.kind === 'repo' ? pick.repo : null;
+  const where: AgentWhere | null = teams === null ? null : floating ? (repo ? { teamId: null, repoPath: repo.path } : null) : { teamId: sel };
+  const field = (
+    <>
+      <label className="field"><span>Team</span>
+        <select aria-label="Team" value={sel} onChange={(e) => setChoice(e.target.value)}>
+          {list.map(({ team, depth }) => <option key={team.id} value={team.id}>{'  '.repeat(depth)}{team.name}</option>)}
+          <option value="">Floating (no team, its own folder)</option>
+        </select>
+      </label>
+      {list.length === 0 && teams !== null && <small className="hint">This project has no teams yet. Create a team, or give the agent its own folder.</small>}
+      {floating && <FolderField pick={pick} onPick={setPick} label="The agent's own folder" />}
+      {floating && <small className="hint">A floating agent needs its own git folder, not shared with a team or another agent.</small>}
+    </>
+  );
+  return { where, field };
+}
+
 function AddAgent(props: AddProps) {
   const { templates } = props.state;
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [name, setName] = useState(templates[0]?.name ?? '');
   const { busy, act } = useAction();
+  const place = usePlace(props.project.id);
   return (
     <>
       {templates.length === 0 ? <>
         <p>Your library is empty. Create an agent there first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name))); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined))); }}>
           <label className="field"><span>Agent</span>
             <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim()}>Add agent</button></div>
+          {place.field}
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where}>Add agent</button></div>
         </form>
       )}
     </>
@@ -164,7 +186,8 @@ function AddTeam(props: AddProps) {
   const [teamId, setTeamId] = useState(teams[0]?.id ?? '');
   const team = teams.find((t) => t.id === teamId) ?? teams[0];
   const { busy, act } = useAction();
-  const taken = new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
+  const place = usePlace(props.project.id);
+  const taken =new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
   const names = (there: boolean) => (team?.members ?? []).filter((m) => taken.has(m.name.toLowerCase()) === there).map((m) => m.name).join(', ');
   const fresh = names(false);
   const already = names(true);
@@ -174,7 +197,7 @@ function AddTeam(props: AddProps) {
         <p>You have no starter packs yet. Create one in the agent library first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id))[0]!)); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded((await api.addTeam(props.project.id, team.id, place.where ?? undefined))[0]!)); }}>
           <label className="field"><span>Starter pack</span>
             <select value={team.id} onChange={(e) => setTeamId(e.target.value)}>
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -182,7 +205,8 @@ function AddTeam(props: AddProps) {
           </label>
           <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this starter pack.' : 'This starter pack has no agents.'}
             {fresh && already && ` Already in this project: ${already}.`}</p>
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh}>Add starter pack</button></div>
+          {place.field}
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh || !place.where}>Add starter pack</button></div>
         </form>
       )}
     </>

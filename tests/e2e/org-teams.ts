@@ -40,7 +40,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await button('Create project').click();
   await page.getByRole('heading', { name: 'orgs', level: 1 }).waitFor();
   await button('Add agent/s').click();
-  await page.locator('dialog select').selectOption({ label: 'Newcomer' });
+  await page.locator('dialog select').first().selectOption({ label: 'Newcomer' });
   await dialog.getByRole('button', { name: 'Add agent', exact: true }).click();
   await page.locator('.item b', { hasText: 'Newcomer' }).waitFor();
   await node('orgs').waitFor();
@@ -219,9 +219,12 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   }
   await page.getByRole('heading', { name: 'No teams yet' }).waitFor();
   await page.locator('.pane').getByRole('button', { name: 'Create team' }).waitFor();
-  await button('Add agent/s').click();
-  await dialog.getByText(/has no teams/).waitFor();
-  await dialog.getByRole('button', { name: 'Go to Teams' }).click();
+  // With no teams the Add dialog only offers a floating agent with its own folder (none chosen yet, so Add is off).
+  await button('+ Add agent/s').click();
+  await dialog.getByText(/has no teams yet/).waitFor();
+  await dialog.getByRole('button', { name: 'Choose folder…' }).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Add agent', exact: true }).isDisabled(), true);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
   pickNext(newLoc); // a folder that is not a git repository
   await page.locator('.pane').getByRole('button', { name: 'Create team' }).click();
   await dialog.getByLabel('Team name').fill('Again');
