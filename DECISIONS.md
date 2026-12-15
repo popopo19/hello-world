@@ -18,7 +18,7 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **One audit row per action**, written by the core (`org-teams.ts`); the orchestrator adds none.
 
 ## Organization teams, Phase 3: reach (2026-12-14)
-- **`reach?: 'team' | 'siblings' | 'org'` lives inside `PermissionSet`** (absent = team), strict in `permissionSchema`; an override's reach wins over the template's. No migration (permissions are JSON). `transfer.ts` export still copies only modes and commands, so reach is not exported yet.
+- **`reach?: 'team' | 'siblings' | 'org'` lives inside `PermissionSet`** (absent = team), strict in `permissionSchema`; an override's reach wins over the template's. No migration (permissions are JSON). Reach is not transitive-safe by design: a team-reach agent can ask an org-reach agent, which then calls anything in its own reach (the callee's reach never blocks, the caller's decides).
 - **Siblings does not include a sibling team's descendants**, only its own agents. For a floating agent, siblings = team (other floating agents only). Deep sub-teams of the caller's own team count.
 - **One check, `inReach` in `calls.ts`**, behind `Calls.reachable` / `findReachable`. It governs `ask_agent`, `assign_task`, `list_agents`, the teammates prompt, and any tool naming another agent's branch (`read_agent_work`, `update_branch`, `merge_branch` agent/source). `get_task_status` still only answers for the caller's own tasks.
 - **Out of reach looks the same as missing**: one message, no names leaked. Calls stay text only; the existing approval flow, depth limit and budgets apply across teams.
