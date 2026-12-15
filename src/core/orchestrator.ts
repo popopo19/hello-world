@@ -448,6 +448,16 @@ export class Orchestrator extends EventEmitter<Events> {
     return this.orgTeams.previewMoveAgent(instanceId);
   }
   private async assessMove(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
+    const loss = await this.assessTracked(instanceId);
+    // Gitignored files (.env, build output) are removed with the worktree too, and `status` does not show them.
+    const instance = this.projectAgent(instanceId);
+    if (!loss.dirty && fs.existsSync(instance.worktreePath)) {
+      const n = await this.workspaces.ignoredCount(instance).catch((e) => { throw new Error(`Cannot tell whether ${instance.name} has ignored files, so it was not moved: ${(e as Error).message}`); });
+      if (n > 0) return { ...loss, dirty: true };
+    }
+    return loss;
+  }
+  private async assessTracked(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
     const instance = this.projectAgent(instanceId);
     const view = this.store.repoFor(instance);
     try { return await this.workspaces.progress(view, instance); } catch (e) {
