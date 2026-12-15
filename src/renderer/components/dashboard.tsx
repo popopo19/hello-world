@@ -32,7 +32,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const orgTeams = useOrgTeams(project.id);
   const teams = orgTeams ?? [];
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
-  const teamName = (a: AgentInstance) => (teams.length > 1 ? teams.find((t) => t.id === a.teamId)?.name : undefined);
+  const teamName = (a: AgentInstance) => (a.teamId ? teams.find((t) => t.id === a.teamId)?.name : 'No team');
   const agent = isView(selected) || selected?.startsWith('team:') ? undefined : agents.find((a) => a.id === selected) ?? agents[0];
   const row = (a: AgentInstance) => (
     <ReorderRow key={a.id} r={reorder} agent={a}>
@@ -45,7 +45,6 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} />
     </ReorderRow>
   );
-  const floating = reorder.items.filter((a) => !a.teamId);
   const noTeams = orgTeams !== null && orgTeams.length === 0;
   return (
     <main className="split">
@@ -53,17 +52,14 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <h1 className="clip">{project.name}</h1>
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
-        <div className="side-head">Agents</div>
-        {reorder.items.filter((a) => a.teamId).map(row)}
+        <div className="agents-head"><div className="side-head">Agents</div>
+          <button className="nav" aria-current={selected === 'teams'} onClick={() => setSelected('teams')}><span className="lab"><Icon name="teams" />Teams</span></button></div>
+        {reorder.items.map(row)}
         <ReorderStatus r={reorder} />
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         <button className="nav quiet" onClick={() => setAdding(true)}>+ Add agent/s</button>
-        {floating.length > 0 && <>
-          <div className="side-head">Floating agents</div>
-          {floating.map(row)}
-        </>}
         <div className="side-head">Project</div>
-        {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
+        {(Object.keys(VIEWS) as View[]).filter((v) => v !== 'teams').map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
       </section>
       {selected === 'teams' || (noTeams && !agent && !isView(selected)) ? <TeamsView project={project} state={state} teams={teams} onOpen={(id) => setSelected(`team:${id}`)} />
         : teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={() => setSelected('teams')} />

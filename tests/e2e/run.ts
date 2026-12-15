@@ -2573,7 +2573,8 @@ async function projectBranchesTest() {
   const open = async () => {
     await page.locator('.side .nav', { hasText: 'sample' }).click();
     // Branch settings are per team: they are on the team page.
-    await page.getByRole('button', { name: 'Team sample', exact: true }).click();
+    await button('Teams').click();
+    await page.getByRole('list', { name: 'Teams' }).getByRole('button', { name: /^sample/ }).click();
     await page.getByRole('heading', { name: 'Branches', level: 3 }).waitFor();
   };
   const texts = (id: string) => page.locator(`[data-testid=${id}] b`).allInnerTexts();

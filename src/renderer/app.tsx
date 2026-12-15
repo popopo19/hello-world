@@ -1,5 +1,4 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { SidebarTeams, useOrgTeams } from './components/org-teams';
 import type { AppState } from '../shared/api';
 import type { StandaloneAgent } from '../shared/types';
 import { api, onEvent } from './client';
@@ -18,12 +17,6 @@ import { applyTheme } from './theme';
 
 /** The first letter shown in the rail for a project or standalone agent. */
 const initial = (name: string) => (Array.from(name.trim())[0] ?? '?').toUpperCase();
-
-/** The open project's teams under its name in the side panel. Hidden when it has none. */
-function ProjectTeams({ projectId, current, onOpen }: { projectId: string; current?: string; onOpen: (id: string) => void }) {
-  const teams = useOrgTeams(projectId);
-  return teams && teams.length > 0 ? <SidebarTeams teams={teams} current={current} onOpen={onOpen} /> : null;
-}
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -108,7 +101,6 @@ export function App() {
                   <span className="clip project">{p.name}</span>
                   {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
                 </button>
-                {p.id === page && !collapsed && <ProjectTeams projectId={p.id} current={focus?.agentId.startsWith('team:') ? focus.agentId.slice(5) : undefined} onOpen={(id) => show(p.id, `team:${id}`)} />}
               </Fragment>
             );
           })}
