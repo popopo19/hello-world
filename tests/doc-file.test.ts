@@ -43,7 +43,18 @@ describe('.friendship/PROJECT.md', () => {
     const { app, project, repo } = await setup();
     await app.syncDoc(project.id);
     fs.writeFileSync(path.join(repo, FILE), 'from file\n');
-    await app.docFile.resolve(project.id, 'file');
+    fs.writeFileSync(path.join(repo, FILE), 'shown\n');
+    app.store.setDoc(project.id, '# App\n', 'User', 'edit');
+    const shown = await app.syncDoc(project.id);
+    expect(shown?.fileHash).toBeTruthy();
+    // the file changes after the user was shown it: refused, nothing taken
+    fs.writeFileSync(path.join(repo, FILE), 'swapped\n');
+    await expect(app.docFile.resolve(project.id, 'file', shown!.fileHash)).rejects.toThrow(/changed since/);
+    await expect(app.docFile.resolve(project.id, 'file')).rejects.toThrow(/changed since/);
+    expect(app.store.getDoc(project.id)).toBe('# App\n');
+    fs.writeFileSync(path.join(repo, FILE), 'from file\n');
+    const again = await app.syncDoc(project.id);
+    await app.docFile.resolve(project.id, 'file', again!.fileHash);
     expect(app.store.getDoc(project.id)).toBe('from file\n');
     expect(app.store.docRevisions(project.id)[0]).toMatchObject({ author: 'User' });
     expect((await app.syncDoc(project.id))?.state).toBe('synced');

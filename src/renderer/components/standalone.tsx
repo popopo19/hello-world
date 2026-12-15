@@ -73,7 +73,6 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
   const [tab, setTab] = useState<'activity' | 'memory' | 'identity'>('activity');
   const [deleting, setDeleting] = useState(false);
   const instance = asInstance(agent);
-  const template = state.templates.find((t) => t.id === agent.templateId);
   return (
     <main className="split one">
       <section className="pane agent" aria-label={`Standalone agent ${agent.name}`}>
@@ -82,7 +81,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             <div className="row"><h2 className="clip">{agent.name}</h2><span className="status" data-status={agent.status}>{STATUS[agent.status]}</span></div>
             <AgentUsageBar agentId={agent.id} status={agent.status} />
           </div>
-          <small className="clip" title={agent.folderLabel}>{folderText(agent)}{agent.blank ? ', Blank agent' : template && `, ${template.name} v${template.version}, ${template.model}`}</small>
+          <small className="clip" title={agent.folderLabel}>{folderText(agent)}{agent.blank ? ', Blank agent' : ''}</small>
           <div className="row">
             <StandaloneYoloSwitch agent={agent} on={yolo} />
             <button className="danger" disabled={agent.status !== 'idle'} onClick={() => setDeleting(true)}>Delete agent…</button>

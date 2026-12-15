@@ -323,9 +323,9 @@ export class Orchestrator extends EventEmitter<Events> {
     if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
     return { view: this.store.repoForTeam(teamId), floating: false };
   }
-  private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>, origin?: { kind: 'team' }): AgentInstance {
+  private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>): AgentInstance {
     return this.store.createInstance({ projectId, templateId, name, ...tree, teamId: place.view.teamId, ...(place.floating ? { repoPath: place.view.repoPath } : {}) },
-      origin, place.floating ? place.view.defaultBranch : undefined);
+      place.floating ? place.view.defaultBranch : undefined);
   }
 
   async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace): Promise<AgentInstance> {
@@ -358,7 +358,7 @@ export class Orchestrator extends EventEmitter<Events> {
       const tree = await this.workspaces.create(place.view, name);
       try {
         const template = this.store.createTemplate(config, true);
-        return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
+        return this.createPlaced(projectId, template.id, name, place, tree);
       } catch (e) {
         await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
         throw e;
@@ -382,33 +382,10 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Removes an agent from the library. Projects must stop using it first. */
   deleteTemplate(id: string): void {
     this.store.requireTemplate(id);
-    const { using } = this.templateUsage(id);
-    if (using.length) throw new Error(`Remove it from its projects first: ${using.join(', ')}.`);
     const name = this.store.getTemplate(id).name;
-    const { agents } = this.templateUsage(id);
-    // (counted before archiving: templateUsage refuses a deleted one)
     this.store.archiveTemplate(id);
     this.store.audit({ instanceId: '', runId: null, action: `delete library agent: ${name}`, outcome: 'allowed',
-      detail: `By the user. Agents made from it (${agents}) and team members were not changed.` });
-  }
-
-  /**
-   * Read-only, for the delete dialog. `agents`: project and standalone agents recorded as made from this library agent.
-   * `using`: those still pointing at it directly (these block the delete). `unknownOrigin`: older agents whose origin was never
-   * recorded, so they may or may not have come from it. Team members keep no link to the library, so they cannot be counted.
-   */
-  templateUsage(id: string): { agents: number; using: string[]; unknownOrigin: number } {
-    this.store.requireTemplate(id);
-    let agents = 0;
-    let unknownOrigin = 0;
-    const using: string[] = [];
-    for (const i of [...this.store.listInstances(), ...this.store.listStandalone()]) {
-      const o = this.store.getOrigin(i.id);
-      if (o.kind === 'library' && o.templateId === id) agents++;
-      if (o.kind === null) unknownOrigin++;
-      if (i.templateId === id) using.push(i.folderKind ? `${i.name} (standalone)` : `${i.name} in ${this.store.getProject(i.projectId).name}`);
-    }
-    return { agents, using, unknownOrigin };
+      detail: 'By the user. Agents already added to projects and starter pack members are independent copies and were not changed.' });
   }
 
   // Organization teams. Window only; each change is audit-logged (names and counts, never file contents). Folders on disk are never deleted.
@@ -578,7 +555,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   listStandalone(): StandaloneAgent[] {
     return this.store.listStandalone().map((i) => ({
-      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.getOrigin(i.id).kind === 'blank', status: i.status, folderKind: i.folderKind!,
+      id: i.id, name: i.name, templateId: i.templateId, blank: this.store.isBlank(i.id), status: i.status, folderKind: i.folderKind!,
       folderLabel: i.folderKind === 'private' ? 'App-managed private folder' : i.worktreePath, createdAt: this.store.createdAt(i.id),
       overrides: i.overrides, templatePermissions: this.store.getTemplate(i.templateId).permissions,
     }));
@@ -848,7 +825,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!make) throw new Error(`Unknown runtime: ${template.runtime}`);
     const caps = make().capabilities();
     if (caps.providers !== 'any' && !caps.providers.includes(template.provider)) {
-      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent library.`);
+      throw new Error(`${caps.label} cannot use models from ${template.provider}. Change the provider in the agent's Identity tab.`);
     }
     const p = effectivePermissions(template.permissions, instance.overrides);
     const lacking = caps.requires.filter((c) => access(p, c) !== 'allow');

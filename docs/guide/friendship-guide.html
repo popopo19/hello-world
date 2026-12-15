@@ -212,7 +212,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Add a project three ways: a new folder (the app creates it and runs <code>git init</code>), an existing folder with no git (after a confirmation, <code>git init</code> and a first commit; secret-looking and ignored files are skipped and listed), or an existing git repo. Nothing is ever deleted.</li>
 <li>One "Add agent/team" button, with an Agents tab, a Starter pack tab and a New team tab. A starter pack member is an independent copy of a template.</li>
-<li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions, origin; reset to template).</li>
+<li>Each agent has tabs: <b>Activity</b> (chat and events), <b>Changes</b> (commit, merge, update from main), <b>Memory</b>, <b>Identity</b> (name, instructions, runtime, model, budget, permissions).</li>
 <li>Project-wide views: <b>Calls</b> (agents asking each other questions and handing out tasks), <b>Tasks</b> (Open, In progress, Completed), <b>Files</b> (user-added copies agents may read or write if allowed), <b>Project</b> (sections: Project doc, as rendered Markdown with Edit for the raw editor, and Branches, with protected branches and pre-approved merge targets).</li>
 <li>Reorder agents by dragging a row or Alt+Up/Down. Right-click, the ContextMenu key or Shift+F10 opens a menu with Delete and "Move to team".</li>
 <li>The chat, calls and project doc use the full window width.</li>
@@ -450,7 +450,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>The app creates the agent's own <b>branch</b> and its own <b>worktree</b> (its own copy of the code). Agents never share a worktree.</li>
 <li>The branch and worktree are made in the repository of the agent's <b>team</b> (a floating agent uses its own repository). Branches, merges, Changes and "update from main" all work against that repository and its default branch, so two teams with separate repositories can run agents side by side. A project with no team needs a team (or the agent's own repository) before an agent can be added.</li>
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
-<li>This agent <b>follows the library template</b>: when you save a new version of the template, it applies to this agent from its next run. It stops following once you edit the agent on its Identity tab or approve an "Always allow" for it (see <a href="#ha-identity">Identity tab</a>).</li>
+<li>The agent is an <b>independent copy</b>: name, description, instructions, runtime, model, budget and permissions are copied at that moment and nothing is read from the library afterwards. Later library edits never change it, and editing it (see <a href="#ha-identity">Identity tab</a>) never touches the library.</li>
 <li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
 </ul>
 <h3>Starter pack tab: a whole starter pack at once</h3>
@@ -481,18 +481,16 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-small" x="120" y="62" text-anchor="middle">versions: v1, v2, v3…</text>
 <rect class="f-box" x="280" y="20" width="200" height="60" rx="6"/>
 <text class="f-text" x="380" y="44" text-anchor="middle">Agents tab</text>
-<text class="f-small" x="380" y="62" text-anchor="middle">agent follows the template</text>
+<text class="f-small" x="380" y="62" text-anchor="middle">copies the template once</text>
 <rect class="f-ok" x="540" y="20" width="200" height="60" rx="6"/>
 <text class="f-text" x="640" y="44" text-anchor="middle">Project agent</text>
 <text class="f-small" x="640" y="62" text-anchor="middle">own branch + worktree</text>
 <path class="f-line" d="M220,50 H280" marker-end="url(#ha-m2)"/>
 <path class="f-line" d="M480,50 H540" marker-end="url(#ha-m2)"/>
 <rect class="f-bad" x="540" y="130" width="200" height="60" rx="6"/>
-<text class="f-text" x="640" y="154" text-anchor="middle">Own hidden copy</text>
-<text class="f-small" x="640" y="172" text-anchor="middle">stops following the library</text>
+<text class="f-text" x="640" y="154" text-anchor="middle">No link to the library</text>
+<text class="f-small" x="640" y="172" text-anchor="middle">edits never cross either way</text>
 <path class="f-line" d="M640,80 V130" marker-end="url(#ha-m2)"/>
-<text class="f-small" x="650" y="108">first edit in Identity, or</text>
-<text class="f-small" x="650" y="120">first "Always allow"</text>
 <rect class="f-fill" x="20" y="250" width="200" height="60" rx="6"/>
 <text class="f-text" x="120" y="274" text-anchor="middle">Starter pack (in the library)</text>
 <text class="f-small" x="120" y="292" text-anchor="middle">members = independent copies</text>
@@ -507,7 +505,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-small" x="130" y="215">Add an agent</text>
 <text class="f-small" x="130" y="227">(copy of a template)</text>
 </svg>
-<figcaption>Agents added one by one follow their library template until they are changed; starter pack members are copies from the start.</figcaption>
+<figcaption>Every agent added to a project is an independent copy made at that moment, whether added one by one or from a starter pack.</figcaption>
 </figure>
 </section>
 
@@ -516,13 +514,13 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>The <b>library</b> holds <b>agent templates</b>: name, description, instructions, runtime, provider, model, expected minutes, task budget and permissions.</li>
 <li>Saving a template creates a new version (<b>Save as v2</b>, v3…). A <b>Version history</b> list loads an earlier version into the form.</li>
-<li>"Saving applies to this agent in every project, from its next run": project agents that still follow the template get the new version.</li>
+<li>Saving a template changes only the library. Agents already in projects or standalone are independent copies and are never changed by it, and editing them never changes the library.</li>
 <li><b>Export…</b> and <b>Import…</b> (top of the library list) save the agent or starter pack on screen to a JSON file, and read one back. A file holds only name, description, instructions, runtime, provider, model, time estimate, budget limits and permissions: never keys, memory, run history, project paths, extra read access or ids. Import first shows what would be created (names, permissions, instruction length, runtime and model) and saves nothing until you confirm; if the name is taken you rename it (default "&lt;name&gt; imported") or skip, and nothing is overwritten. Files over 1 MB, with unknown fields or more than 20 starter pack members are refused. Imports are new library agents (or a new starter pack of independent copies), never added to a project. Window only; agents cannot reach it.</li>
 <li><b>Duplicate</b> makes a copy of the saved template and opens it.
   <ul>
   <li>If the form has unsaved edits, a dialog "Discard your unsaved changes?" asks first; it duplicates the <i>saved</i> version, not your edits.</li>
   </ul></li>
-<li><b>Delete agent…</b> is refused while a project or standalone agent still uses the template directly; the dialog lists those agents and tells you to remove them on their Identity tab first. Otherwise the dialog says how many project and standalone agents were made from it (older agents with no recorded origin may not be counted; starter pack members keep no link, so they are not counted), and that those agents and starter pack members are independent copies: not deleted or changed, but Reset to template is disabled for them and their origin says the library agent was deleted. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or starter packs. Deleting a starter pack likewise leaves every agent in projects and the library untouched.</li>
+<li><b>Delete agent…</b> asks for confirmation and removes only the library entry. The library keeps no record of which agents were made from it, so the dialog gives no count; agents in projects and starter pack members are independent copies and are not deleted or changed. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or starter packs. Deleting a starter pack likewise leaves every agent in projects and the library untouched.</li>
 <li>A built-in-runtime agent cannot be saved with a model that does not support tools (<b>Save</b> is disabled while that is true).</li>
 <li>Starter packs live in the library too (see <a href="#ha-agents-teams">Adding agents and starter packs</a>). A saved starter pack's form has a <b>Duplicate</b> button: it saves a copy named "&lt;name&gt; copy" (then "copy 2"…), with every member an independent copy, and opens it so you can rename it. The original is untouched. With unsaved edits it asks "Discard your unsaved changes?" first and copies the saved starter pack.</li>
 </ul>
@@ -533,7 +531,6 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Every project agent and every standalone agent has an <b>Identity</b> tab. It is where one agent is edited. The permissions are part of it (there is no separate Permissions tab).</p>
 <h3>What it shows and edits</h3>
 <ul>
-<li><b>Template</b>: notes on where the agent came from: a library agent (name and version, and whether the library one has changed since), "Starter-pack-only", "Blank", or "Origin unknown" for older agents. It also says whether the agent still uses the library agent directly.</li>
 <li><b>Instructions</b>, as saved, rendered as Markdown.</li>
 <li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>.</li>
 <li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
@@ -543,18 +540,15 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Saving</h3>
 <ul>
 <li><b>Save</b> stores the change on this agent only, never in the library.</li>
-<li>The first save on an agent that follows a library template moves it onto its <b>own hidden copy</b>: it stops following library edits.</li>
+<li>Every agent is already its own independent copy, so there is no "first save" step and no link to the library to break.</li>
 <li>Changes take effect on the next run, <b>except permissions, which apply at once</b>, even while the agent works.</li>
 <li>If the agent is running, the tab says its current run keeps the other settings it started with.</li>
 <li>For the built-in runtime, a model without tool support blocks Save.</li>
 </ul>
-<h3>Reset to template…</h3>
+<h3>Independent of the library</h3>
 <ul>
-<li>Opens a dialog listing every field that will change (before → after).</li>
-<li>It copies the library template's settings onto this agent. <b>Permissions and allowed commands are replaced</b>, so anything you added or approved for this agent is lost.</li>
-<li><b>Extra read access is kept.</b></li>
-<li>The library template is not changed.</li>
-<li>The button is disabled, with the reason shown, when there is nothing to reset to: the template is gone, the agent was made Blank, came from a starter pack, has an unknown origin, still uses the library settings, or already matches them.</li>
+<li>The tab shows no template origin and has no reset button: the agent keeps no link to the library agent it was copied from.</li>
+<li>Agents that were linked to a library template in older versions were converted in place; their identity and permissions were kept exactly.</li>
 </ul>
 <h3>Permissions inside the tab</h3>
 <table>
@@ -567,12 +561,12 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Permissions are grouped: Files and commands, Git, Other agents, Memory, Project. "Nothing is allowed until you allow it."</li>
 <li>The <b>Search permissions</b> box only filters the list (Esc clears it). Saving keeps rows hidden by the filter.</li>
 <li>Under "Run any command" set to Ask me, the commands box lets listed commands run without asking (one per line; end a line with <code>*</code> to allow plain arguments).</li>
-<li>When you press <b>Always allow</b> on an approval, the permission is saved on this agent. That also moves it onto its own copy, detaching it from the library template (the approval card warns about this).</li>
+<li>When you press <b>Always allow</b> on an approval, the permission is saved on this agent. The library is never changed.</li>
 </ul>
 <h3>Window-only</h3>
 <ul>
-<li>Editing and resetting identity exist only as window calls. No agent tool can change or revert an agent's own identity or permissions.</li>
-<li>YOLO has no effect on it. Edits and resets go in the audit log (instructions are logged by length only).</li>
+<li>Editing identity exists only as a window call. No agent tool can change an agent's own identity or permissions.</li>
+<li>YOLO has no effect on it. Edits go in the audit log (instructions are logged by length only).</li>
 </ul>
 </section>
 
@@ -958,7 +952,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Editing: text box, an optional "Reason for the change", <b>Save doc</b>. If someone changed the doc while you edited, you see a warning and can <b>Load latest</b>.</li>
 <li>Agents change it with <code>update_project_doc</code> (permission "Edit the project doc"): Design and Context are replaced, Decisions are only added to (what, who, date, why). A reason is required.</li>
 <li><b>History</b> lists every change with its author; <b>Restore this version</b> loads one into the editor.</li>
-<li>The app keeps a copy of the doc at <code>.friendship/PROJECT.md</code> in the project's own folder (the root team's repository; other teams' repositories do not get it). The database stays the truth. The copy is written <b>uncommitted</b> (the Project tab says so) and the app never commits it by itself. It is rewritten when the doc changes, but only while the file is untouched since the app last wrote it. If you edit the file, or a merge changes it, the tab shows <b>File changed outside the app</b> and writes nothing until you press <b>Use file</b> or <b>Keep app version</b>. Nothing in agent worktrees or branches is ever read as the doc.</li>
+<li>The app keeps a copy of the doc at <code>.friendship/PROJECT.md</code> in the project's own folder (the root team's repository; other teams' repositories do not get it). The database stays the truth. The copy is written <b>uncommitted</b> (the Project tab says so) and the app never commits it by itself. It is rewritten when the doc changes, but only while the file is untouched since the app last wrote it. If you edit the file, or a merge changes it, the tab shows <b>File changed outside the app</b> and writes nothing until you press <b>Use file</b> or <b>Keep app version</b>. <b>Use file</b> takes only the content the tab showed you; if the file changed since, it refuses and asks you to look again. The <b>Commit to main</b> button first asks you to confirm, with the whole doc text shown (agents may have written it). Nothing in agent worktrees or branches is ever read as the doc.</li>
 <li><b>Commit to &lt;default branch&gt; as .friendship/PROJECT.md</b> saves the doc into the repository.</li>
 <li>Standalone agents have no doc.</li>
 </ul>

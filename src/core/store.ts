@@ -11,7 +11,6 @@ import { slugify, type RepoView } from './workspace/git';
 type Row = Record<string, any>;
 
 /** Where an agent came from: a library template (and its version and name then), a team's own settings, or nothing (blank). */
-export interface InstanceOrigin { kind: 'library' | 'team' | 'blank'; templateId?: string; version?: number; name?: string }
 
 /** Most to-dos (open and completed together) one project can hold. */
 export const MAX_TODOS = 500;
@@ -112,8 +111,7 @@ export class Store {
    *  A blank agent passes the config for its own hidden template instead of a library template's id. */
   createStandalone(i: { id: string; templateId: string | { blank: TemplateConfig }; name: string; folder: string; folderKind: FolderKind }): AgentInstance {
     return this.transaction(() => {
-      const templateId = typeof i.templateId === 'string' ? i.templateId : this.createTemplate(i.templateId.blank, true).id;
-      const origin: InstanceOrigin = typeof i.templateId === 'string' ? this.libraryOrigin(i.templateId) : { kind: 'blank' };
+      const templateId = typeof i.templateId === 'string' ? this.ownCopy(i.templateId) : this.createTemplate(i.templateId.blank, true).id;
       const projectId = randomUUID();
       this.exec(`INSERT INTO projects (id, name, slug, repo_path, default_branch, standalone, created_at) VALUES (?,?,?,'','',1,?)`,
         projectId, i.name, `standalone-${projectId}`, Date.now());
@@ -122,7 +120,7 @@ export class Store {
       this.exec(
         `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, folder_kind, created_at)
          VALUES (?,?,?,?,?,'','',?,?,?)`, id, projectId, templateId, i.name, i.folder, JSON.stringify(overrides), i.folderKind, Date.now());
-      this.setOrigin(id, origin);
+      if (typeof i.templateId !== 'string') this.exec(`UPDATE agent_instances SET origin_kind = 'blank' WHERE id = ?`, id);
       return this.getInstance(id);
     });
   }
@@ -201,19 +199,19 @@ export class Store {
   }
 
   // Instances
-  /** `origin` defaults to the library template the agent points at. Team members and blank agents pass their own. */
+  /** `i.templateId`: a library template (copied now; the agent keeps no link) or an already-private config. */
   /** `i.teamId`: the team (omitted: the root team; null: a floating agent, which needs `i.repoPath` and `repoBranch` for its own repository). */
-  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides' | 'templateConfig' | 'templatePermissions'>, origin?: InstanceOrigin, repoBranch?: string): AgentInstance {
+  createInstance(i: Omit<AgentInstance, 'id' | 'status' | 'overrides' | 'templateConfig' | 'templatePermissions'>, repoBranch?: string): AgentInstance {
     const id = randomUUID();
+    const templateId = this.ownCopy(i.templateId);
     const overrides: PermissionSet = { modes: {}, commands: [] };
     const teamId = i.teamId === undefined ? this.rootTeamId(i.projectId) : i.teamId;
     if (teamId === null && !i.repoPath) throw new Error('An agent needs a team or its own repository.');
     this.exec(
       `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position, team_id, repo_path, repo_default_branch)
        VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL), ?,?,?)`,
-      id, i.projectId, i.templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId, teamId,
+      id, i.projectId, templateId, i.name, i.worktreePath, i.gitDir, i.branch, JSON.stringify(overrides), Date.now(), i.projectId, teamId,
       teamId === null ? i.repoPath ?? null : null, teamId === null ? repoBranch ?? null : null);
-    this.setOrigin(id, origin ?? this.libraryOrigin(i.templateId));
     return this.getInstance(id);
   }
 
@@ -223,41 +221,26 @@ export class Store {
       to.teamId, to.teamId === null ? to.repoPath : null, to.teamId === null ? to.repoBranch : null, to.worktreePath, to.gitDir, to.branch, id);
   }
 
-  // Identity: where an agent came from, and its own copy of the settings. Window-only; nothing in mcp/ may call these.
-  libraryOrigin(templateId: string): InstanceOrigin {
-    const t = this.getTemplate(templateId);
-    return { kind: 'library', templateId, version: t.version, name: t.name };
+  // Identity: an agent's own copy of its settings. Window-only; nothing in mcp/ may call these.
+  /** True for an agent made without a template (only for the standalone list's label). Nothing records where other agents came from. */
+  isBlank(instanceId: string): boolean {
+    return this.one('SELECT origin_kind FROM agent_instances WHERE id = ?', instanceId)?.origin_kind === 'blank';
   }
-  setOrigin(instanceId: string, o: InstanceOrigin): void {
-    this.exec('UPDATE agent_instances SET origin_kind = ?, source_template_id = ?, source_template_version = ?, source_template_name = ? WHERE id = ?',
-      o.kind, o.templateId ?? null, o.version ?? null, o.name ?? null, instanceId);
+  /** An independent, hidden copy of a library template's current settings (a hidden template is returned as it is). The agent owns the copy; the library is never read again. */
+  private ownCopy(templateId: string): string {
+    if (this.isHiddenTemplate(templateId)) return templateId;
+    const { id: _i, version: _v, ...config } = this.getTemplate(templateId);
+    return this.createTemplate(structuredClone(config), true).id;
   }
-  /** kind null = made before origins were recorded. */
-  getOrigin(instanceId: string): { kind: InstanceOrigin['kind'] | null; templateId: string | null; version: number | null; name: string | null } {
-    const r = this.one('SELECT origin_kind, source_template_id, source_template_version, source_template_name FROM agent_instances WHERE id = ?', instanceId);
-    if (!r) throw new Error(`No such agent: ${instanceId}`);
-    return { kind: r.origin_kind, templateId: r.source_template_id, version: r.source_template_version, name: r.source_template_name };
-  }
-  /** In the library now (not deleted, not a hidden agent copy). */
-  inLibrary(templateId: string): boolean {
-    return !!this.one('SELECT 1 FROM agent_templates WHERE id = ? AND archived = 0 AND hidden = 0', templateId);
-  }
-  /**
-   * Gives one agent its own settings. An agent that still uses a library template directly is moved onto a new hidden copy first,
-   * so the library template is never changed. Later saves add a version to the agent's own copy. Past runs keep the version they used.
-   */
+  /** Saves new settings on this agent's own copy, as a new version. Past runs keep the version they used. */
   setInstanceConfig(instanceId: string, config: TemplateConfig): void {
     const parsed = parseTemplate(config);
     this.db.transaction(() => {
       const r = this.one('SELECT template_id FROM agent_instances WHERE id = ? AND deleted_at IS NULL', instanceId);
       if (!r) throw new Error(`No such agent: ${instanceId}`);
-      if (this.isHiddenTemplate(r.template_id)) {
-        const next = this.getTemplate(r.template_id).version + 1;
-        this.insertVersion(r.template_id, next, parsed);
-        this.exec('UPDATE agent_templates SET current_version = ? WHERE id = ?', next, r.template_id);
-      } else {
-        this.exec('UPDATE agent_instances SET template_id = ? WHERE id = ?', this.createTemplate(parsed, true).id, instanceId);
-      }
+      const next = this.getTemplate(r.template_id).version + 1;
+      this.insertVersion(r.template_id, next, parsed);
+      this.exec('UPDATE agent_templates SET current_version = ? WHERE id = ?', next, r.template_id);
     })();
   }
   /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
@@ -307,7 +290,7 @@ export class Store {
     this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
   }
   /** Changes the permissions saved on this agent itself (an approval's "Always allow" lands here, the same place as the Identity tab).
-   *  Takes `fn`'s copy of them; an agent still on a library template gets its own hidden copy first. */
+   *  Takes `fn`'s copy of them. */
   updateOwnPermissions(id: string, fn: (p: PermissionSet) => void): void {
     const { id: _t, version: _v, ...config } = this.getTemplate(this.getInstance(id).templateId);
     const permissions = structuredClone(config.permissions);

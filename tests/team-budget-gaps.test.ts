@@ -38,7 +38,7 @@ describe('runtime trips over budget before any level is used up', () => {
 describe('usage_records team backfill migration', () => {
   it('fills team_id and team_path from the agent\'s current team; floating and unknown rows stay NULL', () => {
     const db = new Database(':memory:');
-    migrate(db, MIGRATIONS.slice(0, -1));
+    migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((m) => m.includes('usage_by_team'))));
     const ins = (sql: string, ...a: unknown[]) => db.prepare(sql).run(...a);
     ins("INSERT INTO agent_templates (id, current_version) VALUES ('t', 1)");
     ins("INSERT INTO template_versions (template_id, version, config, created_at) VALUES ('t', 1, '{}', 1)");

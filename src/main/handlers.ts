@@ -123,7 +123,6 @@ export function createHandlers(app: Orchestrator, opts: {
     duplicateTemplate: (id) => thenChanged(store.duplicateTemplate(str.parse(id))),
     deleteTemplate: (id) => thenChanged(app.deleteTemplate(str.parse(id))),
     templateVersions: (id) => store.templateVersions(str.parse(id)),
-    templateUsage: (id) => app.templateUsage(str.parse(id)),
     exportTemplate: async (...a) => exportFile(transfer.exportAgent(exportArg.parse(a)[0].id)),
     exportTeam: async (...a) => exportFile(transfer.exportTeam(exportArg.parse(a)[0].id)),
     importPreview: async (...a) => {
@@ -210,8 +209,6 @@ export function createHandlers(app: Orchestrator, opts: {
       app.gate.recheckPending(); // permissions may have changed: a waiting request that is now allowed no longer needs the user
       return thenChanged(saved);
     },
-    agentIdentityResetPreview: (...a) => app.identities.previewReset(identitySchemas.id.parse(a)[0].agentId),
-    agentIdentityReset: (...a) => { const v = app.identities.reset(identitySchemas.reset.parse(a)[0].agentId); app.gate.recheckPending(); return thenChanged(v); },
     startRun: (id, input, resume, minutes) => {
       const expected = z.number().positive().optional().parse(minutes);
       return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000).run;
@@ -276,8 +273,8 @@ export function createHandlers(app: Orchestrator, opts: {
       opts.changed();
     },
     docFileStatus: async (id) => (await app.syncDoc(real(id))) ?? { state: 'blocked', uncommitted: false },
-    docFileResolve: async (id, use) => {
-      const status = await app.docFile.resolve(real(id), z.enum(['file', 'app']).parse(use));
+    docFileResolve: async (id, use, shownHash) => {
+      const status = await app.docFile.resolve(real(id), z.enum(['file', 'app']).parse(use), z.string().max(100).optional().parse(shownHash));
       opts.changed();
       return status;
     },

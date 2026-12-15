@@ -59,7 +59,7 @@ export class DocFile {
     } else if (cur.content === null || hash(cur.content) === this.store.docFileHash(projectId)) {
       this.write(projectId, doc);
     } else {
-      return { state: 'conflict', uncommitted: await this.uncommitted(projectId), fileContent: cur.content };
+      return { state: 'conflict', uncommitted: await this.uncommitted(projectId), fileContent: cur.content, fileHash: hash(cur.content) };
     }
     return { state: 'synced', uncommitted: await this.uncommitted(projectId) };
   }
@@ -76,9 +76,13 @@ export class DocFile {
   }
 
   /** The user's choice on a conflict. 'file' takes the file as the doc; 'app' overwrites the file with the doc. */
-  async resolve(projectId: string, use: 'file' | 'app'): Promise<DocFileStatus> {
+  async resolve(projectId: string, use: 'file' | 'app', shownHash?: string): Promise<DocFileStatus> {
     const cur = this.read(projectId);
     if (cur === 'blocked') throw new Error(`${DOC_FILE} is not a plain file, so the app will not touch it.`);
+    // "Use file" takes only the content the user was shown.
+    if (use === 'file' && cur.content !== null && (!shownHash || hash(cur.content) !== shownHash)) {
+      throw new Error(`${DOC_FILE} has changed since you looked at it. Review it again, then choose.`);
+    }
     if (use === 'app' || cur.content === null) this.write(projectId, this.store.getDoc(projectId));
     else {
       this.store.setDoc(projectId, cur.content, 'User', `Used ${DOC_FILE} from the repository`);
