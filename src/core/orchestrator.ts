@@ -30,11 +30,14 @@ import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, makeFolder } from './workspace/new-project';
-import { agentIdentity, type Identity, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
+import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type OrgTeam, type OrgTeamDeletePreview, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
+
+/** Where a new agent goes: a team of the project, or (teamId null) its own repository. Omitted: the project's first top-level team. */
+export interface AgentPlace { teamId?: string | null; repoPath?: string }
 
 type Done = Extract<RuntimeEvent, { type: 'done' }>;
 /** Something another agent needs from a busy one; handled while its run is paused. */
@@ -114,6 +117,8 @@ export class Orchestrator extends EventEmitter<Events> {
       removeAgent: (id) => this.deleteAgent(id, { discardUncommitted: true }),
       isBusy: (id) => this.isBusy(id),
       inspectRepo: (p, branch) => this.inspectTeamRepo(p, branch),
+      assessMove: (id) => this.assessMove(id),
+      relocate: (id, to, loss) => this.relocateAgent(id, to, loss),
     });
     this.identities = new AgentIdentities(this.store, (id) => this.isBusy(id), () => this.settings.get().servers);
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
@@ -175,18 +180,29 @@ export class Orchestrator extends EventEmitter<Events> {
     return result;
   }
 
-  async projectBranchSettings(projectId: string) {
-    const p = this.store.getRealProject(projectId);
+  // Branch settings belong to a team (its repository). The project-level calls below act on the project's first top-level (root) team,
+  // which is what the window's Branches section edits today; a project with no team falls back to the project's own old values.
+  private branchView(projectId: string, teamId?: string): RepoView | Project {
+    if (teamId) {
+      const v = this.store.repoForTeam(teamId);
+      if (v.id !== projectId) throw new Error('That team belongs to a different project.');
+      return v;
+    }
+    const root = this.store.rootTeamId(projectId);
+    return root ? this.store.repoForTeam(root) : this.store.getRealProject(projectId);
+  }
+  async projectBranchSettings(projectId: string, teamId?: string) {
+    const p = this.branchView(projectId, teamId);
     return { builtIn: builtInBranches(p), protectedBranches: p.protectedBranches, mergeTargets: p.mergeTargets, branches: await pickableBranches(p) };
   }
-  setProjectBranchSettings(projectId: string, input: unknown): void {
-    const p = this.store.getRealProject(projectId);
+  setProjectBranchSettings(projectId: string, input: unknown, teamId?: string): void {
+    const p = this.branchView(projectId, teamId);
     const s = parseBranchSettings(p, input);
-    this.store.setBranchSettings(p.id, s);
+    if (teamId) this.store.setTeamBranchSettings(teamId, s); else this.store.setBranchSettings(projectId, s);
     const list = (l: string[]) => (l.length ? l.join(', ') : '(none)');
     // A project-level change, so no agent: the audit log needs a non-null instance id.
     this.store.audit({ instanceId: '', runId: null, action: 'branch settings changed', outcome: 'allowed',
-      detail: `By the user, in project ${p.name}. Protected branches: ${list(s.protectedBranches)}. Merge targets: ${list(s.mergeTargets)}.` });
+      detail: `By the user, in project ${p.name}${teamId ? `, team ${this.orgTeams.get(teamId).name}` : ''}. Protected branches: ${list(s.protectedBranches)}. Merge targets: ${list(s.mergeTargets)}.` });
   }
 
   /** Rules for choosing a project's folder. Existing projects only count when a folder must be new to them (not when the same repo is added again). */
@@ -198,8 +214,9 @@ export class Orchestrator extends EventEmitter<Events> {
     // when projects are not listed: adding that same repository again is allowed (a root team mirrors its project's folder).
     const known = new Set(projects.map((p) => p.repoPath));
     const db = this.store.db;
-    for (const r of db.prepare('SELECT name, repo_path FROM org_teams').all() as { name: string; repo_path: string }[]) {
-      if (withProjects || !known.has(r.repo_path)) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
+    for (const r of db.prepare('SELECT name, repo_path, is_root FROM org_teams').all() as { name: string; repo_path: string; is_root: number }[]) {
+      // Only a ROOT team's folder mirrors its project's folder; any other team on that folder is a real overlap.
+      if (withProjects || !(r.is_root && known.has(r.repo_path))) others.push({ path: r.repo_path, owner: `the team ${r.name}` });
     }
     for (const r of db.prepare('SELECT name, repo_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NULL AND team_id IS NULL AND repo_path IS NOT NULL').all() as { name: string; repo_path: string }[]) {
       others.push({ path: r.repo_path, owner: `the agent ${r.name}` });
@@ -254,46 +271,77 @@ export class Orchestrator extends EventEmitter<Events> {
     if (this.orgTeams.isDeleting(projectId)) throw new Error("The project's team is being deleted.");
   }
 
-  async addAgent(projectId: string, templateId: string, name: string): Promise<AgentInstance> {
-    const project = this.store.getRealProject(projectId);
+  /**
+   * Where a new agent works. `where.teamId` a team of the project: that team's repository. `where.teamId` null: a floating agent, which needs
+   * `where.repoPath` (its own repository, never shared with a team, the project or another agent). Omitted: the project's first top-level team.
+   * A project with no team and no repository for the agent refuses.
+   */
+  private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean; release?: () => void }> {
+    if (where && where.teamId === null) {
+      if (!where.repoPath?.trim()) throw new Error('A floating agent needs its own repository folder.');
+      const repo = await this.inspectTeamRepo(where.repoPath);
+      // Checked and held in one synchronous step: a second concurrent add or move cannot take the same folder before this record is written.
+      const held = this.orgTeams.reserveAgentFolder(repo.path, projectId, `new-agent-${randomUUID()}`);
+      const p = this.store.getRealProject(projectId);
+      return { view: { ...p, repoPath: held.folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true, release: held.release };
+    }
+    const teamId = where?.teamId ?? this.store.defaultTeamId(projectId);
+    if (!teamId) throw new Error('This project has no teams yet. Create a team first, or give the agent its own repository folder.');
+    if (this.orgTeams.get(teamId).projectId !== projectId) throw new Error('That team belongs to a different project.');
+    if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
+    return { view: this.store.repoForTeam(teamId), floating: false };
+  }
+  private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>, origin?: { kind: 'team' }): AgentInstance {
+    return this.store.createInstance({ projectId, templateId, name, ...tree, teamId: place.view.teamId, ...(place.floating ? { repoPath: place.view.repoPath } : {}) },
+      origin, place.floating ? place.view.defaultBranch : undefined);
+  }
+
+  async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace): Promise<AgentInstance> {
+    this.store.getRealProject(projectId);
     this.refuseIfTeamDeleting(projectId);
     this.store.requireTemplate(templateId);
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
-    const tree = await this.workspaces.create(project, name);
+    const place = await this.placeAgent(projectId, where);
     try {
-      this.store.requireTemplate(templateId); // it may have been deleted meanwhile
-      return this.store.createInstance({ projectId, templateId, name, ...tree });
-    } catch (e) {
-      await this.workspaces.remove(project, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        this.store.requireTemplate(templateId); // it may have been deleted meanwhile
+        return this.createPlaced(projectId, templateId, name, place, tree);
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
-  private async addAgentFromConfig(projectId: string, member: TeamMember): Promise<AgentInstance> {
-    const project = this.store.getRealProject(projectId);
+  private async addAgentFromConfig(projectId: string, member: TeamMember, where?: AgentPlace): Promise<AgentInstance> {
+    this.store.getRealProject(projectId);
     this.refuseIfTeamDeleting(projectId);
     const { id: _id, ...config } = member;
     const name = config.name;
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
-    const tree = await this.workspaces.create(project, name);
+    const place = await this.placeAgent(projectId, where);
     try {
-      const template = this.store.createTemplate(config, true);
-      return this.store.createInstance({ projectId, templateId: template.id, name, ...tree }, { kind: 'team' });
-    } catch (e) {
-      await this.workspaces.remove(project, tree, { discardUncommitted: true });
-      throw e;
-    }
+      const tree = await this.workspaces.create(place.view, name);
+      try {
+        const template = this.store.createTemplate(config, true);
+        return this.createPlaced(projectId, template.id, name, place, tree, { kind: 'team' });
+      } catch (e) {
+        await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        throw e;
+      }
+    } finally { place.release?.(); }
   }
 
   /** Adds a team's agents, except any whose name the project already uses. */
-  async addTeam(projectId: string, teamId: string): Promise<AgentInstance[]> {
+  async addTeam(projectId: string, teamId: string, where?: AgentPlace): Promise<AgentInstance[]> {
     const team = this.teams.list().find((t) => t.id === teamId);
     if (!team) throw new Error('That starter pack no longer exists.');
     const added: AgentInstance[] = [];
     for (const m of team.members) {
       const taken = this.store.listInstances().some((i) => i.projectId === projectId && i.name.toLowerCase() === m.name.toLowerCase());
-      if (!taken) added.push(await this.addAgentFromConfig(projectId, m));
+      if (!taken) added.push(await this.addAgentFromConfig(projectId, m, where));
     }
     if (!added.length) throw new Error(`This project already has every agent in the starter pack ${team.name}.`);
     return added;
@@ -370,7 +418,7 @@ export class Orchestrator extends EventEmitter<Events> {
     return t;
   }
   previewDeleteOrgTeam(id: string): OrgTeamDeletePreview { return this.orgTeams.deletePreview(id); }
-  /** Refuses to delete a project's only top-level team (the core's rule): add another team first, or delete the project. */
+  /** Deleting a project's last top-level team is allowed (a project with no teams is valid). */
   async deleteOrgTeam(req: { id: string; confirm: true }): Promise<OrgTeamDeletePreview> {
     if (req.confirm !== true) throw new Error('Deleting a team needs confirmation.');
     const preview = this.orgTeams.deletePreview(req.id);
@@ -379,18 +427,67 @@ export class Orchestrator extends EventEmitter<Events> {
     this.changed();
     return done;
   }
-  async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string }): Promise<AgentInstance> {
+  /**
+   * Moves a project agent to another team, or to floating (its own repo, `repoPath`). Refused while it runs or is paused. It gets a fresh worktree
+   * and branch in the new repository; the old worktree and branch are removed (the old repository and folder never are). If that would lose
+   * unmerged commits or uncommitted files it throws MoveNeedsConfirmation (with `.loss`) unless `confirmLoss` is true.
+   */
+  async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string; confirmLoss?: true }): Promise<AgentInstance> {
     this.projectAgent(req.instanceId);
     this.refuseIfRunning([req.instanceId], 'moving it');
-    await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath);
+    await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath, { confirmLoss: req.confirmLoss === true });
     this.changed();
     return this.store.getInstance(req.instanceId);
+  }
+  /** Read-only: what moving this agent would discard (for the confirmation). */
+  previewMoveAgent(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
+    this.projectAgent(instanceId);
+    return this.orgTeams.previewMoveAgent(instanceId);
+  }
+  private async assessMove(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
+    const instance = this.projectAgent(instanceId);
+    const view = this.store.repoFor(instance);
+    try { return await this.workspaces.progress(view, instance); } catch (e) {
+      // "Nothing to lose" only when the agent's branch is verifiably gone (git says the ref does not exist) and the worktree
+      // is gone or clean. Any other failure (default branch missing, repo unreadable, ...) refuses the move.
+      let branchGone = false;
+      try { await git(['rev-parse', '--verify', '--quiet', `refs/heads/${instance.branch}`], { cwd: view.repoPath }); } catch (g) {
+        branchGone = g instanceof GitError && g.code === 1;
+      }
+      if (!branchGone) throw new Error(`Cannot tell whether ${instance.name} has unmerged work, so it was not moved: ${(e as Error).message}`);
+      if (!fs.existsSync(instance.worktreePath)) return { ahead: 0, dirty: false };
+      const dirty = !!(await this.workspaces.status(instance).catch((s) => { throw new Error(`Cannot tell whether ${instance.name} has uncommitted files, so it was not moved: ${(s as Error).message}`); })).trim();
+      return { ahead: 0, dirty };
+    }
+  }
+  /** New worktree first; the record is switched only after it exists; the old worktree and branch go last (a failure there is only noted). */
+  private async relocateAgent(instanceId: string, to: { teamId: string | null; repoPath: string | null; defaultBranch: string | null }, _loss: { ahead: number; dirty: boolean }): Promise<void> {
+    const instance = this.projectAgent(instanceId);
+    const oldView = this.store.repoFor(instance);
+    const project = this.store.getRealProject(instance.projectId);
+    const newView: RepoView = to.teamId !== null ? this.store.repoForTeam(to.teamId)
+      : { ...project, repoPath: to.repoPath!, defaultBranch: to.defaultBranch!, teamId: null, protectedBranches: [], mergeTargets: [] };
+    const tree = await this.workspaces.create(newView, instance.name);
+    try {
+      if (this.isBusy(instanceId)) throw new Error(`${instance.name} started running. Stop it before moving it.`);
+      this.store.relocateInstance(instanceId, { teamId: to.teamId, repoPath: to.repoPath, repoBranch: to.defaultBranch, ...tree });
+    } catch (e) {
+      await this.workspaces.remove(newView, tree, { discardUncommitted: true }).catch(() => {});
+      await this.workspaces.deleteBranch(newView, tree.branch).catch(() => {});
+      throw e;
+    }
+    // Old worktree and branch. Never the old repository or its folder.
+    const note: string[] = [];
+    await this.workspaces.remove(oldView, instance, { discardUncommitted: true }).catch((e) => note.push(`old worktree: ${(e as Error).message}`));
+    if (instance.branch.startsWith('agents/')) await this.workspaces.deleteBranch(oldView, instance.branch).catch((e) => note.push(`old branch: ${(e as Error).message}`));
+    if (note.length) this.store.audit({ instanceId, runId: null, action: 'agent moved: cleanup skipped', outcome: 'allowed', detail: note.join('; ') });
   }
 
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
     if (this.active.has(instanceId)) throw new Error('Stop this agent before deleting it.');
     const instance = this.projectAgent(instanceId);
-    await this.workspaces.remove(this.store.getProject(instance.projectId), instance, opts);
+    // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
+    await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
     this.store.deleteInstance(instanceId);
     this.emit('free', instanceId);
   }
@@ -582,21 +679,24 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   mergeAsUser(instanceId: string): Promise<string> {
     const instance = this.projectAgent(instanceId);
-    const project = this.store.getProject(instance.projectId);
-    return this.workspaces.merge(project, instance.branch, userIdentity(project.repoPath));
+    const repo = this.store.repoFor(instance); // the agent's own team repository, and its default branch
+    return this.workspaces.merge(repo, instance.branch, userIdentity(repo.repoPath));
   }
+  /** Commits PROJECT.md to the default branch of the project's root (first top-level) team's repository; the project's own folder if it has no team. */
   publishDoc(projectId: string): Promise<string> {
     const project = this.store.getRealProject(projectId);
-    return this.workspaces.publishFile(project, 'PROJECT.md', this.store.getDoc(projectId), userIdentity(project.repoPath));
+    const root = this.store.rootTeamId(projectId);
+    const repo = root ? this.store.repoForTeam(root) : project;
+    return this.workspaces.publishFile(repo, 'PROJECT.md', this.store.getDoc(projectId), userIdentity(repo.repoPath));
   }
   rebaseAsUser(instanceId: string): Promise<void> {
     const { instance, project, me } = this.idleAgent(instanceId);
     return this.workspaces.rebase(project, instance, me);
   }
-  private idleAgent(instanceId: string): { instance: AgentInstance; project: Project; me: Identity } {
+  private idleAgent(instanceId: string): { instance: AgentInstance; project: RepoView; me: Identity } {
     const instance = this.projectAgent(instanceId);
     if (this.isBusy(instanceId)) throw new Error(`Wait for ${instance.name} to finish first.`);
-    const project = this.store.getProject(instance.projectId);
+    const project = this.store.repoFor(instance);
     return { instance, project, me: userIdentity(project.repoPath) };
   }
 
@@ -894,7 +994,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (instance.folderKind) return undefined;
     const p = effectivePermissions(template.permissions, this.store.getInstance(instance.id).overrides);
     if (access(p, 'read_project') === 'deny') return undefined;
-    return projectFolder(this.store.getProject(instance.projectId).repoPath, instance.worktreePath) ?? undefined;
+    return projectFolder(this.store.repoFor(instance).repoPath, instance.worktreePath) ?? undefined;
   }
 
   /** The user's extra read-only folders and files for this agent, unless reading them is turned off. Each read is still checked. */
@@ -942,7 +1042,7 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Who an agent that gives out work can give it to. */
   private team(instance: AgentInstance): string | false {
     const others = this.calls.listAgents(instance.projectId, instance.id);
-    return others.length > 0 && `Your team, by the exact names to use:\n${others.map((o) => `- ${o.name}: ${o.description || 'no description'}`).join('\n')}`;
+    return others.length > 0 && `The agents you can call or read, by the exact names to use (with their team):\n${others.map((o) => `- ${o.name} (${o.team ? `team ${o.team}` : 'no team'}): ${o.description || 'no description'}`).join('\n')}`;
   }
 
   private async complete(template: AgentTemplate, prompt: string): ReturnType<Completer> {

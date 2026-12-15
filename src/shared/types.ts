@@ -18,7 +18,13 @@ export interface PermissionSet {
   modes: Partial<Record<Capability, AccessMode>>;
   /** Commands that may run without the blanket run_commands grant. See commands.ts. */
   commands: string[];
+  /** Which agents it may call or read (see calls.ts). Absent = 'team'. */
+  reach?: Reach;
 }
+/** team = its own team only; siblings = also its sub-teams and sibling teams; org = any agent in the project. */
+export type Reach = 'team' | 'siblings' | 'org';
+export const REACHES: readonly Reach[] = ['team', 'siblings', 'org'];
+export const reachOf = (p: PermissionSet): Reach => p.reach ?? 'team';
 
 export interface BudgetLimits { perTaskUsd?: number; perProjectUsd?: number }
 

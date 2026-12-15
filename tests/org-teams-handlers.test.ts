@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createHandlers } from '../src/main/handlers';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
 import type { OrgTeam, OrgTeamDeletePreview } from '../src/shared/types';
-import { setup } from './helpers';
+import { makeRepo, setup } from './helpers';
 
 // The window-facing layer for organization teams: strict arguments, confirmation, audit log, running-agent refusal.
 // The tree rules (cycles, folders, names) are tested with the core in org-teams.test.ts; here the core is replaced by spies.
@@ -92,7 +92,8 @@ describe('org team calls: reach the core and are audit-logged', () => {
     w.h.renameOrgTeam!(root.id, 'Renamed root');
     expect(w.audit('team renamed')).toHaveLength(1);
     expect(w.audit('%rename team%')).toEqual([]);
-    await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: root.id });
+    const other = await w.app.orgTeams.create({ projectId: w.project.id, parentTeamId: null, name: 'Other', repoPath: makeRepo(path.join(w.dir, 'other')) });
+    await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: other.id });
     expect(w.audit('agent moved')).toHaveLength(1);
     expect(w.audit('%move agent to team%')).toEqual([]);
   });
@@ -139,8 +140,8 @@ describe('org team calls: reach the core and are audit-logged', () => {
     await expect(w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).rejects.toThrow(/folder picker/);
     await w.pick('/tmp/own');
     expect(await w.h.moveAgentToTeam!({ instanceId: w.agent.id, teamId: null, repoPath: '/tmp/own' })).toMatchObject({ id: w.agent.id });
-    expect(move).toHaveBeenNthCalledWith(1, w.agent.id, 't1', undefined);
-    expect(move).toHaveBeenNthCalledWith(2, w.agent.id, null, '/tmp/own');
+    expect(move).toHaveBeenNthCalledWith(1, w.agent.id, "t1", undefined, { confirmLoss: false });
+    expect(move).toHaveBeenNthCalledWith(2, w.agent.id, null, '/tmp/own', { confirmLoss: false });
     expect(w.audit('%move agent to team%')).toEqual([]);
   });
 

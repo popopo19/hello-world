@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { CAPABILITIES, type AccessMode, type Capability, type PermissionSet, type TemplateConfig } from '../../shared/types';
+import { CAPABILITIES, REACHES, type AccessMode, type Capability, type PermissionSet, type Reach, type TemplateConfig } from '../../shared/types';
+export { reachOf } from '../../shared/types';
+export type { Reach } from '../../shared/types';
 import { commandAllowed } from './commands';
 
 // strict + a closed capability list: a typo in a grant is an error, never a silent no-op.
@@ -13,6 +15,7 @@ const dropRemoved = (v: unknown): unknown => {
 const permissionSchema = z.strictObject({
   modes: z.preprocess(dropRemoved, z.partialRecord(z.enum(CAPABILITIES), z.enum(['allow', 'ask', 'deny']))) as z.ZodType<PermissionSet['modes']>,
   commands: z.array(z.string().trim().min(1)),
+  reach: z.enum(REACHES as [Reach, ...Reach[]]).optional(),
 });
 const templateSchema = z.strictObject({
   name: z.string().trim().min(1),
@@ -31,9 +34,11 @@ export const parseTemplate = (v: unknown): TemplateConfig => templateSchema.pars
 
 /** Instance modes win over template modes; instance commands add to template commands. */
 export function effectivePermissions(template: PermissionSet, overrides: PermissionSet): PermissionSet {
+  const reach = overrides.reach ?? template.reach;
   return {
     modes: { ...template.modes, ...overrides.modes },
     commands: [...template.commands, ...overrides.commands],
+    ...(reach ? { reach } : {}),
   };
 }
 

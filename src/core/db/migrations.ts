@@ -291,4 +291,23 @@ export const MIGRATIONS: string[] = [
   UPDATE agent_instances SET team_id = (SELECT t.id FROM org_teams t WHERE t.project_id = agent_instances.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1)
     WHERE folder_kind IS NULL AND team_id IS NULL;
   `,
+  // Phase 2, per-team folders. Branch settings now belong to a team: each project's values move to its root team (the oldest top-level
+  // team), which is the team that mirrors the project's folder. projects.protected_branches / merge_targets stay as the old copy and are
+  // no longer read once a team exists. A floating agent also needs its own default branch (its repository is its own).
+  `
+  ALTER TABLE org_teams ADD COLUMN protected_branches TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE org_teams ADD COLUMN merge_targets TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE agent_instances ADD COLUMN repo_default_branch TEXT;
+  UPDATE org_teams SET
+    protected_branches = (SELECT p.protected_branches FROM projects p WHERE p.id = org_teams.project_id),
+    merge_targets = (SELECT p.merge_targets FROM projects p WHERE p.id = org_teams.project_id)
+    WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
+  `,
+  // The root team is now marked, so deleting or moving the oldest top-level team cannot change which team carries the project's branch
+  // settings and the unprefixed branch names. Existing projects: the oldest top-level team becomes the root.
+  `
+  ALTER TABLE org_teams ADD COLUMN is_root INTEGER NOT NULL DEFAULT 0;
+  UPDATE org_teams SET is_root = 1
+    WHERE parent_team_id IS NULL AND id = (SELECT t.id FROM org_teams t WHERE t.project_id = org_teams.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1);
+  `,
 ];

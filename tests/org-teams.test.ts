@@ -31,11 +31,10 @@ describe('root team mirrors the project', () => {
     const later = await w.app.addAgent(w.project.id, w.t.id, 'Second');
     expect((w.app.store.db.prepare('SELECT team_id FROM agent_instances WHERE id = ?').get(later.id) as any).team_id).toBe(list[0]!.id);
   });
-  it('syncRootTeam follows projects.repo_path', async () => {
+  it('after creation the team row, not projects.repo_path, decides an agent\'s repository (no mirroring any more)', async () => {
     const w = await world();
     w.app.store.db.prepare('UPDATE projects SET repo_path = ?, default_branch = ? WHERE id = ?').run('/elsewhere', 'dev', w.project.id);
-    w.app.store.syncRootTeam(w.project.id);
-    expect(w.teams.get(w.root.id)).toMatchObject({ repoPath: '/elsewhere', defaultBranch: 'dev' });
+    expect(w.app.store.repoFor(w.agent)).toMatchObject({ repoPath: w.project.repoPath, defaultBranch: 'main', teamId: w.root.id });
   });
 });
 
@@ -168,7 +167,7 @@ describe('delete', () => {
     expect(fs.existsSync(path.join(w.dir, 'b', 'a.txt'))).toBe(true);
     expect(w.app.store.getInstance(z.id).name).toBe('Z');
   }, 30000);
-  it('refuses while an agent is running, and the only top-level team', async () => {
+  it('refuses while an agent is running; the last top-level team may be deleted', async () => {
     const w = await world();
     const a = await w.teams.create({ projectId: w.project.id, parentTeamId: null, name: 'A', repoPath: w.repo('a') });
     const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
@@ -178,7 +177,8 @@ describe('delete', () => {
     expect(w.removed).toEqual([]);
     w.app.store.setInstanceStatus(x.id, 'idle');
     await w.teams.delete(a.id, { confirm: true });
-    await expect(w.teams.delete(w.root.id, { confirm: true })).rejects.toThrow(/at least one/);
+    await w.teams.delete(w.root.id, { confirm: true });
+    expect(w.teams.list(w.project.id)).toEqual([]);
   }, 30000);
   it('removes an agent that appears during the deletion, and refuses moves and sub-teams meanwhile', async () => {
     const w = await world();
@@ -279,7 +279,7 @@ describe('migration', () => {
   it('creates one root team per real project, assigns agents, leaves standalone alone, and is safe twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
-    expect(at).toBe(MIGRATIONS.length - 1);
+    expect(at).toBe(MIGRATIONS.length - 3); // Phase 2's migration follows it
     migrate(db, MIGRATIONS.slice(0, at));
     db.prepare(`INSERT INTO agent_templates (id, current_version, hidden) VALUES ('t',1,0)`).run();
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p1','One','one','/r1','main',1)`).run();
