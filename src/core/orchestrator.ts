@@ -942,7 +942,7 @@ export class Orchestrator extends EventEmitter<Events> {
   /** Who an agent that gives out work can give it to. */
   private team(instance: AgentInstance): string | false {
     const others = this.calls.listAgents(instance.projectId, instance.id);
-    return others.length > 0 && `Your team, by the exact names to use:\n${others.map((o) => `- ${o.name}: ${o.description || 'no description'}`).join('\n')}`;
+    return others.length > 0 && `The agents you can call or read, by the exact names to use (with their team):\n${others.map((o) => `- ${o.name} (${o.team ? `team ${o.team}` : 'no team'}): ${o.description || 'no description'}`).join('\n')}`;
   }
 
   private async complete(template: AgentTemplate, prompt: string): ReturnType<Completer> {

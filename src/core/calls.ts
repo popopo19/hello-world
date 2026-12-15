@@ -3,7 +3,32 @@ import type { Orchestrator } from './orchestrator';
 import type { SettingsStore } from './settings';
 import type { Store } from './store';
 import { slugify } from './workspace/git';
-import { type AgentInstance, type Call, type CallTimeline, REPORT_PREFIX, type Run } from '../shared/types';
+import { effectivePermissions } from './permissions/capabilities';
+import { type AgentInstance, type Call, type CallTimeline, REPORT_PREFIX, type Reach, reachOf, type Run } from '../shared/types';
+
+/**
+ * Whether `callee` is within `reach` of `caller` (the caller's reach decides; the callee's never blocks).
+ * team: the same team (a floating agent: other floating agents). siblings: also the caller's sub-teams at any depth and the
+ * teams with the same parent (root teams: other root teams), but only those sibling teams' own agents, not their descendants;
+ * a floating agent's siblings reach is the same as team. org: every agent in the project.
+ */
+export function inReach(teams: { id: string; parentTeamId: string | null }[], caller: { teamId?: string | null }, callee: { teamId?: string | null }, reach: Reach): boolean {
+  if (reach === 'org') return true;
+  const from = caller.teamId ?? null;
+  const to = callee.teamId ?? null;
+  if (from === null || to === null) return from === to;
+  if (from === to) return true;
+  if (reach === 'team') return false;
+  const parent = new Map(teams.map((t) => [t.id, t.parentTeamId]));
+  if (!parent.has(from) || !parent.has(to)) return false;
+  if (parent.get(from) === parent.get(to)) return true; // a sibling team (root teams share the null parent)
+  const seen = new Set<string>();
+  for (let t = parent.get(to) ?? null; t && !seen.has(t); t = parent.get(t) ?? null) {
+    if (t === from) return true; // a sub-team of the caller's team
+    seen.add(t);
+  }
+  return false;
+}
 
 /** Ended by the user, so the caller is not woken up to work around it. */
 class StoppedByUser extends Error {}
@@ -26,9 +51,28 @@ export class Calls {
 
   constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore) {}
 
-  listAgents(projectId: string, exceptId: string): { name: string; description: string; status: string }[] {
-    return this.store.listInstances().filter((i) => i.projectId === projectId && i.id !== exceptId).map((i) => ({
-      name: i.name, description: this.store.getTemplate(i.templateId).description, status: i.status,
+  /** The agents `caller` may call or read, by its reach. Nobody else is ever shown to it. */
+  reachable(caller: AgentInstance): AgentInstance[] {
+    if (caller.folderKind) return [];
+    const fresh = this.store.getInstance(caller.id);
+    const reach = reachOf(effectivePermissions(fresh.templatePermissions, fresh.overrides));
+    const teams = this.app.orgTeams.list(fresh.projectId);
+    return this.store.listInstances().filter((i) => i.projectId === fresh.projectId && i.id !== fresh.id && !i.folderKind && inReach(teams, fresh, i, reach));
+  }
+
+  /** An agent by name, only if `caller` can reach it (or it is the caller itself and `self` is set). Out of reach looks the same as missing. */
+  findReachable(caller: AgentInstance, name: string, self = false): AgentInstance | undefined {
+    const wanted = name.trim();
+    const match = (i: AgentInstance) => i.name.toLowerCase() === wanted.toLowerCase() || slugify(i.name) === slugify(wanted.split('/').at(-1)!);
+    if (self && match(caller)) return caller;
+    return this.reachable(caller).find(match);
+  }
+
+  listAgents(projectId: string, exceptId: string): { name: string; description: string; status: string; team: string | null }[] {
+    const caller = this.store.getInstance(exceptId);
+    const teams = new Map(this.app.orgTeams.list(projectId).map((t) => [t.id, t.name]));
+    return this.reachable(caller).map((i) => ({
+      name: i.name, description: this.store.getTemplate(i.templateId).description, status: i.status, team: (i.teamId && teams.get(i.teamId)) || null,
     }));
   }
 
@@ -91,9 +135,10 @@ export class Calls {
     const caller = this.store.getInstance(callerRun.instanceId);
     // Standalone agents neither call nor can be called, whatever the permissions say.
     if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    const callee = this.store.listInstances().find((i) => i.projectId === caller.projectId && (i.name.toLowerCase() === name.trim().toLowerCase() || slugify(i.name) === slugify(name)));
-    if (!callee || callee.folderKind) throw new Error(`There is no agent named "${name}" in this project. Use list_agents to see who is here.`);
-    if (callee.id === caller.id) throw new Error('You cannot call yourself.');
+    if (caller.name.toLowerCase() === name.trim().toLowerCase() || slugify(caller.name) === slugify(name)) throw new Error('You cannot call yourself.');
+    const callee = this.findReachable(caller, name);
+    // The same message whether the agent does not exist or is out of reach, so a name never leaks.
+    if (!callee) throw new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
 
     const parent = this.store.callForRun(callerRunId);
     const depth = (parent?.depth ?? 0) + 1;
