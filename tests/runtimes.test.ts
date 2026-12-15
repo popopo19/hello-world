@@ -9,7 +9,7 @@ import { codexArgs, parseCodexLine } from '../src/core/runtime/codex';
 import { createChat } from '../src/core/runtime/models';
 import { sinceLast } from '../src/core/runtime/running-total';
 import type { RuntimeContext } from '../src/core/runtime/types';
-import { perms, setup, tempDir } from './helpers';
+import { editAgent, perms, setup, tempDir } from './helpers';
 
 /** A model server that says what it is told to. */
 async function server(answer: (body: any, n: number) => { status?: number; body: unknown }) {
@@ -39,7 +39,7 @@ async function withModel(answer: Parameters<typeof server>[0], permissions = per
   const srv = await server(answer);
   const s = await setup({ permissions, runtime: () => new BuiltinRuntime(), complete: async () => ({ text: 'note', usage: [] }) });
   s.app.settings.set({ ...s.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: srv.url, free: true }] });
-  s.app.store.updateTemplate(s.t.id, { provider: 'mine', model: 'llama' });
+  editAgent(s.app, s.agent.id, { provider: 'mine', model: 'llama' });
   return { ...s, ...srv, go: (text = 'go', resume?: string) => s.app.startRun(s.agent.id, text, resume).finished };
 }
 
@@ -121,7 +121,7 @@ describe('built-in runtime', () => {
     t.app.settings.set({ ...t.app.settings.get(), servers: [{ id: 'mine', name: 'Mine', baseUrl: 'http://127.0.0.1:1/v1', free: true }] });
     expect((await t.go()).error).toMatch(/Could not reach 127.0.0.1:1.*running/);
     for (const [provider, message] of [['openai', /openai API key/], ['anthropic', /Anthropic API key/], ['gone', /Unknown model provider/]] as const) {
-      t.app.store.updateTemplate(t.t.id, { provider });
+      editAgent(t.app, t.agent.id, { provider });
       expect((await t.go()).error).toMatch(message);
     }
   });

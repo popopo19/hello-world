@@ -60,7 +60,7 @@ describe('permissions in one place: the migration', () => {
     const store = new Store(db);
     expect(store.getInstance('linked-with').templateId).not.toBe('lib');
     expect(store.isHiddenTemplate(store.getInstance('linked-with').templateId)).toBe(true);
-    expect(store.getInstance('linked-without').templateId).toBe('lib'); // no exceptions: still linked, nothing to fold
+    expect(store.getInstance('linked-without').templateId).not.toBe('lib'); // no exceptions: it still gets a copy of its own (independent copies)
     expect(store.getTemplate('lib').version).toBe(2);
     expect(store.getTemplate('lib').permissions).toEqual({ modes: { read_files: 'allow', network: 'deny' }, commands: ['git status'] });
     expect(store.listTemplates().map((t) => t.id)).toEqual(['lib']);

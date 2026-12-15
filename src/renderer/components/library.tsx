@@ -59,29 +59,10 @@ export function Library({ state }: { state: AppState }) {
 
 function DeleteTemplate({ template, state, onClose }: { template: AgentTemplate; state: AppState; onClose: () => void }) {
   const { busy, act } = useAction();
-  // Counted fresh each time the dialog opens; `state` changing (any change event) refreshes it too.
-  const [usage, setUsage] = useState<{ agents: number; using: string[]; unknownOrigin: number } | null>(null);
-  useEffect(() => { void api.templateUsage(template.id).then(setUsage, () => setUsage(null)); }, [template.id, state]);
-  if (!usage) return <Dialog title={`Delete ${template.name}?`} onClose={onClose}><p>Counting the agents made from it…</p></Dialog>;
-  if (usage.using.length) {
-    return (
-      <Dialog title={`${template.name} is in use`} onClose={onClose}>
-        <p>These agents use it directly, so it cannot be deleted. Remove them from their projects first, on the agent's Identity tab:</p>
-        <ul>{usage.using.map((u) => <li key={u}>{u}</li>)}</ul>
-        <div className="actions"><button className="primary" onClick={onClose}>OK</button></div>
-      </Dialog>
-    );
-  }
-  const n = usage.agents;
   return (
     <Dialog title={`Delete ${template.name}?`} onClose={onClose}>
       <p>This deletes all its versions from your library and cannot be undone.</p>
-      <p>
-        {n === 0 ? 'No project or standalone agents are recorded as made from it.' : `${n} project or standalone agent${n === 1 ? ' was' : 's were'} made from it.`}
-        {usage.unknownOrigin > 0 && ' Some older agents may not be counted, because the app did not record where they came from.'}
-        {' '}Starter packs that include agents copied from it are not counted either.
-      </p>
-      <p>Those agents and starter pack members are independent copies. They are not deleted or changed, but “Reset to template” will be disabled for them and their origin will say the library agent was deleted. Past tasks and their costs are kept.</p>
+      <p>Agents already added to projects, standalone agents and starter pack members are independent copies. They are not deleted or changed. Past tasks and their costs are kept.</p>
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
         <button className="danger" disabled={busy} onClick={() => act(async () => { await api.deleteTemplate(template.id); onClose(); })}>Delete agent</button>

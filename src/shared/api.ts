@@ -1,5 +1,5 @@
 import type {
-  AgentUsage, AgentIdentity, IdentityChange, AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
+  AgentUsage, AgentIdentity,AgentInstance, AgentTemplate, ApprovalDecision, ApprovalRequest, QuestionAnswer, CallTimeline, DocRevision, MemoryEntry, PermissionSet, Project, Todo, TodoColumn,
   FolderPick, StartedProject, Run, RuntimeInfo, Settings, SettingsView, StoredEvent, Team, TemplateConfig, TemplateVersion, UsageRow,
   ProjectFileInfo, ProjectFileLimits, OrgTeam, OrgTeamDeletePreview, OrgTeamUsage, TeamSpend,
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
@@ -27,11 +27,9 @@ export interface Api {
   updateTemplate(id: string, config: TemplateConfig): AgentTemplate;
   /** A new, independent library agent with the same settings and a fresh version history. Named "<name> copy". */
   duplicateTemplate(id: string): AgentTemplate;
-  /** Refused while a project uses it. */
+  /** Removes it from the library only; agents already made from it are independent copies and are not changed. */
   deleteTemplate(id: string): void;
   templateVersions(id: string): TemplateVersion[];
-  /** Read-only, window-only counts for the delete dialog. `using` = agents still pointing at it (they block the delete). */
-  templateUsage(id: string): { agents: number; using: string[]; unknownOrigin: number };
   /** Opens a folder picker for an existing folder. null = cancelled. A folder that is not a git repository (or has no commits) comes back as 'plain'. */
   pickProjectFolder(): FolderPick | null;
   /** Opens a folder picker for the place to create a new project folder in. null = cancelled. Returns the real path. */
@@ -82,14 +80,10 @@ export interface Api {
   /** Display order only. The ids must be exactly the project's agents, each once; anything else is refused. */
   reorderAgents(projectId: string, orderedAgentIds: string[]): Promise<void>;
   // An agent's Identity tab (project or standalone agent). Window only: no agent tool reaches these, and YOLO does not affect them.
-  /** The agent's own settings, where they came from and whether they can be reset. */
+  /** The agent's own settings (an independent copy of what it was made from). */
   agentIdentity(req: { agentId: string }): AgentIdentity;
   /** Saves on this agent only (never the library template), after the same checks as a library agent. Applies from its next run. */
   agentIdentitySave(req: { agentId: string; config: TemplateConfig }): AgentIdentity;
-  /** What Reset would change. Refused, saying why, when there is no template to reset to. */
-  agentIdentityResetPreview(req: { agentId: string }): IdentityChange[];
-  /** Copies the source library agent's current settings onto this agent. Needs confirm === true. Never edits the library agent. */
-  agentIdentityReset(req: { agentId: string; confirm: true }): AgentIdentity;
   /** expectedMinutes: when to say it is taking too long. */
   startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number): Run;
   keepWaiting(runId: string): void;

@@ -37,7 +37,7 @@ describe('standalone agents: create, list, delete', () => {
   it('makes a private folder named by id, never by the typed name, and lists the agent', async () => {
     const w = await world();
     const a = (await w.add('../../etc/evil name'))!;
-    expect(a).toMatchObject({ name: '../../etc/evil name', folderKind: 'private', folderLabel: 'App-managed private folder', status: 'idle', templateId: w.t.id });
+    expect(a).toMatchObject({ name: '../../etc/evil name', folderKind: 'private', folderLabel: 'App-managed private folder', status: 'idle' });
     const folder = w.app.store.getInstance(a.id).worktreePath;
     expect(folder).toBe(path.join(fs.realpathSync(path.join(w.dir, 'data', 'standalone')), a.id));
     expect(fs.statSync(folder).isDirectory()).toBe(true);
@@ -127,7 +127,6 @@ describe('standalone agents: create, list, delete', () => {
     expect(() => w.app.deleteStandalone(a.id, false)).toThrow(/Stop this agent/);
     await r.stop();
     expect(() => w.app.deleteStandalone(w.agent.id, false)).toThrow(/project agent/);
-    expect(() => w.app.deleteTemplate(w.t.id)).toThrow(/Busy \(standalone\)/);
     w.app.deleteStandalone(a.id, false);
   });
 });
@@ -583,8 +582,7 @@ describe('standalone agents: blank agent (no context)', () => {
     await expect(w.app.addStandalone(a.templateId, 'Copy', 'private', async () => null)).rejects.toThrow(/no longer in the library/);
     await expect(w.app.addAgent(w.project.id, a.templateId, 'Copy')).rejects.toThrow(/no longer in the library/);
     expect(w.app.store.getTemplate(a.templateId).systemPrompt).toBe('');
-    // a library agent used by a project still cannot be deleted; an unused one still can; blank agents do not matter
-    expect(() => w.app.deleteTemplate(w.t.id)).toThrow(/Remove it from its projects first/);
+    // a library agent used by a project can be deleted too (agents are independent copies)
     const spare = w.app.store.createTemplate({ ...template(), name: 'Spare' });
     w.app.deleteTemplate(spare.id);
     // two blank agents do not share a template

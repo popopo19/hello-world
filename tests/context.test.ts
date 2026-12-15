@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { addDecision, emptyDoc, replaceSection } from '../src/core/context/doc';
 import type { RuntimeEvent } from '../src/shared/types';
-import { FakeRuntime, perms, setup, withTools } from './helpers';
+import { editAgent, FakeRuntime, perms, setup, withTools } from './helpers';
 
 describe('memory', () => {
   const summarize = async () => ({ text: 'Did the thing.', usage: [{ model: 'small', inputTokens: 5, outputTokens: 5, cachedTokens: 0, costUsd: 0.01 }] });
@@ -124,7 +124,7 @@ describe('money and time', () => {
   }
   async function spending(turns: number, task: number | null, project: number | null) {
     const s = await setup({ runtime: () => new Spender(turns) });
-    s.app.store.updateTemplate(s.t.id, { budget: task === null ? {} : { perTaskUsd: task } });
+    editAgent(s.app, s.agent.id, { budget: task === null ? {} : { perTaskUsd: task } });
     s.app.store.setProjectBudget(s.project.id, project);
     const asks = () => vi.waitFor(() => expect(s.app.approvals.list()).toHaveLength(1));
     const answer = (scope?: 'once' | 'always') => s.app.approvals.resolve(s.app.approvals.list()[0]!.id, scope ? { approved: true, scope } : { approved: false });

@@ -326,4 +326,24 @@ export const MIGRATIONS: string[] = [
     team_path = (SELECT up.path FROM up WHERE up.next IS NULL AND up.start = (SELECT i.team_id FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = usage_records.run_id));
   CREATE INDEX IF NOT EXISTS usage_by_team ON usage_records (team_id);
   `,
+  // Agents in use are independent copies of their library template. Every agent that still points at a library template (or shares a
+  // hidden copy with another agent) gets a hidden copy of that template's current settings (identity and permissions) of its own, so
+  // nothing about it changes, and later library edits never reach it. Overrides stay as they are, so effective permissions are identical.
+  // The record of which library agent an agent came from is dropped (only 'blank', which labels standalone agents, stays).
+  `
+  CREATE TEMP TABLE own_copy AS
+  SELECT instance_id, old_tid, lower(hex(randomblob(16))) new_tid FROM (
+    SELECT i.id instance_id, i.template_id old_tid, t.hidden hidden,
+      row_number() OVER (PARTITION BY i.template_id ORDER BY i.created_at, i.id) rn
+    FROM agent_instances i JOIN agent_templates t ON t.id = i.template_id)
+  WHERE hidden = 0 OR rn > 1;
+  INSERT INTO agent_templates (id, current_version, hidden) SELECT new_tid, 1, 1 FROM own_copy;
+  INSERT INTO template_versions SELECT c.new_tid, 1, v.config, CAST(strftime('%s', 'now') AS INTEGER) * 1000
+    FROM own_copy c JOIN agent_templates t ON t.id = c.old_tid JOIN template_versions v ON v.template_id = t.id AND v.version = t.current_version;
+  UPDATE agent_instances SET template_id = (SELECT c.new_tid FROM own_copy c WHERE c.instance_id = agent_instances.id)
+    WHERE id IN (SELECT instance_id FROM own_copy);
+  DROP TABLE own_copy;
+  UPDATE agent_instances SET source_template_id = NULL, source_template_version = NULL, source_template_name = NULL;
+  UPDATE agent_instances SET origin_kind = NULL WHERE origin_kind IS NOT NULL AND origin_kind <> 'blank';
+  `,
 ];
