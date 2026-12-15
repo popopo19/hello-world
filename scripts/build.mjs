@@ -8,6 +8,7 @@ const node = { bundle: true, platform: 'node', target: 'node24', packages: 'exte
 await esbuild.build({ ...node, entryPoints: { index: 'src/main/index.ts', e2e: 'tests/e2e/main.ts' }, outdir: 'out/main', format: 'esm' });
 // A sandboxed preload must be CommonJS.
 await esbuild.build({ ...node, entryPoints: ['src/main/preload.ts'], outfile: 'out/main/preload.cjs', format: 'cjs' });
+fs.copyFileSync('src/main/icon.png', 'out/main/icon.png');
 fs.mkdirSync('out/mcp', { recursive: true });
 fs.copyFileSync('src/core/mcp/bridge.mjs', 'out/mcp/bridge.mjs');
 await build({

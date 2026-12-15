@@ -135,7 +135,7 @@ describe('project files: adding (window)', () => {
     const dir = path.join(w.src, 'adir'); fs.mkdirSync(dir);
     const secret = w.make('.env', 'KEY=1');
     const key = w.make('server.pem', 'x');
-    const insideData = path.join(w.dir, 'data', 'friendship.db');
+    const insideData = path.join(w.dir, 'data', 'hello-world.db');
     const results = w.files.add(w.pid, [link, dir, secret, key, insideData, path.join(w.src, 'missing.txt'), 'relative.txt', '/dev/null', '/proc/self/environ']);
     expect(results.every((r) => !r.ok && !!r.reason)).toBe(true);
     expect(results[0]!.reason).toMatch(/link/);
@@ -155,7 +155,7 @@ describe('project files: adding (window)', () => {
       expect(r[0]!.reason).toMatch(/\/run/);
     }
     // A real file under /run/media can only be made where /run is writable (root); skip otherwise.
-    const dir = '/run/media/friendship-test-drive';
+    const dir = '/run/media/hello-world-test-drive';
     try { fs.mkdirSync(dir, { recursive: true }); } catch { return; }
     try {
       fs.writeFileSync(path.join(dir, 'doc.txt'), 'on a drive');

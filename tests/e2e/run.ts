@@ -12,7 +12,7 @@ import { transferTest } from './transfer';
 import { projectDeleteTest } from './project-delete';
 import { orgTeamsTest } from './org-teams';
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-e2e-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-e2e-'));
 const repo = path.join(dir, 'sample');
 const shots = process.env.E2E_SHOTS;
 const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: repo, encoding: 'utf8' });
@@ -58,7 +58,7 @@ const problems: string[] = [];
 async function launch() {
   app = await electron.launch({
     executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-    env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), FRIENDSHIP_FAKE_OLLAMA: '1', FRIENDSHIP_E2E: '1', FRIENDSHIP_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_NEWLOC: newLoc, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
+    env: { ...process.env as Record<string, string>, HELLO_WORLD_DATA_DIR: path.join(dir, 'data'), HELLO_WORLD_FAKE_OLLAMA: '1', HELLO_WORLD_E2E: '1', HELLO_WORLD_FAKE_PROJECT_FILES: JSON.stringify(filesPicked), E2E_REPO: repo, E2E_NEWLOC: newLoc, E2E_SOLO: solo, E2E_READ: readDir, E2E_READ_FILE: readFile },
   });
   page = await app.firstWindow();
   page.setDefaultTimeout(8000);
@@ -75,10 +75,10 @@ const step = async (name: string, fn: () => Promise<void>) => { await fn(); cons
 try {
   await launch();
   await step('the window cannot reach Node, only the typed bridge', async () => {
-    assert.deepEqual(await page.evaluate(() => [typeof (globalThis as any).require, typeof (globalThis as any).process, Object.keys((globalThis as any).friendship).sort()]),
+    assert.deepEqual(await page.evaluate(() => [typeof (globalThis as any).require, typeof (globalThis as any).process, Object.keys((globalThis as any).helloWorld).sort()]),
       ['undefined', 'undefined', ['invoke', 'onEvent']]);
     const r = await page.evaluate(() => Promise.all([['constructor', []], ['nope', []], ['startRun', [{}, 1]], ['createTemplate', [{ name: 'x' }]]]
-      .map(([m, a]) => (globalThis as any).friendship.invoke(m, a))));
+      .map(([m, a]) => (globalThis as any).helloWorld.invoke(m, a))));
     assert.ok(r.every((x: any) => x.ok === false));
   });
   await step('the app opens on the dashboard: nothing waiting, nothing running, nothing used, and no Approvals page', async () => {
@@ -279,8 +279,8 @@ try {
     await page.getByText('Implementer wants to interrupt Helper').waitFor();
     await page.getByText('What is the answer?').waitFor();
     await shot('inbox');
-    const id = await page.evaluate(async () => (await (globalThis as any).friendship.invoke('getState', [])).value.approvals[0].id);
-    const bad = await page.evaluate((id) => (globalThis as any).friendship.invoke('resolveApproval', [id, { approved: true, scope: 'always' }]), id);
+    const id = await page.evaluate(async () => (await (globalThis as any).helloWorld.invoke('getState', [])).value.approvals[0].id);
+    const bad = await page.evaluate((id) => (globalThis as any).helloWorld.invoke('resolveApproval', [id, { approved: true, scope: 'always' }]), id);
     assert.equal(bad.ok, false);
     await button('Wait until free').click();
     await page.getByText('Nothing waiting for you').waitFor();
@@ -348,7 +348,7 @@ try {
     await button('Edit').click();
     await box.fill('# sample\n\nMine.\n');
     await page.evaluate(async () => {
-      const bridge = (globalThis as any).friendship;
+      const bridge = (globalThis as any).helloWorld;
       const id = (await bridge.invoke('getState', [])).value.projects[0].id;
       const { content } = (await bridge.invoke('getDoc', [id])).value;
       await bridge.invoke('saveDoc', [id, content, content + '\nTheirs.\n', 'elsewhere']);
@@ -413,7 +413,7 @@ try {
     await page.getByLabel('OpenAI API key').fill('sk-secret');
     await page.locator('.key', { hasText: 'OpenAI' }).getByRole('button', { name: 'Save' }).click();
     await page.locator('input[aria-label="OpenAI API key"][placeholder="Saved"]').waitFor();
-    const view = await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []));
+    const view = await page.evaluate(() => (globalThis as any).helloWorld.invoke('getSettings', []));
     assert.deepEqual(view.value.keys, ['openai']);
     assert.ok(!JSON.stringify(view).includes('sk-secret'));
     await button('Add server').click();
@@ -1054,7 +1054,7 @@ try {
   await step('with an empty library, Blank agent is preselected and the dialog is not a dead end', async () => {
     // Empty the library through the window's own calls: remove every project agent, then every library agent.
     await page.evaluate(async () => {
-      const f = (globalThis as any).friendship;
+      const f = (globalThis as any).helloWorld;
       const state = (await f.invoke('getState', [])).value;
       for (const a of state.agents) await f.invoke('deleteAgent', [a.id, true]);
       for (const t of state.templates) await f.invoke('deleteTemplate', [t.id]);
@@ -1180,7 +1180,7 @@ async function newProjectTest() {
   await button('Create project').click();
   await page.getByRole('heading', { name: 'repo-again' }).waitFor();
   const asked = async (method: string, ...args: unknown[]) =>
-    (await page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]) as { ok: boolean; value?: any; error?: string }).value;
+    (await page.evaluate(([m, a]) => (globalThis as any).helloWorld.invoke(m, a), [method, args] as [string, unknown[]]) as { ok: boolean; value?: any; error?: string }).value;
   const made = (await asked('getState')).projects.find((p: any) => p.name === 'repo-again');
   assert.deepEqual((await asked('listOrgTeams', made.id)).map((t: any) => t.name), ['Founders']);
 }
@@ -1194,7 +1194,7 @@ async function secondRepoTest() {
   g(second, 'init', '-q', '-b', 'main'); g(second, 'add', '-A'); g(second, 'commit', '-qm', 'init');
   const fresh = path.join(newLoc, 'fresh-start');
   const invoke = (method: string, ...args: unknown[]) =>
-    page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]) as Promise<{ ok: boolean; value?: any; error?: string }>;
+    page.evaluate(([m, a]) => (globalThis as any).helloWorld.invoke(m, a), [method, args] as [string, unknown[]]) as Promise<{ ok: boolean; value?: any; error?: string }>;
   const state = (await invoke('getState')).value;
   const project = state.projects.find((p: any) => p.name === 'fresh-start');
   const agent = state.agents.find((a: any) => a.projectId === project.id && a.name === 'Newcomer');
@@ -1224,7 +1224,7 @@ async function secondRepoTest() {
   assert.ok(!fs.existsSync(agent.worktreePath), 'the old worktree is gone');
 }
 
-// ---- Ollama (scripted fake: FRIENDSHIP_FAKE_OLLAMA=1, no network, no processes) ----
+// ---- Ollama (scripted fake: HELLO_WORLD_FAKE_OLLAMA=1, no network, no processes) ----
 async function ollamaInstallTest() {
   await button('Settings').click();
   await button('Install Ollama').click();
@@ -1521,7 +1521,7 @@ async function homeLocalModelsTest(expected: RegExp) {
 // ---- Dashboard "Tasks" card: Open and In progress across projects, and adding without opening the project ----
 async function homeTasksTest() {
   const call = (name: string, args: unknown[]) => page.evaluate(async ([n, a]) => {
-    const r = await (globalThis as any).friendship.invoke(n, a);
+    const r = await (globalThis as any).helloWorld.invoke(n, a);
     if (!r.ok) throw new Error(r.error);
     return r.value;
   }, [name, args] as [string, unknown[]]);
@@ -1611,7 +1611,7 @@ async function homeTasksTest() {
     // A full project (500 tasks) gives a clear error, and the dialog stays open with what was typed.
     const have = (await call('todoList', [p.id]) as any[]).length;
     await page.evaluate(async ([id, n]) => {
-      for (let i = 0; i < (n as number); i++) await (globalThis as any).friendship.invoke('todoAdd', [{ projectId: id, title: `DT fill ${i}` }]);
+      for (let i = 0; i < (n as number); i++) await (globalThis as any).helloWorld.invoke('todoAdd', [{ projectId: id, title: `DT fill ${i}` }]);
     }, [p.id, 500 - have] as [string, number]);
     await card.getByRole('button', { name: 'Add task' }).click();
     await dialog.getByLabel('Project').selectOption(p.id);
@@ -1883,7 +1883,7 @@ async function todoTest() {
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByTestId('todo-empty-done').waitFor();
   // A bad call is refused: the window's own call needs confirm: true.
-  const bad = await page.evaluate(() => (globalThis as any).friendship.invoke('todoDelete', [{ id: 'nope' }]));
+  const bad = await page.evaluate(() => (globalThis as any).helloWorld.invoke('todoDelete', [{ id: 'nope' }]));
   assert.equal(bad.ok, false);
   // The add form has no status (new tasks are Open); the edit dialog has one.
   assert.equal(await page.getByLabel('Task status').count(), 0);
@@ -2573,8 +2573,8 @@ async function projectFilesTest() {
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await page.locator('[data-testid=file-row] b', { hasText: /^renamed\.txt$/ }).waitFor({ state: 'detached' });
   // The window's own remove call needs confirm: true.
-  const bad = await page.evaluate((id) => (globalThis as any).friendship.invoke('projectFilesRemove', [{ projectId: id, name: 'notes.md' }]),
-    (await page.evaluate(async () => (await (globalThis as any).friendship.invoke('getState', [])).value.projects[0].id)));
+  const bad = await page.evaluate((id) => (globalThis as any).helloWorld.invoke('projectFilesRemove', [{ projectId: id, name: 'notes.md' }]),
+    (await page.evaluate(async () => (await (globalThis as any).helloWorld.invoke('getState', [])).value.projects[0].id)));
   assert.equal(bad.ok, false);
   // Standalone agents have no Files tab.
   await page.locator('.side .nav', { hasText: 'Only' }).click();
@@ -2633,7 +2633,7 @@ async function themeTest() {
   await button('Settings').click();
   const theme = page.getByLabel('Theme', { exact: true });
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  const saved = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings.theme;
+  const saved = async () => (await page.evaluate(() => (globalThis as any).helloWorld.invoke('getSettings', []))).value.settings.theme;
   assert.equal(await saved(), 'system');
   assert.equal(await theme.inputValue(), 'system');
   await theme.selectOption('dark');
@@ -2651,7 +2651,7 @@ async function themeTest() {
   assert.equal(await page.getByLabel('Messages per agent').inputValue(), '12');
   // A saved choice is applied when the window loads.
   await theme.selectOption('dark');
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'dark');
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.theme === 'dark');
   await page.reload();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await button('Settings').click();
@@ -2664,22 +2664,22 @@ async function themeTest() {
 // ---- Settings page vs the side panel rail ----
 async function settingsKeepsRailTest() {
   const side = page.locator('nav.side');
-  const settings = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings;
+  const settings = async () => (await page.evaluate(() => (globalThis as any).helloWorld.invoke('getSettings', []))).value.settings;
   await button('Settings').click();
   const theme = page.getByLabel('Theme', { exact: true });
   await theme.inputValue(); // the page has loaded its copy
   assert.equal((await settings()).navCollapsed, false);
   await side.getByRole('button', { name: 'Collapse side panel' }).click();
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === true);
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.navCollapsed === true);
   await theme.selectOption('dark');
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'dark');
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.theme === 'dark');
   assert.equal((await settings()).navCollapsed, true);
   assert.equal(await side.getAttribute('data-rail'), 'true');
   // Put things back for the next steps.
   await theme.selectOption('system');
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.theme === 'system');
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.theme === 'system');
   await side.getByRole('button', { name: 'Expand side panel' }).click();
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === false);
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.navCollapsed === false);
 }
 
 // ---- Sidebar plus icon sits next to its label ----
@@ -2721,7 +2721,7 @@ async function navPlusGapTest() {
 // ---- Side panel rail ----
 async function navRailTest() {
   let side = page.locator('nav.side'); // renewed after the restart
-  const savedRail = async () => (await page.evaluate(() => (globalThis as any).friendship.invoke('getSettings', []))).value.settings.navCollapsed;
+  const savedRail = async () => (await page.evaluate(() => (globalThis as any).helloWorld.invoke('getSettings', []))).value.settings.navCollapsed;
   await side.getByRole('button', { name: 'Dashboard', exact: true }).click();
   await page.getByRole('heading', { name: 'Dashboard', level: 1 }).waitFor();
   assert.equal(await side.getAttribute('data-rail'), 'false');
@@ -2729,7 +2729,7 @@ async function navRailTest() {
   await page.setViewportSize({ width: 760, height: 700 });
   const wide = (await side.boundingBox())!.width;
   await side.getByRole('button', { name: 'Collapse side panel' }).click();
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === true);
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.navCollapsed === true);
   assert.equal(await side.getAttribute('data-rail'), 'true');
   const narrow = (await side.boundingBox())!.width;
   assert.ok(narrow < 80 && narrow < wide / 2, `rail is ${narrow}px, panel was ${wide}px`);
@@ -2773,7 +2773,7 @@ async function navRailTest() {
   assert.equal(await savedRail(), true);
   // Expand again.
   await side.getByRole('button', { name: 'Expand side panel' }).click();
-  await page.waitForFunction(async () => (await (globalThis as any).friendship.invoke('getSettings', [])).value.settings.navCollapsed === false);
+  await page.waitForFunction(async () => (await (globalThis as any).helloWorld.invoke('getSettings', [])).value.settings.navCollapsed === false);
   assert.equal(await side.getAttribute('data-rail'), 'false');
   assert.ok((await side.boundingBox())!.width > 150);
   assert.equal(await side.locator('.letter:visible').count(), 0);
@@ -2809,7 +2809,7 @@ async function copyCodeTest() {
 
 // ---- Reorder agents (milestone 13) ----
 async function reorderAgentsTest() {
-  const invoke = (method: string, args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).friendship.invoke(m, a), [method, args] as [string, unknown[]]);
+  const invoke = (method: string, args: unknown[]) => page.evaluate(([m, a]) => (globalThis as any).helloWorld.invoke(m, a), [method, args] as [string, unknown[]]);
   const names = () => page.locator('[data-testid=agent-row] .item b').allInnerTexts();
   const handle = (name: string) => page.locator('[data-testid=agent-row] .item', { has: page.locator('b', { hasText: new RegExp(`^${name}$`) }) });
   const opened = async () => { await page.locator('.side .nav', { hasText: 'sample' }).click(); await page.getByTestId('agent-row').first().waitFor(); };
@@ -2919,7 +2919,7 @@ async function reorderMenuDragTest() {
 // The Identity tab. Makes its own library agent and project agent, and removes both at the end.
 async function identityTest() {
   const invoke = (m: string, a: unknown[]) => page.evaluate(async ([m, a]) => {
-    const r = await (globalThis as any).friendship.invoke(m, a);
+    const r = await (globalThis as any).helloWorld.invoke(m, a);
     if (!r.ok) throw new Error(r.error);
     return r.value;
   }, [m, a] as [string, unknown[]]);

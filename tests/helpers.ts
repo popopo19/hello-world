@@ -11,7 +11,7 @@ import type { RuntimeAdapter, RuntimeContext, RuntimeEvent, RuntimeFactory } fro
 import type { PermissionSet, TemplateConfig } from '../src/shared/types';
 
 export function tempDir(): string {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-test-')));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-test-')));
   onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

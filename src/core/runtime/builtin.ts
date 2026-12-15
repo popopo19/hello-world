@@ -30,7 +30,7 @@ export class BuiltinRuntime implements RuntimeAdapter {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const file = path.join(dir, `${sessionId}.json`);
 
-    const client = new Client({ name: 'friendship-builtin', version: '0.1.0' });
+    const client = new Client({ name: 'hello-world-builtin', version: '0.1.0' });
     await client.connect(await connectSocket(c.mcpSocket));
     try {
       const tools: ToolDef[] = (await client.listTools()).tools.filter((t) => t.name !== 'permission_prompt')

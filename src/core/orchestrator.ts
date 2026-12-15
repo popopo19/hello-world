@@ -115,7 +115,7 @@ export class Orchestrator extends EventEmitter<Events> {
     super();
     this.setMaxListeners(0);
     fs.mkdirSync(opts.dataDir, { recursive: true, mode: 0o700 });
-    this.store = new Store(openDb(path.join(opts.dataDir, 'friendship.db')));
+    this.store = new Store(openDb(path.join(opts.dataDir, 'hello-world.db')));
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
@@ -267,7 +267,7 @@ export class Orchestrator extends EventEmitter<Events> {
     const where = await folderState(ok.path);
     if (where.git) throw new Error(`${location} is inside the git repository ${where.top}. Choose a place outside it for a new project folder.`);
     const folder = makeFolder(location, folderName, this.locationRules(true));
-    const done = await initAndCommit(folder, 'Initial commit (created by friendship)');
+    const done = await initAndCommit(folder, 'Initial commit (created by hello-world)');
     return this.createProject(name, folder, done.branch, rootTeamName);
   }
 
@@ -275,7 +275,7 @@ export class Orchestrator extends EventEmitter<Events> {
   async createProjectFromPlainFolder(name: string, folder: string, rootTeamName?: string): Promise<StartedProject> {
     const check = checkProjectFolder(folder, this.locationRules(true));
     if (!check.ok) throw new Error(check.reason);
-    const done = await initAndCommit(check.path, 'Initial commit of the existing files (created by friendship)');
+    const done = await initAndCommit(check.path, 'Initial commit of the existing files (created by hello-world)');
     const project = await this.createProject(name, check.path, done.branch, rootTeamName);
     return { project, skipped: done.skipped };
   }
@@ -581,7 +581,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!instance.folderKind) throw new Error(`${instance.name} is a project agent: remove it from its project.`);
     if (this.isBusy(id)) throw new Error('Stop this agent before deleting it.');
     let detail = 'Folder kept.';
-    if (removeFolder && instance.folderKind === 'existing') detail = 'Folder kept: it is a folder you picked, and friendship never deletes those.';
+    if (removeFolder && instance.folderKind === 'existing') detail = 'Folder kept: it is a folder you picked, and hello-world never deletes those.';
     else if (removeFolder) {
       const expected = path.join(fs.realpathSync(this.standaloneRoot), instance.id);
       const real = fs.existsSync(instance.worktreePath) ? fs.realpathSync(instance.worktreePath) : null;

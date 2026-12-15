@@ -65,7 +65,7 @@ export function claudeToolActions(tool: string, input: Record<string, unknown>):
  */
 export async function startRunServer(s: RunServices): Promise<{ socketPath: string; close: () => void }> {
   // Short path: unix socket paths are limited to 107 bytes.
-  const dir = fs.mkdtempSync(path.join(process.env.XDG_RUNTIME_DIR ?? os.tmpdir(), 'friendship-'));
+  const dir = fs.mkdtempSync(path.join(process.env.XDG_RUNTIME_DIR ?? os.tmpdir(), 'hello-world-'));
   const socketPath = path.join(dir, 'mcp.sock');
   const sockets = new Set<net.Socket>();
   // Commands and commits take turns, so the tree cannot change underneath a commit.
@@ -97,7 +97,7 @@ export async function startRunServer(s: RunServices): Promise<{ socketPath: stri
 }
 
 function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<T>): McpServer {
-  const mcp = new McpServer({ name: 'friendship', version: '0.1.0' });
+  const mcp = new McpServer({ name: 'hello-world', version: '0.1.0' });
 
   mcp.registerTool('permission_prompt', {
     description: 'Internal: permission checks.',

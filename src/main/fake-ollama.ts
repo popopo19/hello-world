@@ -1,5 +1,5 @@
 // Window-test stand-in for Ollama: an installer and a model manager that are pure in-memory timers.
-// Never touches the network or spawns a process. Wired in by app.ts only when FRIENDSHIP_FAKE_OLLAMA=1 and FRIENDSHIP_E2E=1 are both set.
+// Never touches the network or spawns a process. Wired in by app.ts only when HELLO_WORLD_FAKE_OLLAMA=1 and HELLO_WORLD_E2E=1 are both set.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { OllamaInstaller } from '../core/ollama-install';
@@ -17,7 +17,7 @@ const FAKE_PLAN = { version: 'v0.0.0-fake', sha256: 'f'.repeat(64), sizeBytes: 1
 export function createFakeOllama(onProgress?: (p: OllamaImportProgress) => void) {
   // ----- installer -----
   // "Installed" means the fake binary file exists in <data dir>/ollama, so the real remover can delete it.
-  const dataDir = process.env.FRIENDSHIP_DATA_DIR ?? '';
+  const dataDir = process.env.HELLO_WORLD_DATA_DIR ?? '';
   const fakeBinary = join(dataDir, 'ollama', 'bin', 'ollama');
   const isInstalled = () => dataDir !== '' && existsSync(fakeBinary);
   let state: OllamaInstallState = { phase: 'idle', receivedBytes: 0, totalBytes: 0 };

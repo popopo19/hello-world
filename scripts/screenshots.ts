@@ -14,7 +14,7 @@ const out = path.resolve(process.argv[2] ?? 'screenshots/ui-restyle/run');
 const schemes = ['light', 'dark'] as const;
 for (const s of schemes) fs.mkdirSync(path.join(out, s), { recursive: true });
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-shots-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-shots-'));
 const repo = path.join(dir, 'sample');
 fs.mkdirSync(repo);
 const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', '-c', 'commit.gpgSign=false', ...a], { cwd: repo, encoding: 'utf8' });
@@ -23,7 +23,7 @@ git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-qm', 'init');
 
 const app = await electron.launch({
   executablePath: electronPath as unknown as string, args: ['--ozone-platform=headless', path.resolve('out/main/e2e.js')],
-  env: { ...process.env as Record<string, string>, FRIENDSHIP_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo },
+  env: { ...process.env as Record<string, string>, HELLO_WORLD_DATA_DIR: path.join(dir, 'data'), E2E_REPO: repo },
 });
 const page: Page = await app.firstWindow();
 page.setDefaultTimeout(10_000);

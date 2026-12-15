@@ -81,7 +81,7 @@ async function fetchFollow(f: typeof fetch, start: string, allow: string[], sign
     try { u = new URL(url); } catch { throw new Error(`Bad address: ${url}`); }
     if (u.protocol !== 'https:') throw new Error(`Refused a non-https address: ${u.protocol}//${u.hostname}`);
     if (!hostOk(u, allow)) throw new Error(`Refused a host that is not on the allow-list: ${u.hostname}`);
-    const res = await f(u.toString(), { redirect: 'manual', signal, headers: { 'user-agent': 'friendship' } });
+    const res = await f(u.toString(), { redirect: 'manual', signal, headers: { 'user-agent': 'hello-world' } });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
       await res.body?.cancel().catch(() => {});

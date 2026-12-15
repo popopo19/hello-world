@@ -154,7 +154,7 @@ export class LocalServer {
   async stop(): Promise<LocalServerStatus> {
     const child = this.child;
     if (!child) {
-      if (await this.answers()) throw new Error('This Ollama server was not started by friendship, so friendship does not stop it.');
+      if (await this.answers()) throw new Error('This Ollama server was not started by hello-world, so hello-world does not stop it.');
       return this.status();
     }
     await this.terminate(child);

@@ -13,11 +13,11 @@ import { Orchestrator } from '../src/core/orchestrator';
 import type { ApprovalDecision, ApprovalRequest } from '../src/shared/types';
 
 const interactive = process.argv.includes('--interactive');
-const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-demo-')));
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-demo-')));
 const repo = path.join(dir, 'repo');
 const outside = path.join(dir, 'outside.txt');
 const git = (...args: string[]) =>
-  execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@friendship.invalid', '-c', 'commit.gpgSign=false', ...args], { cwd: repo, encoding: 'utf8' });
+  execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@hello-world.invalid', '-c', 'commit.gpgSign=false', ...args], { cwd: repo, encoding: 'utf8' });
 
 fs.mkdirSync(repo);
 fs.writeFileSync(path.join(repo, 'math.js'), 'exports.add = (a, b) => a - b;\n');

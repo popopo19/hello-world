@@ -96,9 +96,9 @@ describe('command sandbox', () => {
   });
   it('hides the home folder, environment and other processes', async () => {
     const { agent } = await setup();
-    process.env.FRIENDSHIP_TEST_SECRET = 'hunter2';
+    process.env.HELLO_WORLD_TEST_SECRET = 'hunter2';
     const r = await run(agent.worktreePath, `ls -A ~; cat ~/.claude/.credentials.json; env; ls /proc | grep -c '^[0-9]'`);
-    delete process.env.FRIENDSHIP_TEST_SECRET;
+    delete process.env.HELLO_WORLD_TEST_SECRET;
     expect(r.output).not.toContain('hunter2');
     expect(r.output).not.toContain('.ssh');
     expect(r.output).toContain('No such file');

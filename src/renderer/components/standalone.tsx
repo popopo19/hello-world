@@ -120,7 +120,7 @@ function DeleteStandalone({ agent, onClose, onDeleted }: { agent: StandaloneAgen
           <button className="danger" disabled={busy} onClick={() => go(true)}>Delete folder</button>
         </div>
       </> : <>
-        <p>This forgets the agent in friendship. The folder <code>{agent.folderLabel}</code> is yours and is never deleted.</p>
+        <p>This forgets the agent in hello-world. The folder <code>{agent.folderLabel}</code> is yours and is never deleted.</p>
         <p className="hint">The agent is hidden; its past runs and logs are kept.</p>
         <div className="actions">
           <button onClick={onClose}>Cancel</button>

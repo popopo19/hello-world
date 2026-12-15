@@ -97,7 +97,15 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 @media (prefers-reduced-motion: reduce) { .switch-knob { transition: none; } }
 .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; }
 .side { padding: 20px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
-.brand { font-size: 16px; font-weight: 600; letter-spacing: -.02em; padding: 0 10px 16px; color: var(--ink); }
+.brand { padding: 0 7px 14px; }
+.brand img { display: block; width: 152px; height: auto; }
+.brand .on-dark { display: none; }
+:root[data-theme=dark] .brand .on-light { display: none; }
+:root[data-theme=dark] .brand .on-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .brand .on-light { display: none; }
+  :root:not([data-theme=light]) .brand .on-dark { display: block; }
+}
 .side-head { color: var(--soft); font-size: 12px; font-weight: 500; padding: 20px 10px 6px; }
 .nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 7px 10px; width: 100%; border-radius: var(--r); font-weight: 400; color: var(--soft); }
 .nav:hover:not(:disabled), .item:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
@@ -473,7 +481,8 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .side .rail-toggle { margin-top: auto; }
 .shell:has(.side[data-rail=true]) { grid-template-columns: 60px minmax(0, 1fr); }
 .side[data-rail=true] { padding: 20px 8px; align-items: stretch; overflow-x: hidden; }
-.side[data-rail=true] .brand { padding: 0 0 16px; text-align: center; }
+.side[data-rail=true] .brand { padding: 0 0 16px; }
+.side[data-rail=true] .brand img { width: 30px; margin: 0 auto; }
 .side[data-rail=true] .side-head { font-size: 0; height: 1px; padding: 0; margin: 12px 8px; background: var(--line); }
 .side[data-rail=true] .nav { position: relative; justify-content: center; padding: 7px 0; }
 .side[data-rail=true] .txt, .side[data-rail=true] .clip.project { display: none; }

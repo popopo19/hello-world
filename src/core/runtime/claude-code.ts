@@ -22,12 +22,12 @@ export function claudeArgs(context: RuntimeContext, sessionId?: string): string[
     '--tools', CLAUDE_TOOLS.join(','),
     // "ask" sends every file tool to our permission handler. No handler, no access.
     '--permission-mode', 'manual',
-    '--permission-prompt-tool', 'mcp__friendship__permission_prompt',
+    '--permission-prompt-tool', 'mcp__hello-world__permission_prompt',
     '--settings', JSON.stringify({
-      permissions: { ask: CLAUDE_TOOLS, allow: [...AGENT_TOOLS, ...FILE_TOOLS].map((t) => `mcp__friendship__${t}`) },
+      permissions: { ask: CLAUDE_TOOLS, allow: [...AGENT_TOOLS, ...FILE_TOOLS].map((t) => `mcp__hello-world__${t}`) },
     }),
     '--mcp-config', JSON.stringify({
-      mcpServers: { friendship: { command: '/usr/bin/node', args: ['/opt/friendship/bridge.mjs', '/opt/friendship/mcp.sock'] } },
+      mcpServers: { 'hello-world': { command: '/usr/bin/node', args: ['/opt/hello-world/bridge.mjs', '/opt/hello-world/mcp.sock'] } },
     }),
     // Resumed sessions get the current template's prompt, not the recorded one.
     '--system-prompt-snapshot', 'off',
@@ -63,7 +63,7 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
       worktree: context.worktree, projectFolder: context.projectFolder, readRoots: context.readPaths, apiKey: context.apiKey,
       // The agent's sessions are kept apart from the user's.
       binds: [[sessions, path.join(os.homedir(), '.claude/projects')]],
-      roBinds: [[BRIDGE, '/opt/friendship/bridge.mjs'], [context.mcpSocket, '/opt/friendship/mcp.sock']],
+      roBinds: [[BRIDGE, '/opt/hello-world/bridge.mjs'], [context.mcpSocket, '/opt/hello-world/mcp.sock']],
     });
     if (this.cancelled) child.kill('SIGKILL');
 
@@ -113,7 +113,7 @@ function spawnClaude(args: string[], o: {
       files: [[3, path.join(home, '.claude.json')]],
       // ~/.claude must be writable for login refresh.
       binds: [[config, config], ...(o.binds ?? [])],
-      roBinds: [[claudeBinary(), '/opt/friendship/claude'], ...(o.roBinds ?? [])],
+      roBinds: [[claudeBinary(), '/opt/hello-world/claude'], ...(o.roBinds ?? [])],
       env: {
         DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         ENABLE_TOOL_SEARCH: 'false',
@@ -121,7 +121,7 @@ function spawnClaude(args: string[], o: {
         MCP_TOOL_TIMEOUT: String(2 ** 31 - 1),
         ...(o.apiKey ? { ANTHROPIC_API_KEY: o.apiKey } : {}),
       },
-    }, ['/opt/friendship/claude', ...args]), { stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {} });
+    }, ['/opt/hello-world/claude', ...args]), { stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {} });
   } finally {
     fs.closeSync(globalConfig);
   }

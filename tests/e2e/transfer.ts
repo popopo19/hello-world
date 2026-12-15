@@ -26,7 +26,7 @@ export async function transferTest(page: Page, dataDir: string, button: (n: stri
   await dialog.getByText(/^Saved to /).waitFor();
   await dialog.getByRole('button', { name: 'Close' }).click();
   const exported = JSON.parse(fs.readFileSync(exportFile, 'utf8'));
-  assert.equal(exported.format, 'friendship-export');
+  assert.equal(exported.format, 'hello-world-export');
   assert.equal(exported.kind, 'agent');
   assert.equal(exported.agent.name, name);
   assert.equal('id' in exported.agent, false);
@@ -50,15 +50,15 @@ export async function transferTest(page: Page, dataDir: string, button: (n: stri
   assert.equal(await button(new RegExp('^' + name + ' imported 2 v')).count(), 0);
 
   // A bad file (an unknown key) is refused before anything is shown.
-  fs.writeFileSync(path.join(dataDir, 'bad.json'), JSON.stringify({ format: 'friendship-export', version: 1, kind: 'agent', agent: { ...member('Evil', {}), apiKey: 'sk-x' } }));
+  fs.writeFileSync(path.join(dataDir, 'bad.json'), JSON.stringify({ format: 'hello-world-export', version: 1, kind: 'agent', agent: { ...member('Evil', {}), apiKey: 'sk-x' } }));
   point(path.join(dataDir, 'bad.json'));
   await button('Import…').click();
-  await page.getByText(/not a valid friendship export/).first().waitFor();
+  await page.getByText(/not a valid hello-world export/).first().waitFor();
   assert.equal(await page.getByRole('dialog').count(), 0);
 
   // A team file: the dialog counts the agents and shows each one's permissions.
   const teamFile = path.join(dataDir, 'team-in.json');
-  fs.writeFileSync(teamFile, JSON.stringify({ format: 'friendship-export', version: 1, kind: 'team', team: { name: 'Squad', members: [member('Sq One', { read_files: 'allow' }), member('Sq Two', {})] } }));
+  fs.writeFileSync(teamFile, JSON.stringify({ format: 'hello-world-export', version: 1, kind: 'team', team: { name: 'Squad', members: [member('Sq One', { read_files: 'allow' }), member('Sq Two', {})] } }));
   point(teamFile);
   await button('Import…').click();
   const tdlg = page.getByRole('dialog', { name: 'Import 2 agents and starter pack Squad?' });

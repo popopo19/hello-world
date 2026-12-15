@@ -77,7 +77,7 @@ describe('extra read access: what may be granted', () => {
     for (const p of [data, path.join(data, 'worktrees'), dir, theirs, path.join(theirs, 'sub')]) expect(checkReadGrant(p, o), p).toMatchObject({ ok: false });
     file(path.join(theirs, 'f.txt'));
     expect(checkReadGrant(path.join(theirs, 'f.txt'), o)).toMatchObject({ ok: false });
-    expect(checkReadGrant(path.join(data, 'friendship.db'), o)).toMatchObject({ ok: false });
+    expect(checkReadGrant(path.join(data, 'hello-world.db'), o)).toMatchObject({ ok: false });
   });
 
   it('refuses secret-looking files, git data and files under refused folders', () => {

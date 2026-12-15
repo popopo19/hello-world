@@ -165,7 +165,7 @@ function blocks(events: StoredEvent[]): Block[] {
   return out;
 }
 
-const toolName = (u: Use) => u.tool.replace(/^mcp__friendship__/, '').replaceAll('_', ' ');
+const toolName = (u: Use) => u.tool.replace(/^mcp__hello-world__/, '').replaceAll('_', ' ');
 
 type Use = Extract<RuntimeEvent, { type: 'tool_use' }>;
 type Result = Extract<RuntimeEvent, { type: 'tool_result' }>;

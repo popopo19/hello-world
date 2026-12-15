@@ -21,7 +21,7 @@ function setup() {
   const teams = new Teams(store);
   return { store, teams, t: new Transfer(store, teams) };
 }
-const file = (o: object) => JSON.stringify({ format: 'friendship-export', version: 1, ...o });
+const file = (o: object) => JSON.stringify({ format: 'hello-world-export', version: 1, ...o });
 const agentFile = (a: object) => file({ kind: 'agent', agent: a });
 
 describe('export', () => {
@@ -99,11 +99,11 @@ describe('round trip', () => {
 });
 
 describe('import is untrusted', () => {
-  const reject = (raw: string) => { const { t } = setup(); expect(() => t.preview(raw)).toThrow(/friendship export|too large/); };
+  const reject = (raw: string) => { const { t } = setup(); expect(() => t.preview(raw)).toThrow(/hello-world export|too large/); };
   it('rejects bad JSON, format, version and kind', () => {
     reject('not json');
     reject(JSON.stringify({ format: 'other', version: 1, kind: 'agent', agent: cfg('A') }));
-    reject(JSON.stringify({ format: 'friendship-export', version: 2, kind: 'agent', agent: cfg('A') }));
+    reject(JSON.stringify({ format: 'hello-world-export', version: 2, kind: 'agent', agent: cfg('A') }));
     reject(file({ kind: 'nope', agent: cfg('A') }));
     reject('[]');
   });

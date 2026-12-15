@@ -79,7 +79,7 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
         {way === 'new' && <>
           <div className="field"><span>Location</span>
             <div className="row"><code className="clip">{location ?? 'None chosen'}</code><button type="button" onClick={chooseLocation} disabled={busy}>Choose location…</button></div>
-            <small>friendship makes a new folder here and sets up git in it.</small>
+            <small>hello-world makes a new folder here and sets up git in it.</small>
           </div>
           <label className="field"><span>Folder name</span>
             <input value={folderName} onChange={(e) => typeFolderName(e.target.value)} maxLength={100} />
@@ -91,7 +91,7 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
         </div>}
         {plain && <div className="notice" role="note">
           <p><b>{plain.hasGit ? 'This folder is a git repository with no commits yet.' : 'This folder is not a git repository.'}</b></p>
-          <p>{plain.hasGit ? '' : 'friendship will run "git init" in it. '}It will then make an initial commit of the folder's files, so agents can start from them.
+          <p>{plain.hasGit ? '' : 'hello-world will run "git init" in it. '}It will then make an initial commit of the folder's files, so agents can start from them.
             Files named in .gitignore are not committed, and files that look like secrets (.env, keys, tokens) are left out; you will see which. Your files are not changed or deleted.</p>
           <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />{plain.hasGit ? 'Make an initial commit of the files in this folder' : 'Run git init and make an initial commit of the files in this folder'}</label>
         </div>}

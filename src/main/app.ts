@@ -54,9 +54,9 @@ function notifyDesktop(title: string, body: string, onClick: () => void): void {
 }
 
 export async function startApp(opts: AppOptions = {}): Promise<void> {
-  const dataDir = process.env.FRIENDSHIP_DATA_DIR ??
-    path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'friendship');
-  app.setName('friendship');
+  const dataDir = process.env.HELLO_WORLD_DATA_DIR ??
+    path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'hello-world');
+  app.setName('hello-world');
   app.setPath('userData', path.join(dataDir, 'electron'));
   // Two copies on one database would cancel each other's runs.
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
@@ -69,7 +69,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
 
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
   const win = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 900, minHeight: 560, title: 'friendship', autoHideMenuBar: true, show: false,
+    width: 1280, height: 820, minWidth: 900, minHeight: 560, title: 'hello-world', icon: path.join(here, 'icon.png'), autoHideMenuBar: true, show: false,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
@@ -100,7 +100,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
   });
 
   // Window tests set both variables to use in-memory fakes: no download, no real server. One alone does nothing.
-  const fake = process.env.FRIENDSHIP_FAKE_OLLAMA === '1' && process.env.FRIENDSHIP_E2E === '1' ? (await import('./fake-ollama')).createFakeOllama((progress) => send({ type: 'ollama:import-progress', progress })) : null;
+  const fake = process.env.HELLO_WORLD_FAKE_OLLAMA === '1' && process.env.HELLO_WORLD_E2E === '1' ? (await import('./fake-ollama')).createFakeOllama((progress) => send({ type: 'ollama:import-progress', progress })) : null;
   const localServer = new LocalServer({
     dataDir, settings: core.settings,
     ...(fake ? { fetch: fake.server.fetch, spawn: fake.server.spawn, findBinary: fake.server.findBinary } : {}),
@@ -121,8 +121,8 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     onProgress: (progress) => send({ type: 'ollama:import-progress', progress }),
   });
   const handlers = createHandlers(core, {
-    // Window tests (FRIENDSHIP_E2E=1 only): record the path in <data dir>/e2e-opened.log instead of opening a browser; fail if <data dir>/e2e-open-fail exists.
-    openPath: process.env.FRIENDSHIP_E2E === '1'
+    // Window tests (HELLO_WORLD_E2E=1 only): record the path in <data dir>/e2e-opened.log instead of opening a browser; fail if <data dir>/e2e-open-fail exists.
+    openPath: process.env.HELLO_WORLD_E2E === '1'
       ? async (p) => {
         if (fs.existsSync(path.join(dataDir, 'e2e-open-fail'))) return 'No application is set to open this file.';
         fs.appendFileSync(path.join(dataDir, 'e2e-opened.log'), p + '\n');
@@ -130,20 +130,20 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
       }
       : (p) => shell.openPath(p),
     keys, changed, localServer, ollamaInstaller, ollamaModels, ollamaRemover, ollamaImporter,
-    // Window tests: FRIENDSHIP_FAKE_PROJECT_FILES is a JSON array of absolute paths the "picker" returns (only with FRIENDSHIP_E2E=1).
-    pickFiles: opts.pickFiles ?? (process.env.FRIENDSHIP_E2E === '1' && process.env.FRIENDSHIP_FAKE_PROJECT_FILES
-      ? async () => z.array(z.string()).parse(JSON.parse(process.env.FRIENDSHIP_FAKE_PROJECT_FILES!))
+    // Window tests: HELLO_WORLD_FAKE_PROJECT_FILES is a JSON array of absolute paths the "picker" returns (only with HELLO_WORLD_E2E=1).
+    pickFiles: opts.pickFiles ?? (process.env.HELLO_WORLD_E2E === '1' && process.env.HELLO_WORLD_FAKE_PROJECT_FILES
+      ? async () => z.array(z.string()).parse(JSON.parse(process.env.HELLO_WORLD_FAKE_PROJECT_FILES!))
       : async (title) => {
         const r = await dialog.showOpenDialog(win, { title: title ?? 'Choose files', properties: ['openFile', 'multiSelections'] });
         return r.canceled ? [] : r.filePaths;
       }),
-    // Window tests (FRIENDSHIP_E2E=1 only): the "dialogs" use the path in <data dir>/e2e-transfer-path.txt, else <data dir>/e2e-export.json.
-    pickOpenJson: process.env.FRIENDSHIP_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title) => {
-      const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'friendship export (JSON)', extensions: ['json'] }] });
+    // Window tests (HELLO_WORLD_E2E=1 only): the "dialogs" use the path in <data dir>/e2e-transfer-path.txt, else <data dir>/e2e-export.json.
+    pickOpenJson: process.env.HELLO_WORLD_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title) => {
+      const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name: 'hello-world export (JSON)', extensions: ['json'] }] });
       return r.canceled ? null : r.filePaths[0] ?? null;
     },
-    pickSaveJson: process.env.FRIENDSHIP_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title, defaultName) => {
-      const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName, filters: [{ name: 'friendship export (JSON)', extensions: ['json'] }] });
+    pickSaveJson: process.env.HELLO_WORLD_E2E === '1' ? async () => fakeTransferPath(dataDir) : async (title, defaultName) => {
+      const r = await dialog.showSaveDialog(win, { title, defaultPath: defaultName, filters: [{ name: 'hello-world export (JSON)', extensions: ['json'] }] });
       return r.canceled ? null : r.filePath ?? null;
     },
     pickFolder: opts.pickFolder ?? (async (title) => {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>friendship guide</title>
+<title>hello-world guide</title>
 <!--
   HOW TO EDIT THIS FILE
   - One <section id="..."> per topic; one <svg> per <figure>. Edit only the section that matches your change.
@@ -74,7 +74,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </head>
 <body>
 <header class="top">
-  <strong>friendship guide</strong>
+  <strong>hello-world guide</strong>
   <a href="#high">High level</a>
   <a href="#how">How it works</a>
   <a href="#tech">Technical</a>
@@ -82,7 +82,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <!-- ============ PAGE: HIGH LEVEL ============ -->
 <main class="page" id="high">
-<h1>friendship: high level</h1>
+<h1>hello-world: high level</h1>
 <p>Not yet opened in a browser by anyone (as of the first version of this file).</p>
 <nav class="toc"><strong>On this page</strong>
 <ul>
@@ -311,7 +311,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <!-- ============ PAGE: HOW IT WORKS ============ -->
 <main class="page" id="how">
-<h1>friendship: how it works</h1>
+<h1>hello-world: how it works</h1>
 <nav class="toc"><strong>On this page</strong>
 <ul>
 <!-- TOC:how-a -->
@@ -348,7 +348,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>1. New folder</h3>
 <ul>
 <li>You press <b>Choose location…</b> (native folder picker) and type a <b>Folder name</b>.</li>
-<li>The app makes the folder, runs <code>git init</code> and makes an empty first commit, "Initial commit (created by friendship)".</li>
+<li>The app makes the folder, runs <code>git init</code> and makes an empty first commit, "Initial commit (created by hello-world)".</li>
 <li>An existing folder is never reused: if the name is taken, you get an error and must pick another name.</li>
 <li>The name must be one plain name: no slashes, no <code>..</code>, no leading dot, at most 100 characters, nothing that looks like a secret (for example <code>.env</code>).</li>
 <li>The location may be your home folder (as a parent only). It cannot be inside a git repository, inside another project's or agent's folder, or a system folder (<code>/usr</code>, <code>/etc</code>, <code>/var</code>…).</li>
@@ -370,7 +370,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   </ul></li>
 <li>Files named in <code>.gitignore</code> are not committed either (they are simply not listed).</li>
 <li>If the repository had secret-looking files already staged but no commits, they are taken out of the staged files, and listed.</li>
-<li>The commit's author is your git name if you have one, otherwise "friendship". Your git settings are never written.</li>
+<li>The commit's author is your git name if you have one, otherwise "hello-world". Your git settings are never written.</li>
 <li>Your files are never changed or deleted. Nothing in this flow deletes anything.</li>
 </ul>
 <h3>Refused folders (existing folder tab)</h3>
@@ -1213,7 +1213,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Open in browser</h3>
 <ul>
-<li>First a confirmation: the copy opens outside friendship; scripts and outside links are blocked by a rule added to the copy, but open only pages you trust.</li>
+<li>First a confirmation: the copy opens outside hello-world; scripts and outside links are blocked by a rule added to the copy, but open only pages you trust.</li>
 <li>The app makes a <b>safe copy</b> in a new random folder under <code>&lt;data dir&gt;/tmp-open/</code>. Only that one file is there: the original and its sibling files are never exposed.</li>
 <li>A security line is put in front of the copy (right after a leading doctype): <code>default-src 'none'; style-src 'unsafe-inline'; img-src data:</code>. So no scripts and no outside loads; inline styles and embedded images only.</li>
 <li>The copy is opened with the system's default app for that file type. If that fails, an error dialog says why.</li>
@@ -1326,7 +1326,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Start Ollama runs <code>ollama serve</code> from the main process with <code>OLLAMA_HOST=127.0.0.1:11434</code>: it listens on <b>this computer only</b>.</li>
 <li>Models are kept in <code>&lt;data dir&gt;/ollama/models</code>, and the context length is fixed at 16384.</li>
 <li>If the environment's <code>OLLAMA_HOST</code> points to another machine, it refuses to start.</li>
-<li>If something already answers on 127.0.0.1:11434, the app starts nothing and shows "started outside friendship". It stops only a server it started (also when you quit).</li>
+<li>If something already answers on 127.0.0.1:11434, the app starts nothing and shows "started outside hello-world". It stops only a server it started (also when you quit).</li>
 <li>When Ollama is installed or running, the app adds a custom server <code>ollama</code> (OpenAI-style address on localhost:11434, marked free) to the settings, and adds it back if you remove it.</li>
 </ul>
 <h3>Models panel (shown while the server runs)</h3>
@@ -1472,7 +1472,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <!-- ============ PAGE: TECHNICAL ============ -->
 <main class="page" id="tech">
-<h1>friendship: technical</h1>
+<h1>hello-world: technical</h1>
 <nav class="toc"><strong>On this page</strong>
 <ul>
 <!-- TOC:tech -->
@@ -1593,7 +1593,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <figcaption>Main tables (project to agents to runs to events). Lines show the main links. Other tables hang off a project, an agent or a run.</figcaption>
 </figure>
 <ul>
-<li>SQLite file <code>friendship.db</code> in the data folder, opened by <code>src/core/db/index.ts</code> with <code>journal_mode = WAL</code> and <code>foreign_keys = ON</code>.</li>
+<li>SQLite file <code>hello-world.db</code> in the data folder, opened by <code>src/core/db/index.ts</code> with <code>journal_mode = WAL</code> and <code>foreign_keys = ON</code>.</li>
 <li><b>Migrations rule:</b> <code>src/core/db/migrations.ts</code> is an append-only list. To change the structure, add a new entry at the end. Never edit an earlier entry.</li>
 <li>The schema version is <code>PRAGMA user_version</code>; each migration runs once, in order, and then bumps it.</li>
 <li>Tables from migrations: <code>agent_templates</code>, <code>template_versions</code>, <code>projects</code>, <code>project_doc_revisions</code>, <code>agent_instances</code>, <code>runs</code>, <code>run_events</code>, <code>calls</code>, <code>memory_entries</code>, <code>approval_requests</code>, <code>usage_records</code>, <code>audit_log</code>, <code>settings</code>, <code>agent_notices</code>, <code>agent_read_paths</code>, <code>todos</code>, <code>todo_columns</code>, <code>project_files</code>.</li>
@@ -1750,8 +1750,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Unit tests</b>: <code>npm test</code> (vitest, files in <code>tests/*.test.ts</code>). They cover core without a window: permissions, gate, YOLO, sandbox, workspace, calls, todos, project files, Ollama parts, standalone agents.</li>
 <li><b>Window tests</b>: <code>npm run test:e2e</code> builds, then <code>tsx tests/e2e/run.ts</code> drives the real window with Playwright and scripted agents (<code>tests/e2e/main.ts</code>). No AI model is used.</li>
 <li>They find things by the text on screen, so update them when you change a button or label.</li>
-<li><code>FRIENDSHIP_E2E=1</code>: test hooks. "Open in browser" writes the path to <code>&lt;data dir&gt;/e2e-opened.log</code> instead of opening a browser; <code>FRIENDSHIP_FAKE_PROJECT_FILES</code> (JSON list of paths) stands in for the file picker.</li>
-<li><code>FRIENDSHIP_FAKE_OLLAMA=1</code> with <code>FRIENDSHIP_E2E=1</code>: a fake Ollama installer and importer (<code>src/main/fake-ollama.ts</code>); no network, no processes.</li>
+<li><code>HELLO_WORLD_E2E=1</code>: test hooks. "Open in browser" writes the path to <code>&lt;data dir&gt;/e2e-opened.log</code> instead of opening a browser; <code>HELLO_WORLD_FAKE_PROJECT_FILES</code> (JSON list of paths) stands in for the file picker.</li>
+<li><code>HELLO_WORLD_FAKE_OLLAMA=1</code> with <code>HELLO_WORLD_E2E=1</code>: a fake Ollama installer and importer (<code>src/main/fake-ollama.ts</code>); no network, no processes.</li>
 <li>Both flags are read in <code>src/main/app.ts</code> and only work together as described.</li>
 <li><code>npm run typecheck</code> runs <code>tsc --noEmit</code>.</li>
 <li>A fresh worktree has no <code>node_modules</code>; commands needing them may not run until dependencies are installed.</li>
@@ -1767,7 +1767,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>npm run typecheck</code></td><td>Check types.</td></tr>
 <tr><td><code>npm test</code></td><td>Unit tests (vitest).</td></tr>
 <tr><td><code>npm run test:e2e</code></td><td>Build, then window tests (Playwright).</td></tr>
-<tr><td><code>npm run install-app</code></td><td>Build, then add friendship to the application menu and desktop. Points at this checkout; run again after updates.</td></tr>
+<tr><td><code>npm run install-app</code></td><td>Build, then add hello-world to the application menu and desktop. Points at this checkout; run again after updates.</td></tr>
 <tr><td><code>npm run demo</code></td><td>Runs <code>scripts/milestone1.ts</code>: the core working without a window.</td></tr>
 </table>
 <ul>
@@ -1780,9 +1780,9 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <figure>
 <svg viewBox="0 0 720 330" role="img" aria-label="Data folder layout">
 <rect class="f-accent" x="10" y="10" width="300" height="40" rx="6"/>
-<text class="f-text" x="22" y="35">~/.local/share/friendship/</text>
+<text class="f-text" x="22" y="35">~/.local/share/hello-world/</text>
 <path class="f-line" d="M30 50 V310"/>
-<path class="f-line" d="M30 78 H60"/><rect class="f-box" x="60" y="62" width="250" height="32" rx="6"/><text class="f-text" x="70" y="83">friendship.db</text><text class="f-small" x="320" y="83">SQLite (WAL)</text>
+<path class="f-line" d="M30 78 H60"/><rect class="f-box" x="60" y="62" width="250" height="32" rx="6"/><text class="f-text" x="70" y="83">hello-world.db</text><text class="f-small" x="320" y="83">SQLite (WAL)</text>
 <path class="f-line" d="M30 114 H60"/><rect class="f-box" x="60" y="98" width="250" height="32" rx="6"/><text class="f-text" x="70" y="119">worktrees/&lt;project&gt;/&lt;agent&gt;</text><text class="f-small" x="320" y="119">agent worktrees</text>
 <path class="f-line" d="M30 150 H60"/><rect class="f-box" x="60" y="134" width="250" height="32" rx="6"/><text class="f-text" x="70" y="155">agents/&lt;instance id&gt;</text><text class="f-small" x="320" y="155">per-agent state and caches</text>
 <path class="f-line" d="M30 186 H60"/><rect class="f-box" x="60" y="170" width="250" height="32" rx="6"/><text class="f-text" x="70" y="191">projects/&lt;id&gt;/files/</text><text class="f-small" x="320" y="191">project Files copies</text>
@@ -1790,7 +1790,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <path class="f-line" d="M30 258 H60"/><rect class="f-box" x="60" y="242" width="250" height="32" rx="6"/><text class="f-text" x="70" y="263">ollama/</text><text class="f-small" x="320" y="263">the app's own Ollama (and its models)</text>
 <path class="f-line" d="M30 294 H60"/><rect class="f-box" x="60" y="278" width="250" height="32" rx="6"/><text class="f-text" x="70" y="299">tmp-open/</text><text class="f-small" x="320" y="299">copies opened in the browser</text>
 </svg>
-<figcaption>Set <code>FRIENDSHIP_DATA_DIR</code> to use another folder. Otherwise <code>$XDG_DATA_HOME/friendship</code> (default <code>~/.local/share/friendship</code>).</figcaption>
+<figcaption>Set <code>HELLO_WORLD_DATA_DIR</code> to use another folder. Otherwise <code>$XDG_DATA_HOME/hello-world</code> (default <code>~/.local/share/hello-world</code>).</figcaption>
 </figure>
 <ul>
 <li>Folder is made with mode 0700. Chosen in <code>src/main/app.ts</code>.</li>

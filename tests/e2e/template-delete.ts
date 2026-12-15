@@ -4,7 +4,7 @@ import type { Locator, Page } from 'playwright-core';
 /** Deleting a library agent and a team: the dialogs say what happens, and nothing in projects is changed. */
 export async function templateDeleteTest(page: Page, button: (name: string | RegExp) => Locator) {
   const call = (name: string, args: unknown[]) => page.evaluate(async ([n, a]) => {
-    const r = await (globalThis as any).friendship.invoke(n, a);
+    const r = await (globalThis as any).helloWorld.invoke(n, a);
     if (!r.ok) throw new Error(r.error);
     return r.value;
   }, [name, args] as [string, unknown[]]);

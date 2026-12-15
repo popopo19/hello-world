@@ -6,7 +6,7 @@ import type { Locator, Page } from 'playwright-core';
 
 /**
  * Organization teams in the window: create, nest, move, move an agent (to a team, to floating, back), the reach selector,
- * team doc and budget, the delete-cascade dialog, and the empty state. Folders come from the test picker (FRIENDSHIP_E2E): the next one is named in
+ * team doc and budget, the delete-cascade dialog, and the empty state. Folders come from the test picker (HELLO_WORLD_E2E): the next one is named in
  * <data dir>/next-team-folder.txt. Needs the library agent "Newcomer".
  */
 export async function orgTeamsTest(page: Page, dir: string, dataDir: string, newLoc: string, button: (n: string | RegExp) => Locator) {

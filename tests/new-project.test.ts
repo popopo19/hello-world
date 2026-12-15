@@ -97,7 +97,7 @@ describe('initAndCommit', () => {
       const r = await initAndCommit(f, 'first');
       expect(r.committed).toBe(0); // an empty starter commit
       expect(sh(f, 'rev-list', '--count', 'HEAD').trim()).toBe('1');
-      expect(sh(f, 'log', '-1', '--format=%an').trim()).toBe('friendship');
+      expect(sh(f, 'log', '-1', '--format=%an').trim()).toBe('hello-world');
       expect(fs.readdirSync(home)).toEqual([]);
       expect(fs.readFileSync(path.join(f, '.git', 'config'), 'utf8')).not.toMatch(/\[user\]/);
     } finally {

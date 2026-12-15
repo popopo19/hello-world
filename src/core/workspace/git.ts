@@ -54,14 +54,14 @@ export interface Identity { name: string; email: string }
 export type RepoView = Project & { teamId: string | null; teamSlug?: string };
 
 export const agentIdentity = (name: string): Identity =>
-  ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}@friendship.invalid` });
+  ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}@hello-world.invalid` });
 
 /** The user's own git name, for things they do themselves. Only these two values are read from their config. */
 export function userIdentity(repoPath: string): Identity {
   const get = (key: string) => {
     try { return execFileSync('git', ['config', '--get', key], { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
   };
-  return { name: get('user.name') || 'friendship', email: get('user.email') || 'user@friendship.invalid' };
+  return { name: get('user.name') || 'hello-world', email: get('user.email') || 'user@hello-world.invalid' };
 }
 
 const identityEnv =(i: Identity) => ({ GIT_AUTHOR_NAME: i.name, GIT_AUTHOR_EMAIL: i.email, GIT_COMMITTER_NAME: i.name, GIT_COMMITTER_EMAIL: i.email });
@@ -251,7 +251,7 @@ export class Workspaces {
 
   /** Commits one file straight to the default branch. */
   async publishFile(project: Project, file: string, content: string, author: Identity): Promise<string> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friendship-index-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-index-'));
     const inRepo = (args: string[], input?: string) =>
       git(args, { cwd: project.repoPath, input, env: { ...identityEnv(author), GIT_INDEX_FILE: path.join(dir, 'index') } });
     try {

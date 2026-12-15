@@ -39,13 +39,13 @@ class ScriptedAgent implements RuntimeAdapter {
       const client = new Client({ name: 'e2e', version: '1' });
       await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
       const addArgs = { title: 'Agent task', details: 'w'.repeat(1200) + ' LAST-WORDS' };
-      yield { type: 'tool_use', id: 't1', tool: 'mcp__friendship__add_todo', input: addArgs };
+      yield { type: 'tool_use', id: 't1', tool: 'mcp__hello-world__add_todo', input: addArgs };
       const added: any = await client.callTool({ name: 'add_todo', arguments: addArgs });
       yield { type: 'tool_result', id: 't1', output: added.content[0].text, isError: !!added.isError };
       const id = /task (\S+) \(/.exec(added.content[0].text)?.[1];
       if (id) {
         const editArgs = { id, title: 'Agent task, renamed' };
-        yield { type: 'tool_use', id: 't2', tool: 'mcp__friendship__edit_todo', input: editArgs };
+        yield { type: 'tool_use', id: 't2', tool: 'mcp__hello-world__edit_todo', input: editArgs };
         const edited: any = await client.callTool({ name: 'edit_todo', arguments: editArgs });
         yield { type: 'tool_result', id: 't2', output: edited.content[0].text, isError: !!edited.isError };
       }
@@ -57,7 +57,7 @@ class ScriptedAgent implements RuntimeAdapter {
       await client.connect(new StdioClientTransport({ command: '/usr/bin/node', args: [path.join(import.meta.dirname, '../mcp/bridge.mjs'), c.mcpSocket] }));
       const first = { question: task === 'askuser1' ? 'Which database?' : 'Which **database**?', options: ['SQLite', 'Postgres', '<b>raw</b> ![x](https://example.com/x.png)'] };
       const questions = task === 'askuser3' ? [first, { question: 'Add tests?', options: ['Yes', 'No'] }, { question: 'Name it?', options: ['Alpha', 'Beta'] }] : [first];
-      yield { type: 'tool_use', id: 'q1', tool: 'mcp__friendship__ask_user', input: { questions } };
+      yield { type: 'tool_use', id: 'q1', tool: 'mcp__hello-world__ask_user', input: { questions } };
       const r: any = await client.callTool({ name: 'ask_user', arguments: { questions } }).catch((e) => ({ content: [{ text: String(e) }], isError: true }));
       await client.close().catch(() => {});
       yield { type: 'tool_result', id: 'q1', output: r.content[0].text, isError: !!r.isError };
@@ -71,7 +71,7 @@ class ScriptedAgent implements RuntimeAdapter {
         : task === 'access' ? { path: process.env.E2E_READ!, access: 'read', reason: 'To read the guide.' }
         : task === 'assign' ? { name: 'Helper', task: 'Find the answer.', reason: 'The plan depends on it.' }
         : { name: 'Helper', message: 'What is the answer?', reason: 'The plan depends on it.' };
-      yield { type: 'tool_use', id: 't1', tool: `mcp__friendship__${name}`, input: args };
+      yield { type: 'tool_use', id: 't1', tool: `mcp__hello-world__${name}`, input: args };
       const r: any = await client.callTool({ name, arguments: args });
       await client.close();
       yield { type: 'tool_result', id: 't1', output: r.content[0].text, isError: !!r.isError };
@@ -98,18 +98,18 @@ void startApp({
   complete: async () => ({ text: 'Did the task.', usage: [] }),
   // Not the real keyring, and no real notifications.
   cipher: { problem: () => null, encrypt: (t) => Buffer.from([...t].reverse().join('')), decrypt: (d) => [...d.toString()].reverse().join('') },
-  notify: (title) => fs.appendFileSync(path.join(process.env.FRIENDSHIP_DATA_DIR!, 'notified.txt'), title + '\n'),
+  notify: (title) => fs.appendFileSync(path.join(process.env.HELLO_WORLD_DATA_DIR!, 'notified.txt'), title + '\n'),
   pickFolder: async (title) => {
     if (title?.includes('agent to work in')) return process.env.E2E_SOLO!;
     if (title?.includes('may read')) return process.env.E2E_READ!;
     if (title?.includes('where to create')) return process.env.E2E_NEWLOC!;
     // Team folders (organization teams, floating agents): a test names the next one by writing it to <data dir>/next-team-folder.txt; with no file the pick is cancelled.
     if (title?.includes('team folder')) {
-      const f = path.join(process.env.FRIENDSHIP_DATA_DIR!, 'next-team-folder.txt');
+      const f = path.join(process.env.HELLO_WORLD_DATA_DIR!, 'next-team-folder.txt');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : null;
     }
     // A test can name the project folder the next pick returns, by writing it to this file.
-    const next = path.join(process.env.FRIENDSHIP_DATA_DIR!, 'next-project-folder.txt');
+    const next = path.join(process.env.HELLO_WORLD_DATA_DIR!, 'next-project-folder.txt');
     return fs.existsSync(next) ? fs.readFileSync(next, 'utf8').trim() : process.env.E2E_REPO!;
   },
   pickFile: async () => process.env.E2E_READ_FILE!,

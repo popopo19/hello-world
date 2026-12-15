@@ -82,7 +82,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
   return <>
     <h3>Ollama (this computer)</h3>
     <p className="hint">Runs models on this computer, on this computer only (127.0.0.1). {status ? LABEL[status.state] : 'Checking…'}
-      {status?.state === 'running' && !status.startedByApp ? ' (started outside friendship, so friendship will not stop it)' : ''}.</p>
+      {status?.state === 'running' && !status.startedByApp ? ' (started outside hello-world, so hello-world will not stop it)' : ''}.</p>
     <div className="key single">
       <button type="button" disabled={busy || !status || status.state !== 'installed'} onClick={() => run(() => api.localServerStart())}>Start Ollama</button>
       <button type="button" disabled={busy || !status?.startedByApp} onClick={() => run(() => api.localServerStop())}>Stop Ollama</button>
@@ -100,7 +100,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
         <p>Space freed: {formatBytes(removePlan.bytes)}.</p>
         {removePlan.willStopServer && <p>The running Ollama server will be stopped first.</p>}
         <p>An Ollama you installed yourself, and its models, are never touched.</p>
-      </> : <p>{removePlan.reason ?? 'There is nothing friendship can remove.'}</p>}
+      </> : <p>{removePlan.reason ?? 'There is nothing hello-world can remove.'}</p>}
       {removeError && <p className="warn" role="alert">{removeError}</p>}
       <div className="actions">
         <button type="button" onClick={() => setRemovePlan(null)}>Cancel</button>
@@ -124,7 +124,7 @@ export function LocalServerControl({ reload }: { reload: () => Promise<void> }) 
         {plan.sizeBytes !== undefined && <><dt>Download size</dt><dd>{formatBytes(plan.sizeBytes)}</dd></>}
         {plan.diskNeededBytes !== undefined && <><dt>Disk space needed</dt><dd>{formatBytes(plan.diskNeededBytes)}</dd></>}
       </dl>
-      <p>It is installed in your friendship data folder (<code>ollama</code> inside it), without root.</p>
+      <p>It is installed in your hello-world data folder (<code>ollama</code> inside it), without root.</p>
       <p>The download is checked against the checksum published with the release, and both places that publish it must agree.
         This would not catch a release that was itself tampered with.</p>
       <div className="actions">

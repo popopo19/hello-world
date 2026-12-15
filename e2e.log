@@ -1,4 +1,4 @@
-npm notice run friendship@0.1.0 test:e2e
+npm notice run hello-world@0.1.0 test:e2e
 npm notice run npm run -s build && tsx tests/e2e/run.ts
 [plugin builtin:vite-reporter] 
 (!) Some chunks are larger than 500 kB after minification. Consider:

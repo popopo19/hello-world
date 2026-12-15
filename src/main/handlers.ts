@@ -106,7 +106,7 @@ export function createHandlers(app: Orchestrator, opts: {
   /** Asks where to save (native dialog, main process only), then writes. The core never sees the path. */
   const exportFile = async (file: { json: string; name: string }): Promise<ExportResult> => {
     if (!opts.pickSaveJson) throw new Error('Saving a file is not available here.');
-    const target = await opts.pickSaveJson('Save export', `${file.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'export'}.friendship.json`);
+    const target = await opts.pickSaveJson('Save export', `${file.name.replace(/[^\w.-]+/g, '-').slice(0, 60) || 'export'}.hello-world.json`);
     if (!target) return { saved: false };
     fs.writeFileSync(target, file.json, { encoding: 'utf8', mode: 0o600 });
     return { saved: true, path: target };

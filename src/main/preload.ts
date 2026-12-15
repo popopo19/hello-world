@@ -9,4 +9,4 @@ const bridge: Bridge = {
     return () => ipcRenderer.off('event', handler);
   },
 };
-contextBridge.exposeInMainWorld('friendship', bridge);
+contextBridge.exposeInMainWorld('helloWorld', bridge);

@@ -13,12 +13,12 @@ const DISABLED = ['shell_tool', 'unified_exec', 'hooks', 'plugins', 'apps', 'mul
 export function codexArgs(c: RuntimeContext, sessionId?: string): string[] {
   const config: Record<string, unknown> = {
     approval_policy: 'never', sandbox_mode: 'read-only', web_search: 'disabled', developer_instructions: c.systemPrompt,
-    'mcp_servers.friendship.command': '/usr/bin/node',
-    'mcp_servers.friendship.args': ['/opt/friendship/bridge.mjs', '/opt/friendship/mcp.sock'],
-    'mcp_servers.friendship.required': true,
+    'mcp_servers.hello-world.command': '/usr/bin/node',
+    'mcp_servers.hello-world.args': ['/opt/hello-world/bridge.mjs', '/opt/hello-world/mcp.sock'],
+    'mcp_servers.hello-world.required': true,
     // We decide, and a tool call may wait on the user for days.
-    'mcp_servers.friendship.default_tools_approval_mode': 'approve',
-    'mcp_servers.friendship.tool_timeout_sec': 2_000_000,
+    'mcp_servers.hello-world.default_tools_approval_mode': 'approve',
+    'mcp_servers.hello-world.tool_timeout_sec': 2_000_000,
   };
   return [
     'exec', ...(sessionId ? ['resume'] : []),
@@ -57,7 +57,7 @@ export class CodexRuntime implements RuntimeAdapter {
       readOnly: true,
       env: { ...(c.apiKey ? { CODEX_API_KEY: c.apiKey } : {}) }, files: [],
       binds: [[home, home], [sessions, path.join(home, 'sessions')]],
-      roBinds: [...installFolders(binary).map((p): [string, string] => [p, p]), [BRIDGE, '/opt/friendship/bridge.mjs'], [c.mcpSocket, '/opt/friendship/mcp.sock']],
+      roBinds: [...installFolders(binary).map((p): [string, string] => [p, p]), [BRIDGE, '/opt/hello-world/bridge.mjs'], [c.mcpSocket, '/opt/hello-world/mcp.sock']],
     }, [...(binary.endsWith('.js') ? ['/usr/bin/node'] : []), binary, ...codexArgs(c, sessionId)], input);
 
     let output = '', error = '', thread = sessionId ?? '', finished = false;

@@ -4,7 +4,7 @@ import { api } from '../client';
 import { Dialog } from '../hooks';
 
 /** Sent after a project is deleted, so the app can go to the Dashboard and reload its state. */
-export const PROJECT_DELETED_EVENT = 'friendship:project-deleted';
+export const PROJECT_DELETED_EVENT = 'hello-world:project-deleted';
 
 export function ProjectDelete({ project, onDeleted }: { project: Project; onDeleted?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -27,11 +27,11 @@ export function ProjectDelete({ project, onDeleted }: { project: Project; onDele
   return (
     <section className="danger-zone" aria-label="Danger zone" data-testid="danger-zone">
       <h3>Danger zone</h3>
-      <p className="hint">Deleting a project removes it from friendship. Your repository folder and files are never deleted.</p>
+      <p className="hint">Deleting a project removes it from hello-world. Your repository folder and files are never deleted.</p>
       <div className="row"><button className="danger" onClick={() => setOpen(true)}>Delete project</button></div>
       {open && (
         <Dialog title={`Delete ${project.name}?`} onClose={close}>
-          <p>This cannot be undone. These are removed from friendship:</p>
+          <p>This cannot be undone. These are removed from hello-world:</p>
           <ul>
             <li>the project's agents and their runs</li>
             <li>agent memory</li>
