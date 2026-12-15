@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AppEvent, Bridge } from '../shared/api';
 
 const bridge: Bridge = {
@@ -8,5 +8,6 @@ const bridge: Bridge = {
     ipcRenderer.on('event', handler);
     return () => ipcRenderer.off('event', handler);
   },
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
 };
 contextBridge.exposeInMainWorld('helloWorld', bridge);

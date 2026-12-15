@@ -511,6 +511,13 @@ export class Store {
       this.exec('INSERT INTO project_doc_revisions VALUES (?,?,?,?,?,?)', randomUUID(), projectId, author, reason, content, Date.now());
     })();
   }
+  docFileHash(projectId: string): string | null {
+    return this.one('SELECT value FROM settings WHERE key = ?', `docfile:${projectId}`)?.value ?? null;
+  }
+  /** Kept in the settings table (key `docfile:<project id>`); project delete removes it. */
+  setDocFileHash(projectId: string, hash: string): void {
+    this.exec('INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', `docfile:${projectId}`, hash);
+  }
   docRevisions(projectId: string): DocRevision[] {
     return this.all('SELECT * FROM project_doc_revisions WHERE project_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50', projectId)
       .map((r) => ({ id: r.id, author: r.author, reason: r.reason, content: r.content, createdAt: r.created_at }));

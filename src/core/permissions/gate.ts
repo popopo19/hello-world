@@ -47,7 +47,7 @@ export class PermissionGate {
 
     const hardRule = (): { ok: true } | { ok: false; message: string } | null => {
       if (action.kind === 'file') {
-        const c = this.checkFile(instance, action);
+        const c = this.checkFile(instance, action, runId);
         if (c.ok || !/outside your worktree|read-only for you/.test(c.message) || access(this.permissions(runId), 'read_extra') === 'deny') return c;
         return { ok: false, message: `${c.message} If you need it, ask the user with request_access.` };
       }
@@ -139,7 +139,7 @@ export class PermissionGate {
         const run = this.store.getRun(r.runId);
         if (run.status !== 'running') continue;
         const instance = this.store.getInstance(run.instanceId);
-        if (action.kind === 'file' && !this.checkFile(instance, action).ok) continue;
+        if (action.kind === 'file' && !this.checkFile(instance, action, r.runId).ok) continue;
         const needs = this.missing(r.runId, action);
         if (needs.length && yoloCovers(needs)) this.approvals.resolve(r.id, { approved: true, scope: 'once', auto: true });
       } catch { /* leave it for the user */ }
@@ -165,11 +165,11 @@ export class PermissionGate {
     }
   }
 
-  private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>): PathCheck {
+  private checkFile(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>, runId: string): PathCheck {
     // A standalone agent has no project folder to read: only its own folder.
     const shared = instance.folderKind ? null : projectFolder(this.store.repoFor(instance).repoPath, instance.worktreePath);
     // Read-only grants chosen by the user for this agent, checked fresh on every action.
-    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id));
+    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId));
   }
 
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
@@ -178,12 +178,15 @@ export class PermissionGate {
     switch (action.kind) {
       case 'file': {
         const capability = action.op === 'read' ? 'read_files' : 'write_files';
-        const where = this.checkFile(this.store.getInstance(this.store.getRun(runId).instanceId), action);
+        const instanceId = this.store.getRun(runId).instanceId;
+        const where = this.checkFile(this.store.getInstance(instanceId), action, runId);
+        // Files the user attached to this very message are theirs to give: no Extra read access needed (this run only).
+        const lent = where.ok && !!where.extra && action.op === 'read' && this.grants.isLent(instanceId, runId, where.path);
         // Approved when the agent asked: not asked again, though "Never" still blocks.
         const settled = (c: Capability): AccessMode => (where.ok && where.approved && access(p, c) === 'ask' ? 'allow' : access(p, c));
         needs.push({ capability, access: settled(capability) });
         if (where.ok && where.shared) needs.push({ capability: 'read_project', access: access(p, 'read_project') });
-        if (where.ok && where.extra) needs.push({ capability: 'read_extra', access: settled('read_extra') });
+        if (where.ok && where.extra && !lent) needs.push({ capability: 'read_extra', access: settled('read_extra') });
         break;
       }
       case 'access': {

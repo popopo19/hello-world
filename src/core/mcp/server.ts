@@ -167,7 +167,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         projectFolder: access(p, 'read_project') === 'allow' ? sharedFolder() : undefined,
         toolPaths: app.settings.get().toolPaths, cacheFolder: path.join(app.stateDir(instance.id), 'caches'),
         // A command's own reads cannot be checked one by one, so this is only what needs no asking. Read fresh now.
-        readRoots: app.readGrants.mounts(instance.id, p, true),
+        readRoots: app.readGrants.mounts(instance.id, p, true, s.runId),
       }, a.command, { timeoutMs: a.timeout_seconds * 1000, signal });
       return { text: [r.output.trimEnd(), r.note, `[exit code ${r.exitCode ?? 'none'}]`].filter(Boolean).join('\n'), isError: r.exitCode !== 0 };
     }),
@@ -324,6 +324,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         ? addDecision(doc, { what: a.content, why: a.reason, who: instance.name, date: new Date().toISOString().slice(0, 10) })
         : replaceSection(doc, a.section, a.content);
       app.store.setDoc(project.id, next, instance.name, a.reason);
+      await app.syncDoc(project.id);
       app.changed();
       return 'Updated.';
     },
@@ -439,7 +440,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
     // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
     const checked = (p: string, op: 'read' | 'write') => {
-      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null, app.readGrants.active(instance.id));
+      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null, app.readGrants.active(instance.id, s.runId));
       if (!c.ok) throw new Error(c.message);
       return c;
     };

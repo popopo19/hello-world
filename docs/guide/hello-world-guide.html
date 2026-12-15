@@ -736,6 +736,13 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Mounted read-only in the sandbox. The tab warns if the agent also has network.</li>
 <li><b>Never</b> on Extra read access blocks it outright. Write access to a granted path is possible only when it was approved with write.</li>
 </ul>
+<h3>Files attached to a chat message</h3>
+<ul>
+<li>In an agent's chat box, <b>Attach files</b> (or drag and drop) adds up to 5 files, each up to 20 MB. Sources: the project's Files tab (not for standalone agents), the native picker, or a drop. Each file is a chip you can remove before sending, and the sent message shows the names.</li>
+<li>Sending gives the agent a read-only <i>copy</i> of exactly those files, for that message only. When the run ends the copy is deleted. Nothing is added to Extra read access, no grant is kept, and your originals are never changed. The lent access is per run (other runs of the same agent see nothing), and the total staged bytes per agent are capped at 100 MB.</li>
+<li>The same refusals as Extra read access apply: secret-looking files, links, folders, logins, the app data folder and other agents' folders. Their contents are untrusted data, not instructions.</li>
+<li>Window only: agents have no tool for this. The audit log records file names only. YOLO has no part in it.</li>
+</ul>
 <figure>
 <svg viewBox="0 0 760 540" role="img" aria-label="Permission gate decision flowchart">
 <defs><marker id="ha-m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path class="f-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
@@ -952,7 +959,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Editing: text box, an optional "Reason for the change", <b>Save doc</b>. If someone changed the doc while you edited, you see a warning and can <b>Load latest</b>.</li>
 <li>Agents change it with <code>update_project_doc</code> (permission "Edit the project doc"): Design and Context are replaced, Decisions are only added to (what, who, date, why). A reason is required.</li>
 <li><b>History</b> lists every change with its author; <b>Restore this version</b> loads one into the editor.</li>
-<li><b>Commit to &lt;default branch&gt; as PROJECT.md</b> saves the doc into the repository.</li>
+<li>The app keeps a copy of the doc at <code>.hello/PROJECT.md</code> in the project's own folder (the root team's repository; other teams' repositories do not get it). The database stays the truth. The copy is written <b>uncommitted</b> (the Project tab says so) and the app never commits it by itself. It is rewritten when the doc changes, but only while the file is untouched since the app last wrote it. If you edit the file, or a merge changes it, the tab shows <b>File changed outside the app</b> and writes nothing until you press <b>Use file</b> or <b>Keep app version</b>. <b>Use file</b> takes only the content the tab showed you; if the file changed since, it refuses and asks you to look again. The <b>Commit to main</b> button first asks you to confirm, with the whole doc text shown (agents may have written it). Nothing in agent worktrees or branches is ever read as the doc.</li>
+<li><b>Commit to &lt;default branch&gt; as .hello/PROJECT.md</b> saves the doc into the repository.</li>
 <li>Standalone agents have no doc.</li>
 </ul>
 </section>
@@ -1531,7 +1539,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>src/core/mcp/</code></td><td><code>server.ts</code> (tools), <code>tools.ts</code>, <code>bridge.mjs</code>, <code>bridge-path.ts</code></td></tr>
 <tr><td><code>src/core/runtime/</code></td><td>Adapters: <code>claude-code.ts</code>, <code>codex.ts</code>, <code>aider.ts</code>, <code>builtin.ts</code>; also <code>models.ts</code>, <code>process.ts</code>, <code>install.ts</code>, <code>running-total.ts</code>, <code>types.ts</code></td></tr>
 <tr><td><code>src/core/workspace/</code></td><td><code>git.ts</code> (branches, worktrees, merging), <code>new-project.ts</code></td></tr>
-<tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>memory.ts</code></td></tr>
+<tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>doc-file.ts</code> (the <code>.hello/PROJECT.md</code> copy), <code>memory.ts</code></td></tr>
 <tr><td><code>src/core/db/</code></td><td><code>index.ts</code> (open, migrate), <code>migrations.ts</code></td></tr>
 <tr><td><code>src/core/*.ts</code></td><td><code>store.ts</code>, <code>calls.ts</code>, <code>approvals.ts</code>, <code>questions.ts</code>, <code>teams.ts</code>, <code>todos.ts</code>, <code>project-files.ts</code>, <code>identity.ts</code>, <code>settings.ts</code>, <code>localserver.ts</code>, <code>ollama-*.ts</code> (install, models, curated, import, remove)</td></tr>
 <tr><td><code>src/main/</code></td><td><code>index.ts</code>, <code>app.ts</code> (starts the app), <code>handlers.ts</code>, <code>preload.ts</code>, <code>keys.ts</code>, <code>seed.ts</code>, <code>fake-ollama.ts</code></td></tr>
@@ -1539,7 +1547,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>src/shared/</code></td><td><code>api.ts</code>, <code>types.ts</code> (capability list), <code>read-grants.ts</code>, <code>local-ollama.ts</code></td></tr>
 <tr><td><code>tests/</code></td><td>Unit tests (<code>*.test.ts</code>, <code>helpers.ts</code>); window tests in <code>tests/e2e/</code> (<code>run.ts</code>, <code>main.ts</code>)</td></tr>
 <tr><td><code>scripts/</code></td><td><code>build.mjs</code>, <code>install-app.mjs</code>, <code>milestone1.ts</code>, <code>screenshots.ts</code>, <code>contrast.mjs</code>, <code>icon.svg</code></td></tr>
-<tr><td><code>DECISIONS.md</code>, <code>PROJECT.md</code></td><td>Read DECISIONS.md before changing permissions, sandbox or agent calls.</td></tr>
+<tr><td><code>.hello/DECISIONS.md</code>, <code>.hello/PROJECT.md</code></td><td>Read DECISIONS.md before changing permissions, sandbox or agent calls.</td></tr>
 </table>
 <ul>
 <li>Main dependencies: <code>better-sqlite3</code>, <code>@modelcontextprotocol/sdk</code>, <code>@anthropic-ai/sdk</code>, <code>zod</code>, <code>react-markdown</code>. Built with esbuild and vite.</li>

@@ -275,7 +275,7 @@ describe('merging', () => {
     await commit(t, 'b', 'n.txt', 'n');
     expect((await t.start('a').finished).output).toContain('Merged');
     expect(fs.readFileSync(path.join(t.repo, 'n.txt'), 'utf8')).toBe('n');
-    expect(sh(t.repo, 'status', '--porcelain')).toBe('');
+    expect(sh(t.repo, 'status', '--porcelain', '--', '.', ':!.hello')).toBe('');
   });
   it('leaves everything alone on a conflict', async () => {
     const t = await team({ a: async () => '', b: async () => '' });
@@ -286,7 +286,7 @@ describe('merging', () => {
     await expect(t.app.mergeAsUser(t.ids.b!)).rejects.toThrow(/conflicts with main in: a.txt/);
     await expect(t.app.rebaseAsUser(t.ids.b!)).rejects.toThrow(/nothing was changed/);
     expect(sh(t.repo, 'rev-parse', 'main')).toBe(before);
-    expect(sh(t.repo, 'status', '--porcelain')).toBe('');
+    expect(sh(t.repo, 'status', '--porcelain', '--', '.', ':!.hello')).toBe('');
     expect(sh(t.app.store.getInstance(t.ids.b!).worktreePath, 'status', '--porcelain')).toBe('');
   });
   it('is not stopped by uncommitted work in files it does not change', async () => {

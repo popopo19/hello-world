@@ -235,6 +235,21 @@ export interface Call {
 }
 /** due = tell the caller now. later = the user stopped it, so mention it next time they talk. given = told. */
 export type CallReport = 'due' | 'later' | 'given';
+/** Files attached to one chat message: read-only for that message only. */
+export const ATTACH_MAX_FILES = 5;
+export const ATTACH_MAX_BYTES = 20 * 1024 * 1024;
+/** The last line of a task that had files attached: this, then a JSON array of the file names. */
+export const ATTACHED_PREFIX = 'Attached files (read-only, this message only): ';
+export interface StagedAttachment { id: string; name: string; size: number }
+/** What a task's text says was attached, for the window to show as chips. null = nothing. */
+export function parseAttached(input: string): { text: string; names: string[] } | null {
+  const i = input.lastIndexOf(`\n\n${ATTACHED_PREFIX}`);
+  if (i < 0) return null;
+  try {
+    const names: unknown = JSON.parse(input.slice(i + 2 + ATTACHED_PREFIX.length));
+    return Array.isArray(names) && names.every((n) => typeof n === 'string') ? { text: input.slice(0, i), names: names as string[] } : null;
+  } catch { return null; }
+}
 /** Starts a message the app sends an agent, so the window can tell it from the user's. */
 export const REPORT_PREFIX = 'Automatic report, not from the user: ';
 
@@ -275,6 +290,16 @@ export interface ProjectFileInfo {
   createdAt: number; updatedAt: number;
 }
 export interface ProjectFileLimits { maxFileBytes: number; maxTotalBytes: number; maxFiles: number }
+/** State of the file copy of the project doc (.hello/PROJECT.md). conflict: changed outside the app, nothing written. blocked: not a plain file. */
+export interface DocFileStatus {
+  state: 'synced' | 'conflict' | 'blocked';
+  /** Not committed yet (or differs from the commit). */
+  uncommitted: boolean;
+  /** Only for a conflict: what the file holds now. */
+  fileContent?: string;
+  /** Only for a conflict: hash of `fileContent`; send it back with "Use file" so the app takes exactly what was shown. */
+  fileHash?: string;
+}
 export interface DocRevision { id: string; author: string; reason: string; content: string; createdAt: number }
 export interface UsageRow {
   /** For a standalone agent this matches no project: use `standalone`. */

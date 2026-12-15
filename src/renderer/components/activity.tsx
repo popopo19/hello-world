@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { type AgentInstance, type ApprovalRequest, REPORT_PREFIX, type Run, type RuntimeEvent, type StoredEvent } from '../../shared/types';
+import { type DragEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type AgentInstance, type ApprovalRequest, ATTACH_MAX_FILES, parseAttached, type ProjectFileInfo, REPORT_PREFIX, type Run, type RuntimeEvent, type StagedAttachment, type StoredEvent } from '../../shared/types';
 import { api, onEvent } from '../client';
 import { NumberInput, useAction } from '../hooks';
 import { duration, RUN, shorten } from '../labels';
@@ -59,33 +59,94 @@ export function Activity({ agent, approvals, overdue, visible }: { agent: AgentI
       {overdue.map((id) => <Overdue key={id} agent={agent} runId={id} />)}
       <Composer agent={agent} running={running} last={runs?.at(-1)} busy={busy}
         onStop={() => act(() => api.cancelRun(agent.id))}
-        onSend={async (text, resume, minutes) => {
+        onSend={async (text, resume, minutes, attachmentIds) => {
           let sent = false;
-          await act(async () => { await api.startRun(agent.id, text, resume, minutes); sent = true; following.current = true; });
+          await act(async () => { await api.startRun(agent.id, text, resume, minutes, attachmentIds); sent = true; following.current = true; });
           return sent;
         }} />
     </>
   );
 }
 
+const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.ceil(n / 1024))} KB`);
+
 function Composer(props: {
   agent: AgentInstance; running: boolean; last?: Run; busy: boolean;
-  onStop: () => void; onSend: (text: string, resumeRunId?: string, minutes?: number) => Promise<boolean>;
+  onStop: () => void; onSend: (text: string, resumeRunId?: string, minutes?: number, attachmentIds?: string[]) => Promise<boolean>;
 }) {
   const [text, setText] = useState('');
   const [fresh, setFresh] = useState(false);
   const [minutes, setMinutes] = useState<number | null>(null);
   const [sent, setSent] = useState(0); // empties the minutes box
+  const [files, setFiles] = useState<StagedAttachment[]>([]);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [menu, setMenu] = useState<'closed' | 'source' | 'project'>('closed');
+  const [projectFiles, setProjectFiles] = useState<ProjectFileInfo[]>([]);
+  const [over, setOver] = useState(false);
   const canResume = !!props.last?.sessionId;
+  const standalone = !!props.agent.folderKind || !props.agent.projectId; // a standalone agent's page passes no project
+  const agentId = props.agent.id;
+  const take = (r: { staged: StagedAttachment[]; errors: string[] }) => { setFiles((f) => [...f, ...r.staged]); setProblems(r.errors); };
+  const attach = async (go: () => Promise<{ staged: StagedAttachment[]; errors: string[] }>) => {
+    setMenu('closed');
+    try { take(await go()); } catch (e) { setProblems([(e as Error).message]); }
+  };
   const send = async () => {
     if (!text.trim() || props.running || props.busy) return;
-    if (await props.onSend(text, canResume && !fresh ? props.last!.id : undefined, minutes ?? undefined)) { setText(''); setFresh(false); setMinutes(null); setSent(sent + 1); }
+    if (await props.onSend(text, canResume && !fresh ? props.last!.id : undefined, minutes ?? undefined, files.map((f) => f.id))) { setText(''); setFresh(false); setMinutes(null); setSent(sent + 1); setFiles([]); setProblems([]); }
+  };
+  const drop = (e: DragEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setOver(false);
+    const paths = [...e.dataTransfer.files].map((f) => window.helloWorld.pathForFile?.(f) ?? '');
+    if (paths.some((p) => !p)) setProblems(['That is not a file on this computer, so it cannot be attached.']);
+    const real = paths.filter(Boolean);
+    if (real.length) void attach(() => api.attachmentsDrop({ agentId, paths: real }));
   };
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form className="composer" data-drop={over || undefined} onSubmit={(e) => { e.preventDefault(); void send(); }}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={drop}>
+      {files.length > 0 && (
+        <ul className="attached" aria-label="Attached files">
+          {files.map((f) => (
+            <li key={f.id} className="chip">
+              <span>{f.name}</span> <span className="soft">{size(f.size)}</span>
+              <button type="button" className="icon-btn" aria-label={`Remove ${f.name}`} title="Remove"
+                onClick={() => { setFiles((all) => all.filter((x) => x.id !== f.id)); void api.attachmentsRemove({ agentId, id: f.id }).catch(() => {}); }}>×</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problems.map((p) => <p key={p} className="bad" role="alert">{p}</p>)}
       <textarea rows={2} aria-label={`Task for ${props.agent.name}`} value={text} onChange={(e) => setText(e.target.value)}
         placeholder={canResume && !fresh ? `Reply to ${props.agent.name}` : `Give ${props.agent.name} a task`}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+      {!props.running && (
+        <div className="row attach-row">
+          <span className="attach">
+            <button type="button" disabled={props.busy || files.length >= ATTACH_MAX_FILES} aria-haspopup="menu" aria-expanded={menu !== 'closed'}
+              onClick={() => { if (menu !== 'closed') setMenu('closed'); else if (standalone) void attach(() => api.attachmentsPick({ agentId })); else setMenu('source'); }}>
+              Attach files
+            </button>
+            {menu === 'source' && (
+              <span className="attach-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => void attach(() => api.attachmentsPick({ agentId }))}>From this computer…</button>
+                <button type="button" role="menuitem" onClick={() => void api.projectFilesList(props.agent.projectId).then((r) => {
+                  if (r.files.length) { setProjectFiles(r.files); setMenu('project'); } else { setMenu('closed'); setProblems(["This project's Files tab has no files yet."]); }
+                }, (e: Error) => setProblems([e.message]))}>From the project's Files tab…</button>
+              </span>
+            )}
+          </span>
+          <span className="hint">Up to {ATTACH_MAX_FILES} files, 20 MB each. {props.agent.name} can read them for this message only.</span>
+        </div>
+      )}
+      {menu === 'project' && (
+        <ul className="attach-files" aria-label="Project files">
+          {projectFiles.map((f) => (
+            <li key={f.name}><button type="button" disabled={files.some((x) => x.name === f.name)} onClick={() => void attach(() => api.attachmentsFromProject({ agentId, names: [f.name] }))}>{f.name} <span className="soft">{size(f.size)}</span></button></li>
+          ))}
+        </ul>
+      )}
       <div className="row">
         {canResume ? <label className="check"><input type="checkbox" checked={fresh} onChange={(e) => setFresh(e.target.checked)} /> Start fresh, without the earlier conversation</label> : <span />}
         {props.running
@@ -142,6 +203,15 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
 
 /** What the agent was told to do. Other agents' messages are long, and not the user's, so they start folded up. */
 function Task({ input }: { input: string }) {
+  const attached = parseAttached(input);
+  if (attached) {
+    return (
+      <div className="task">
+        {attached.text}
+        <ul className="attached" aria-label="Attached files">{attached.names.map((n) => <li key={n} className="chip">{n}</li>)}</ul>
+      </div>
+    );
+  }
   if (!input.startsWith(REPORT_PREFIX) && !/^A (question|task) from .+, another agent on this project \(not the user\):\n/.test(input)) return <div className="task">{input}</div>;
   const [first, ...rest] = input.split('\n');
   return (

@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import type { Project } from '../../shared/types';
 import { api } from '../client';
-import { useAction, useLive } from '../hooks';
+import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Markdown } from './markdown';
 import { ProjectDelete } from './project-delete';
 
 export function Doc({ project }: { project: Project }) {
   const doc = useLive(project.id, () => api.getDoc(project.id));
+  const file = useLive(project.id, () => api.docFileStatus(project.id));
   const [edit, setEdit] = useState<{ base: string; text: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState('');
   const [published, setPublished] = useState('');
+  const [confirmPublish, setConfirmPublish] = useState(false);
   const { busy, act } = useAction();
   if (!doc) return <section className="pane" />;
 
@@ -26,8 +28,30 @@ export function Doc({ project }: { project: Project }) {
       <div className="scroll doc">
         <h2>Project</h2>
         <div className="row"><h3>Project doc</h3>
-          <button disabled={busy || changed} onClick={() => act(async () => setPublished(await api.publishDoc(project.id)))}>Commit to {project.defaultBranch} as PROJECT.md</button>
+          <button disabled={busy || changed} onClick={() => setConfirmPublish(true)}>Commit to {project.defaultBranch} as .hello/PROJECT.md</button>
         </div>
+        {confirmPublish && (
+          <Dialog title="Commit the project doc?" onClose={() => setConfirmPublish(false)}>
+            <p>The whole project doc will be committed to <b>{project.defaultBranch}</b> as <code>.hello/PROJECT.md</code>. It may contain text written by agents. Check it first:</p>
+            <pre className="output" aria-label="Text to be committed">{doc.content}</pre>
+            <div className="row">
+              <button onClick={() => setConfirmPublish(false)}>Cancel</button>
+              <button className="primary" disabled={busy} onClick={() => act(async () => { setConfirmPublish(false); setPublished(await api.publishDoc(project.id)); })}>Commit</button>
+            </div>
+          </Dialog>
+        )}
+        {file?.state === 'conflict' && (
+          <div className="warn" role="alert">
+            <p><b>File changed outside the app.</b> <code>.hello/PROJECT.md</code> in your project folder no longer matches the doc, so the app wrote nothing. Choose which one to keep.</p>
+            <details className="tool"><summary>Show the file</summary><pre className="output">{file.fileContent}</pre></details>
+            <div className="row">
+              <button disabled={busy || changed} onClick={() => act(async () => { await api.docFileResolve(project.id, 'file', file.fileHash); })}>Use file</button>
+              <button disabled={busy} onClick={() => act(async () => { await api.docFileResolve(project.id, 'app'); })}>Keep app version</button>
+            </div>
+          </div>
+        )}
+        {file?.state === 'blocked' && <p className="warn">.hello/PROJECT.md is not a plain file, so the app does not touch it.</p>}
+        {file?.state === 'synced' && file.uncommitted && <p className="hint">The doc is also saved as <code>.hello/PROJECT.md</code> in your project folder. It is not committed yet: commit it yourself, or use the button above.</p>}
         <p className="hint">Every agent is given this at the start of each task. {published && `Committed as ${published}.`}</p>
         {!editing ? <>
           <div className="row"><button onClick={() => setEditing(true)}>Edit</button></div>

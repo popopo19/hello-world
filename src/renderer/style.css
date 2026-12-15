@@ -203,6 +203,16 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .composer textarea { resize: none; }
 .composer .row { flex-wrap: wrap; }
 .composer .send { flex: 0 1 auto; flex-wrap: wrap; }
+.composer[data-drop] { outline: 2px dashed var(--line); outline-offset: -6px; }
+.attached { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.attached .chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 3px 8px; font-size: var(--fs-small); }
+.attached .icon-btn { width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.attach-row { justify-content: flex-start; gap: 12px; }
+.attach { position: relative; }
+.attach-menu { position: absolute; bottom: 100%; left: 0; z-index: 5; display: flex; flex-direction: column; min-width: 220px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 4px; margin-bottom: 4px; }
+.attach-menu button { text-align: left; border: 0; background: none; }
+.attach-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow: auto; }
+.attach-files button { text-align: left; width: 100%; }
 .check { color: var(--soft); font-size: var(--fs-small); display: flex; gap: 8px; align-items: center; }
 
 dialog { width: 480px; max-width: 90vw; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); padding: 24px 26px; box-shadow: var(--shadow-menu); }

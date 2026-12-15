@@ -61,16 +61,17 @@ describe('publishing the project doc', () => {
     const { app, project, repo } = await setup();
     fs.writeFileSync(path.join(repo, 'untracked.txt'), 'x');
     await app.publishDoc(project.id);
-    expect(sh(repo, 'show', '--name-only', '--format=', 'main').trim()).toBe('PROJECT.md');
-    expect(fs.readFileSync(path.join(repo, 'PROJECT.md'), 'utf8')).toBe(app.store.getDoc(project.id));
+    expect(sh(repo, 'show', '--name-only', '--format=', 'main').trim()).toBe('.hello/PROJECT.md');
+    expect(fs.readFileSync(path.join(repo, '.hello/PROJECT.md'), 'utf8')).toBe(app.store.getDoc(project.id));
     await expect(app.publishDoc(project.id)).rejects.toThrow(/up to date/);
   });
   it('never overwrites a file that is not committed', async () => {
     const { app, project, repo } = await setup();
-    fs.writeFileSync(path.join(repo, 'PROJECT.md'), 'my notes');
+    fs.mkdirSync(path.join(repo, '.hello'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.hello/PROJECT.md'), 'my notes');
     const before = sh(repo, 'rev-parse', 'main');
     await expect(app.publishDoc(project.id)).rejects.toThrow();
-    expect(fs.readFileSync(path.join(repo, 'PROJECT.md'), 'utf8')).toBe('my notes');
+    expect(fs.readFileSync(path.join(repo, '.hello/PROJECT.md'), 'utf8')).toBe('my notes');
     expect(sh(repo, 'rev-parse', 'main')).toBe(before);
   });
 });

@@ -13,7 +13,7 @@ import { dashboardTasks, todoSchemas } from '../core/todos';
 import { answersSchema } from '../core/questions';
 import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
-import { PROVIDERS } from '../shared/types';
+import { ATTACH_MAX_FILES, PROVIDERS } from '../shared/types';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult, ExportResult } from '../shared/api';
 
@@ -40,6 +40,8 @@ export function createHandlers(app: Orchestrator, opts: {
   pickSaveJson?: (title: string, defaultName: string) => Promise<string | null>;
   /** Native multi-select file picker. [] = cancelled. */
   pickFiles?: (title?: string) => Promise<string[]>;
+  /** Native multi-select picker for chat attachments. [] = cancelled. */
+  pickAttachments?: (title?: string) => Promise<string[]>;
   /** Opens a path with the system's default app (Electron shell.openPath). Returns '' on success, else an error text. */
   openPath?: (path: string) => Promise<string>;
   localServer?: LocalServer;
@@ -209,10 +211,21 @@ export function createHandlers(app: Orchestrator, opts: {
       app.gate.recheckPending(); // permissions may have changed: a waiting request that is now allowed no longer needs the user
       return thenChanged(saved);
     },
-    startRun: (id, input, resume, minutes) => {
+    startRun: (id, input, resume, minutes, attachmentIds) => {
       const expected = z.number().positive().optional().parse(minutes);
-      return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000).run;
+      const attached = z.array(str.max(100)).max(ATTACH_MAX_FILES).optional().parse(attachmentIds);
+      return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000, attached).run;
     },
+    attachmentsPick: async (...a) => {
+      const [{ agentId }] = z.tuple([z.strictObject({ agentId: str.max(200) })]).parse(a);
+      app.store.getInstance(agentId);
+      if (!opts.pickAttachments) throw new Error('Choosing files is not available here.');
+      const picked = z.array(z.string().max(4096)).max(50).parse(await opts.pickAttachments('Choose files to attach (read-only, for this message only)'));
+      return app.attachments.addPaths(agentId, picked);
+    },
+    attachmentsDrop: (...a) => { const [r] = z.tuple([z.strictObject({ agentId: str.max(200), paths: z.array(z.string().max(4096)).max(50) })]).parse(a); return app.attachments.addPaths(r.agentId, r.paths); },
+    attachmentsFromProject: (...a) => { const [r] = z.tuple([z.strictObject({ agentId: str.max(200), names: z.array(str.max(300)).max(50) })]).parse(a); return app.attachments.addProjectFiles(r.agentId, r.names); },
+    attachmentsRemove: (...a) => { const [r] = z.tuple([z.strictObject({ agentId: str.max(200), id: str.max(100) })]).parse(a); app.attachments.remove(r.agentId, r.id); },
     keepWaiting: (runId) => app.keepWaiting(str.parse(runId)),
     cancelRun: (id) => app.cancelRun(str.parse(id)),
     listRuns: (id) => store.listRuns(str.parse(id)),
@@ -266,10 +279,17 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     projectFilesRead: (...a) => { const [r] = projectFileSchemas.read.parse(a); return app.projectFiles.read(real(r.projectId), r.name, PREVIEW_BYTES); },
     getDoc: (id) => ({ content: store.getDoc(real(id)), revisions: store.docRevisions(id) }),
-    saveDoc: (id, startedFrom, content, reason) => {
+    saveDoc: async (id, startedFrom, content, reason) => {
       if (store.getDoc(real(id)) !== startedFrom) throw new Error('Someone changed the doc while you were editing. Load the latest version first.');
       store.setDoc(id, z.string().parse(content), 'User', z.string().parse(reason).trim() || 'Edited in the app.');
+      await app.syncDoc(id);
       opts.changed();
+    },
+    docFileStatus: async (id) => (await app.syncDoc(real(id))) ?? { state: 'blocked', uncommitted: false },
+    docFileResolve: async (id, use, shownHash) => {
+      const status = await app.docFile.resolve(real(id), z.enum(['file', 'app']).parse(use), z.string().max(100).optional().parse(shownHash));
+      opts.changed();
+      return status;
     },
     publishDoc: (id) => app.publishDoc(str.parse(id)),
     usage: () => store.usageRows(),
