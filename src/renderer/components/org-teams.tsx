@@ -33,28 +33,8 @@ const pathOf = (teams: OrgTeam[], t: OrgTeam): string => {
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const folderOf = (p: FolderPick) => (p.kind === 'repo' ? p.repo.path : p.path);
 
-/** The sidebar tree under the open project: each team with sub-teams can collapse. */
-export function SidebarTeams({ teams, current, onOpen }: { teams: OrgTeam[]; current?: string; onOpen: (id: string) => void }) {
-  const [shut, setShut] = useState<string[]>([]);
-  const hidden = new Set<string>();
-  for (const n of treeOrder(teams)) if (shut.includes(n.team.id) || (n.team.parentTeamId && hidden.has(n.team.parentTeamId))) hidden.add(n.team.id);
-  return (
-    <div className="team-tree" role="tree" aria-label="Teams">
-      {treeOrder(teams).filter((n) => !(n.team.parentTeamId && hidden.has(n.team.parentTeamId))).map(({ team, depth }) => {
-        const kids = teams.some((t) => t.parentTeamId === team.id);
-        const closed = shut.includes(team.id);
-        return (
-          <div key={team.id} className="team-node" role="treeitem" aria-level={depth + 1} aria-expanded={kids ? !closed : undefined} aria-selected={current === team.id} style={{ paddingLeft: depth * 14 }}>
-            {kids
-              ? <button type="button" className="chev" aria-label={`${closed ? 'Expand' : 'Collapse'} team ${team.name}`} onClick={() => setShut(closed ? shut.filter((x) => x !== team.id) : [...shut, team.id])}>{closed ? '▸' : '▾'}</button>
-              : <span className="chev" aria-hidden />}
-            <button type="button" className="tnav" aria-label={`Team ${team.name}`} aria-current={current === team.id} onClick={() => onOpen(team.id)}><span className="clip">{team.name}</span></button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+/** The server's message for a name that a sibling team already has, in plain words; other messages pass through. */
+const teamProblem = (e: Error) => (/There is already a team named/.test(e.message) ? 'A sibling team already has that name. Choose a different name (teams with the same parent need different names).' : e.message);
 
 /** The "Teams" page of a project: the tree with agents and spending, and the way to make a team. */
 export function TeamsView({ project, state, teams, onOpen }: { project: Project; state: AppState; teams: OrgTeam[]; onOpen: (id: string) => void }) {
@@ -112,7 +92,7 @@ function CreateTeam({ project, teams, parentId, onClose, onCreated }: { project:
     if (!repo) return;
     setBusy(true); setProblem('');
     try { onCreated(await api.createOrgTeam({ projectId: project.id, parentTeamId: parent || null, name, repoPath: repo.path, defaultBranch: branch })); }
-    catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+    catch (e) { setProblem(teamProblem(e as Error)); } finally { setBusy(false); }
   };
   return (
     <Dialog title="Create team" onClose={onClose}>
@@ -140,7 +120,7 @@ function RenameTeam({ team, onClose }: { team: OrgTeam; onClose: () => void }) {
   const [problem, setProblem] = useState('');
   return (
     <Dialog title={`Rename ${team.name}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); api.renameOrgTeam(team.id, name).then(onClose, (x: Error) => setProblem(x.message)); }}>
+      <form onSubmit={(e) => { e.preventDefault(); api.renameOrgTeam(team.id, name).then(onClose, (x: Error) => setProblem(teamProblem(x))); }}>
         <label className="field"><span>Team name</span><input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
         {problem && <p className="warn" role="alert">{problem}</p>}
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!name.trim() || name.trim() === team.name}>Rename</button></div>
@@ -155,7 +135,7 @@ function MoveTeam({ team, teams, onClose }: { team: OrgTeam; teams: OrgTeam[]; o
   const banned = new Set(descendantIds(teams, team.id));
   return (
     <Dialog title={`Move ${team.name}`} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); api.moveOrgTeam(team.id, to || null).then(onClose, (x: Error) => setProblem(x.message)); }}>
+      <form onSubmit={(e) => { e.preventDefault(); api.moveOrgTeam(team.id, to || null).then(onClose, (x: Error) => setProblem(teamProblem(x))); }}>
         <label className="field"><span>New parent team</span>
           <select value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="">None (top level)</option>
