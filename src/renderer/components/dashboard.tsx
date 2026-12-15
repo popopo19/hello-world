@@ -134,7 +134,9 @@ function usePlace(projectId: string) {
   const [choice, setChoice] = useState<string | null>(null); // team id, '' = floating, null = the first team
   const [pick, setPick] = useState<FolderPick | null>(null);
   const list = treeOrder(teams ?? []);
-  const sel = choice ?? list[0]?.team.id ?? '';
+  // A chosen team that was deleted meanwhile is no longer valid: fall back to the first team.
+  const valid = choice === '' || (choice !== null && list.some((x) => x.team.id === choice));
+  const sel = valid ? choice! : list[0]?.team.id ?? '';
   const floating = sel === '';
   const repo = pick?.kind === 'repo' ? pick.repo : null;
   const where: AgentWhere | null = teams === null ? null : floating ? (repo ? { teamId: null, repoPath: repo.path } : null) : { teamId: sel };

@@ -251,6 +251,10 @@ export class OrgTeams {
       const skipped: string[] = [];
       const removeOne = async (a: OrgDeletePreview['agents'][number]) => {
         try { await this.deps.removeAgent(a.instanceId); } catch (e) {
+          // A running agent must never be soft-deleted behind its run's back.
+          if (/Stop this agent/i.test((e as Error).message) || this.deps.isBusy?.(a.instanceId)) {
+            throw new Error(`Stopped before deleting the team: ${a.name} is running or waiting. Stop it first.${done.size ? ` ${done.size} agent(s) were already removed.` : ''}`);
+          }
           // Cleanup of the worktree or branch failed. If the record can still be removed, the team is not stuck because of it.
           try { this.store.deleteInstance(a.instanceId); } catch {
             throw new Error(`Stopped before deleting the team: ${a.name} could not be removed (${(e as Error).message})${done.size ? `. ${done.size} agent(s) were already removed.` : ''}`);

@@ -205,6 +205,18 @@ describe('delete', () => {
     expect(teams.list(w.project.id).map((t) => t.name)).toEqual(['Demo']);
     expect(teams.isDeleting(w.project.id)).toBe(false);
   }, 30000);
+  it('an agent that starts running mid-delete is not soft-deleted: the delete stops with a busy error', async () => {
+    const w = await world();
+    const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });
+    const x = await w.app.addAgent(w.project.id, w.t.id, 'X');
+    await w.teams.moveAgent(x.id, a.id);
+    const teams = new OrgTeams(w.app.store, {
+      removeAgent: async () => { throw new Error('Stop this agent before deleting it'); },
+    });
+    await expect(teams.delete(a.id, { confirm: true })).rejects.toThrow(/running or waiting/);
+    expect((w.app.store.db.prepare('SELECT deleted_at FROM agent_instances WHERE id = ?').get(x.id) as any).deleted_at).toBeNull();
+    expect(teams.list(w.project.id).map((t) => t.name).sort()).toEqual(['A', 'Demo']);
+  }, 30000);
   it('a failing worktree cleanup does not make the team undeletable; it is reported as skipped', async () => {
     const w = await world();
     const a = await w.teams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'A', repoPath: w.repo('a') });

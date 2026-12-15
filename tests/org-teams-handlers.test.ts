@@ -112,7 +112,11 @@ describe('org team calls: reach the core and are audit-logged', () => {
     vi.spyOn(w.app.orgTeams, 'get').mockReturnValue(team({ projectId: w.project.id }));
     vi.spyOn(w.app.orgTeams, 'deletePreview').mockReturnValue(preview);
     const del = vi.spyOn(w.app.orgTeams, 'delete').mockResolvedValue(preview);
-    expect(w.h.previewDeleteOrgTeam!('t1')).toEqual(preview);
+    const shown = await w.h.previewDeleteOrgTeam!('t1') as OrgTeamDeletePreview;
+    expect(shown.teams).toEqual(preview.teams);
+    expect(shown.agents[0]!).toMatchObject({ instanceId: w.agent.id, runCount: 2 });
+    const first = shown.agents[0]!;
+    expect('ahead' in first || first.unknownLoss === true).toBe(true);
 
     // running agent: refused, core never asked to delete
     vi.spyOn(w.app as any, 'isBusy').mockReturnValue(true);
