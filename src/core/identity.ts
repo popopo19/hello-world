@@ -58,7 +58,7 @@ export class AgentIdentities {
     let blocked: string | null = null;
     const label = (name: string | null, v: number | null) => `“${name ?? 'a library agent'}”${v !== null ? ` v${v}` : ''}`;
     if (origin === 'blank') { notes.push('Blank: this agent was made without a template.'); blocked = 'This agent was made blank, so there is no template to reset to.'; }
-    else if (origin === 'team') { notes.push('Team-only: this agent was made from a team’s own settings, not from a library agent.'); blocked = 'This agent came from a team, not from a library agent, so there is no template to reset to.'; }
+    else if (origin === 'team') { notes.push('Starter-pack-only: this agent was made from a starter pack’s own settings, not from a library agent.'); blocked = 'This agent came from a starter pack, not from a library agent, so there is no template to reset to.'; }
     else if (origin === 'unknown') { notes.push('Origin unknown: this agent was made before the app recorded where agents come from.'); blocked = 'The app does not know which template this agent came from.'; }
     else if (!lib) {
       notes.push(`Made from the library agent ${label(o.name, o.version)}, which is no longer in the library.`);

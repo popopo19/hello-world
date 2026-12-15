@@ -32,7 +32,7 @@ describe('teams', () => {
     const { app } = await setup();
     const save = (name: string, members: ReturnType<typeof member>[]) => () => app.teams.save({ id: null, name, members });
     save('Crew', [member('A')])();
-    expect(save('crew', [member('A')])).toThrow(/already a team/);
+    expect(save('crew', [member('A')])).toThrow(/already a starter pack/);
     expect(save(' ', [member('A')])).toThrow(/name/);
     expect(save('X', [])).toThrow(/at least one/);
     expect(save('X', [member('A'), member('a')])).toThrow(/different name/);

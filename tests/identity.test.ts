@@ -29,7 +29,7 @@ describe('agent identity: origin', () => {
     w.app.teams.save({ id: null, name: 'T', members: [{ ...template(), id: null as never, name: 'Member' }] });
     const team = (await w.app.addTeam(w.project.id, w.app.teams.list()[0]!.id))[0]!;
     expect(w.ids.get(team.id)).toMatchObject({ origin: 'team', canReset: false });
-    expect(w.ids.get(team.id).notes[0]).toMatch(/^Team-only/);
+    expect(w.ids.get(team.id).notes[0]).toMatch(/^Starter-pack-only/);
     const blank = (await w.app.addStandalone(null, 'Blanky', 'private', async () => null))!;
     expect(w.ids.get(blank.id)).toMatchObject({ origin: 'blank', canReset: false });
     expect(w.ids.get(blank.id).notes[0]).toMatch(/^Blank/);

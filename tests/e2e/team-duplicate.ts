@@ -31,7 +31,7 @@ export async function teamDuplicateTest(page: Page) {
   // Duplicate name on save gives a clear error.
   await page.getByLabel('Starter pack title').fill('twins');
   await button('Save starter pack').click();
-  await page.getByText(/already a team named/).waitFor();
+  await page.getByText(/already a starter pack named/).waitFor();
   await page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click();
 
   // Clean up both copies and the original.

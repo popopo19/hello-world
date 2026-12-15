@@ -6,7 +6,7 @@ import type { Store } from './store';
 
 const schema = z.strictObject({
   id: z.string().min(1).nullable(),
-  name: z.string().trim().min(1, 'Give the team a name.'),
+  name: z.string().trim().min(1, 'Give the starter pack a name.'),
   members: z.array(z.looseObject({ id: z.string().min(1).nullable() })).min(1, 'Add at least one agent.'),
 });
 
@@ -27,11 +27,11 @@ export class Teams {
       const { id: memberId, ...config } = m;
       return { ...parseTemplate(config), id: memberId ?? randomUUID() };
     });
-    if (new Set(members.map((m) => m.name.toLowerCase())).size !== members.length) throw new Error('Each agent in a team needs a different name.');
-    if (new Set(members.map((m) => m.id)).size !== members.length) throw new Error('Each agent in a team needs its own id.');
+    if (new Set(members.map((m) => m.name.toLowerCase())).size !== members.length) throw new Error('Each agent in a starter pack needs a different name.');
+    if (new Set(members.map((m) => m.id)).size !== members.length) throw new Error('Each agent in a starter pack needs its own id.');
     const all = this.saved();
-    if (id !== null && !all.some((t) => t.id === id)) throw new Error('That team no longer exists.');
-    if (all.some((t) => t.id !== id && t.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a team named "${name}".`);
+    if (id !== null && !all.some((t) => t.id === id)) throw new Error('That starter pack no longer exists.');
+    if (all.some((t) => t.id !== id && t.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a starter pack named "${name}".`);
     const team: Team = { id: id ?? randomUUID(), name, members };
     this.store.setSetting('teams', [...all.filter((t) => t.id !== id), team]);
     return team;
@@ -41,21 +41,21 @@ export class Teams {
   delete(id: string): void {
     const team = this.saved().find((t) => t.id === id);
     this.store.setSetting('teams', this.saved().filter((t) => t.id !== id));
-    if (team) this.store.audit({ instanceId: '', runId: null, action: `delete team: ${team.name}`, outcome: 'allowed', detail: `By the user. ${team.members.length} member settings removed from the team; no agent in any project was changed.` });
+    if (team) this.store.audit({ instanceId: '', runId: null, action: `delete starter pack: ${team.name}`, outcome: 'allowed', detail: `By the user. ${team.members.length} member settings removed from the starter pack; no agent in any project was changed.` });
   }
 
   /** Saves a copy named "<name> copy" (then "copy 2"...). Members get new ids and share nothing with the original. */
   duplicate(id: string): Team {
     const all = this.saved();
     const original = all.find((t) => t.id === id);
-    if (!original) throw new Error('That team no longer exists.');
+    if (!original) throw new Error('That starter pack no longer exists.');
     const taken = new Set(all.map((t) => t.name.toLowerCase()));
     let name = `${original.name} copy`;
     for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${original.name} copy ${n}`;
     const members: TeamMember[] = structuredClone(original.members).map((m) => ({ ...m, id: randomUUID() }));
     const team: Team = { id: randomUUID(), name, members };
     this.store.setSetting('teams', [...all, team]);
-    this.store.audit({ instanceId: '', runId: null, action: `team duplicated: ${original.name}`, outcome: 'allowed', detail: `By the user. New team "${name}" with ${members.length} agent${members.length === 1 ? '' : 's'}.` });
+    this.store.audit({ instanceId: '', runId: null, action: `starter pack duplicated: ${original.name}`, outcome: 'allowed', detail: `By the user. New starter pack "${name}" with ${members.length} agent${members.length === 1 ? '' : 's'}.` });
     return team;
   }
 }

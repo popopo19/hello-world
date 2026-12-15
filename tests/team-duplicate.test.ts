@@ -39,7 +39,7 @@ describe('duplicate team', () => {
     expect(() => app.teams.duplicate('nope')).toThrow(/no longer exists/);
     const t = app.teams.save({ id: null, name: 'Crew', members: [member('A')] });
     const copy = app.teams.duplicate(t.id);
-    expect(() => app.teams.save({ id: copy.id, name: 'crew', members: copy.members })).toThrow(/already a team named/);
+    expect(() => app.teams.save({ id: copy.id, name: 'crew', members: copy.members })).toThrow(/already a starter pack named/);
     expect(app.teams.list()).toHaveLength(2);
   });
 
@@ -50,6 +50,6 @@ describe('duplicate team', () => {
     const audit = app.store.audit.bind(app.store);
     app.store.audit = (e) => { seen.push(e.action); audit(e); };
     app.teams.duplicate(t.id);
-    expect(seen).toEqual(['team duplicated: Crew']);
+    expect(seen).toEqual(['starter pack duplicated: Crew']);
   });
 });

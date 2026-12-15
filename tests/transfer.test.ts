@@ -154,7 +154,7 @@ describe('name clashes and tokens', () => {
     teams.save({ id: null, name: 'Crew', members: [{ ...cfg('One'), id: null }] });
     const tp = t.preview(file({ kind: 'team', team: { name: 'Crew', members: [cfg('X')] } }));
     expect(tp.clash).toBe(true);
-    expect(() => t.commit(tp.token, { action: 'import' })).toThrow(/already a team/);
+    expect(() => t.commit(tp.token, { action: 'import' })).toThrow(/already a starter pack/);
     expect(teams.list()).toHaveLength(1);
   });
   it('skip creates nothing; a token works once and unknown tokens fail', () => {
