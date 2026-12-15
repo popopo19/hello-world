@@ -117,7 +117,9 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       : { behavior: 'deny', message: verdict.message }));
   });
 
-  const { app, instance, project } = s;
+  const { app, instance } = s;
+  // The agent's repository: its team's folder and default branch (or its own repo if floating), not the project's legacy folder.
+  const project = instance.folderKind ? s.project : app.store.repoFor(instance);
   const permissions = app.gate.permissions(s.runId);
 
   /** A gated tool. Offered unless the user has turned its capability off. */
@@ -181,6 +183,8 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   const agentNamed = (name: string) => {
     const found = app.store.listInstances().find((i) => i.projectId === project.id && (i.name.toLowerCase() === name.trim().toLowerCase() || slugify(i.name) === slugify(name.trim().split('/').at(-1)!)));
     if (!found) throw new Error(`There is no agent named "${name}" in this project.`);
+    // Branches live in one repository. An agent of another team (or a floating one) has its branch somewhere this agent's git cannot see.
+    if (app.store.repoFor(found).repoPath !== project.repoPath) throw new Error(`${found.name} works in a different repository, so its branch cannot be used here.`);
     return found;
   };
   projectTool('update_branch', {
@@ -210,7 +214,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       if (!a.target) return capability('merge', `merge ${source} into ${project.defaultBranch}`, a.reason);
       // Before any prompt, whatever the permission or YOLO says. A throw becomes the tool's error.
       // The project is read fresh, so branch settings changed in the window apply in the middle of a run.
-      const fresh = app.store.getProject(project.id);
+      const fresh = app.store.repoFor(instance);
       await checkMergeTarget(fresh, a.target, source);
       const preApproved = fresh.mergeTargets.includes(a.target);
       return { ...capability('merge', `merge ${source} into ${a.target}`, a.reason), target: a.target, ...(preApproved ? { preApproved } : {}) };
@@ -218,7 +222,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     run: async (a) => {
       const source = (a.agent ? agentNamed(a.agent) : instance).branch;
       if (!a.target) return `Merged as ${await app.workspaces.merge(project, source, agentIdentity(instance.name), a.squash)}.`;
-      const fresh = app.store.getProject(project.id);
+      const fresh = app.store.repoFor(instance);
       await checkMergeTarget(fresh, a.target, source); // settings may have changed while the prompt was open
       const r = await app.workspaces.mergeInto(fresh, source, a.target, agentIdentity(instance.name), a.squash);
       app.store.audit({

@@ -99,7 +99,7 @@ export class ReadGrants {
   private projectRefusal(instanceId: string, c: { path: string; kind: 'folder' | 'file' }): string | null {
     const instance = this.store.getInstance(instanceId);
     if (instance.folderKind) return null;
-    const repo = realLocation(this.store.getProject(instance.projectId).repoPath);
+    const repo = realLocation(this.store.repoFor(instance).repoPath);
     return repo && (inside(repo, c.path) || (c.kind === 'folder' && inside(c.path, repo)))
       ? `${c.path} is, is inside or contains this agent's project folder (${repo}). The project folder has its own permission, "Read your project folder", so it cannot be added here.` : null;
   }
