@@ -51,6 +51,27 @@ async function world() {
   return { ...s, state, root, A, B, C, inA, inB, inC, spend, asks, store };
 }
 
+describe('moving a team moves its past spend', () => {
+  it('old ancestors lose it, new ones gain it, sub-teams come along, and the new cap applies', async () => {
+    const w = await world();
+    const D = await w.app.orgTeams.create({ projectId: w.project.id, parentTeamId: w.root.id, name: 'D', repoPath: makeRepo(path.join(w.dir, 'D')) });
+    await w.spend(w.inB.id, 1); // under A > B
+    await w.spend(w.inA.id, 4); // under A only
+    expect(orgTeamSpentUsd(w.store, w.A.id)).toBe(5);
+    w.app.orgTeams.move(w.B.id, D.id);
+    expect(orgTeamSpentUsd(w.store, w.A.id)).toBe(4);
+    expect(orgTeamSpentUsd(w.store, D.id)).toBe(1);
+    expect(orgTeamSpentUsd(w.store, w.B.id)).toBe(1);
+    expect(orgTeamSpentUsd(w.store, w.root.id)).toBe(5);
+    setOrgTeamBudget(w.store, D.id, 1);
+    expect(teamBudgetLevels(w.store, w.B.id, w.project.id).find((l) => l.id === D.id)).toMatchObject({ budgetUsd: 1, spentUsd: 1 });
+    // Moving a team with sub-teams carries their spend too.
+    w.app.orgTeams.move(w.A.id, D.id);
+    expect(orgTeamSpentUsd(w.store, D.id)).toBe(5);
+    expect(orgTeamSpentUsd(w.store, w.root.id)).toBe(5);
+  });
+});
+
 describe('spend and usage roll up', () => {
   it('counts a team and everything below it', async () => {
     const w = await world();

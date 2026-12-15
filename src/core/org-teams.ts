@@ -194,7 +194,21 @@ export class OrgTeams {
     }
     if (newParentId === t.parentTeamId) return t;
     this.checkSiblingName(t.projectId, newParentId, t.name, id);
-    this.db.prepare('UPDATE org_teams SET parent_team_id = ? WHERE id = ?').run(newParentId, id);
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE org_teams SET parent_team_id = ? WHERE id = ?').run(newParentId, id);
+      // Past spend follows the team: swap the old ancestors in each record's chain (",self,...,T,old parent,...,root,") for the new ones.
+      let ancestors = '';
+      for (let cur = newParentId, n = 0; cur && n < 10000; n++) {
+        ancestors += `${cur},`;
+        cur = (this.one('SELECT parent_team_id p FROM org_teams WHERE id = ?', cur) as { p: string | null } | undefined)?.p ?? null;
+      }
+      const marker = `,${id},`;
+      const upd = this.db.prepare('UPDATE usage_records SET team_path = ? WHERE id = ?');
+      for (const r of this.all('SELECT id, team_path FROM usage_records WHERE instr(team_path, ?) > 0', marker)) {
+        const at = (r.team_path as string).indexOf(marker);
+        upd.run(`${(r.team_path as string).slice(0, at)}${marker}${ancestors}`, r.id);
+      }
+    })();
     this.store.audit({ instanceId: '', runId: null, action: 'team moved', outcome: 'allowed',
       detail: `By the user. Team ${t.name} moved under ${newParentId ? this.get(newParentId).name : 'the top level'}. Its folder and agents are unchanged.` });
     return this.get(id);
