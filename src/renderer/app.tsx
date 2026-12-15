@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../shared/api';
 import type { StandaloneAgent } from '../shared/types';
 import { api, onEvent } from './client';
-import { Brand } from './components/brand';
 import { Dashboard } from './components/dashboard';
 import { Home } from './components/home';
 import { Icon } from './components/icons';
@@ -79,7 +78,6 @@ export function App() {
       <YoloBar entries={yolo} />
       <div className="shell">
         <nav className="side" data-rail={collapsed} aria-label="Main">
-          <Brand collapsed={collapsed} />
           <button className="nav" {...rail('Dashboard')} aria-current={page === 'home'} onClick={() => setPage('home')}>
             <span className="lab"><Icon name="home" /><span className="txt">Dashboard</span></span>
             {waiting > 0 && <span className="badge" title="Waiting for you">{waiting}</span>}
