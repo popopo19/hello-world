@@ -487,11 +487,11 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 /* ---- Organization teams (keep this block together) ---- */
 .agents-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .agents-head .nav { width: auto; flex: none; }
-.agent-tree { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agent-tree { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .team-row { position: relative; min-width: 0; }
 .team-row > .row { gap: 2px; justify-content: flex-start; flex-wrap: nowrap; }
-.team-row .item { padding: 6px 8px; min-width: 0; }
-.team-row .chev { flex: none; border: 0; background: none; padding: 2px 6px; }
+.team-row .item { padding: 5px 8px; min-width: 0; }
+.team-row .chev { flex: none; border: 0; background: none; padding: 1px 6px; }
 .team-row .item { flex: 1; width: auto; }
 .list .item b { font-size: var(--fs-small); }
 .list .item b.agent-name { font-weight: 400; }
