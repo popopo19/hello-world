@@ -17,7 +17,8 @@ export interface OrgTeamsDeps {
 
 export const MAX_TEAM_NAME = 100;
 
-/** Absolute, symlinks resolved (for a missing path: the nearest existing ancestor's real path plus the rest), no trailing slash. */
+/** Absolute, symlinks resolved (for a missing path: the nearest existing ancestor's real path plus the rest), no trailing slash.
+ *  Comparison is case-sensitive (known limit: on a case-insensitive filesystem two spellings of one folder look different). */
 export function normalisePath(p: string): string {
   const abs = path.resolve(p);
   const rest: string[] = [];
@@ -39,7 +40,13 @@ function related(a: string, b: string): boolean {
 type Row = Record<string, any>;
 
 export class OrgTeams {
+  /** Teams being deleted right now (team id -> project id), in memory only. */
+  private readonly deleting = new Map<string, string>();
   constructor(private readonly store: Store, private readonly deps: OrgTeamsDeps) {}
+
+  /** True while a team of this project is being deleted: the orchestrator should refuse to add agents then. */
+  isDeleting(projectId: string): boolean { return [...this.deleting.values()].includes(projectId); }
+  isTeamDeleting(teamId: string): boolean { return this.deleting.has(teamId); }
 
   private get db() { return this.store.db; }
   private all(sql: string, ...a: unknown[]): Row[] { return this.db.prepare(sql).all(...a) as Row[]; }
@@ -117,7 +124,10 @@ export class OrgTeams {
     this.checkSiblingName(i.projectId, i.parentTeamId, name);
     const repo = await this.repo(i.repoPath, i.defaultBranch);
     // Checked again after the (asynchronous) repository check, so two quick creates cannot share a folder or a name.
-    if (i.parentTeamId !== null) this.get(i.parentTeamId);
+    if (i.parentTeamId !== null) {
+      this.get(i.parentTeamId);
+      if (this.deleting.has(i.parentTeamId)) throw new Error('That team is being deleted.');
+    }
     this.checkSiblingName(i.projectId, i.parentTeamId, name);
     const folder = this.checkFolder(repo.path, { projectId: i.projectId });
     const id = randomUUID();
@@ -183,18 +193,43 @@ export class OrgTeams {
       const status = this.one('SELECT status FROM agent_instances WHERE id = ?', a.instanceId)?.status;
       if (this.deps.isBusy?.(a.instanceId) || (status && status !== 'idle')) throw new Error(`Cannot delete the team: ${a.name} is running or waiting. Stop it first.`);
     }
-    const done: string[] = [];
-    for (const a of preview.agents) {
-      try { await this.deps.removeAgent(a.instanceId); } catch (e) {
-        throw new Error(`Stopped before deleting the team: ${a.name} could not be removed (${(e as Error).message})${done.length ? `. ${done.length} agent(s) were already removed.` : ''}`);
-      }
-      done.push(a.instanceId);
-    }
     const ids = preview.teams.map((t) => t.id);
-    this.db.transaction(() => { for (const t of ids) this.db.prepare('DELETE FROM org_teams WHERE id = ?').run(t); })();
-    this.store.audit({ instanceId: '', runId: null, action: 'team deleted', outcome: 'allowed',
-      detail: `By the user. Team ${team.name} with ${ids.length - 1} sub-team(s) and ${preview.agents.length} agent(s). No folder was deleted.` });
-    return preview;
+    // From here on no agent may be added to or moved into these teams.
+    for (const t of ids) this.deleting.set(t, team.projectId);
+    try {
+      const done = new Set<string>();
+      const skipped: string[] = [];
+      const removeOne = async (a: OrgDeletePreview['agents'][number]) => {
+        try { await this.deps.removeAgent(a.instanceId); } catch (e) {
+          // Cleanup of the worktree or branch failed. If the record can still be removed, the team is not stuck because of it.
+          try { this.store.deleteInstance(a.instanceId); } catch {
+            throw new Error(`Stopped before deleting the team: ${a.name} could not be removed (${(e as Error).message})${done.size ? `. ${done.size} agent(s) were already removed.` : ''}`);
+          }
+          skipped.push(`${a.name}: ${(e as Error).message}`);
+        }
+        done.add(a.instanceId);
+      };
+      for (const a of preview.agents) await removeOne(a);
+      // An agent that appeared while the removals ran (or its own removal) is found again here, just before the rows go.
+      const agents = [...preview.agents];
+      for (let round = 0; round < 5; round++) {
+        const extra = this.deletePreview(id).agents.filter((a) => !done.has(a.instanceId));
+        if (!extra.length) break;
+        for (const a of extra) {
+          const status = this.one('SELECT status FROM agent_instances WHERE id = ?', a.instanceId)?.status;
+          if (this.deps.isBusy?.(a.instanceId) || (status && status !== 'idle')) throw new Error(`Cannot delete the team: ${a.name} was added and is running or waiting. Stop it first, then try again.`);
+          await removeOne(a);
+          agents.push(a);
+        }
+      }
+      if (this.deletePreview(id).agents.some((a) => !done.has(a.instanceId))) throw new Error('Cannot delete the team: agents keep being added to it. Try again.');
+      this.db.transaction(() => { for (const t of ids) this.db.prepare('DELETE FROM org_teams WHERE id = ?').run(t); })();
+      this.store.audit({ instanceId: '', runId: null, action: 'team deleted', outcome: 'allowed',
+        detail: `By the user. Team ${team.name} with ${ids.length - 1} sub-team(s) and ${agents.length} agent(s). No folder was deleted.${skipped.length ? ` Cleanup skipped for: ${skipped.join('; ')}.` : ''}` });
+      return skipped.length ? { teams: preview.teams, agents, skipped } : { teams: preview.teams, agents };
+    } finally {
+      for (const t of ids) this.deleting.delete(t);
+    }
   }
 
   /** teamId null = floating: needs its own `repoPath`, which no team, project or other agent may share, contain or sit inside. */
@@ -205,6 +240,7 @@ export class OrgTeams {
     let folder: string | null = null;
     if (teamId !== null) {
       if (this.get(teamId).projectId !== inst.projectId) throw new Error('An agent can only move to a team in its own project.');
+      if (this.deleting.has(teamId)) throw new Error('That team is being deleted.');
     } else {
       if (!repoPath || !repoPath.trim()) throw new Error('A floating agent needs its own repository folder.');
       const repo = await this.repo(repoPath);
