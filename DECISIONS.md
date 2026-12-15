@@ -36,6 +36,14 @@ Choices the spec does not cover, or where you settled an ambiguity.
 - **Out of reach looks the same as missing**: one message, no names leaked. Calls stay text only; the existing approval flow, depth limit and budgets apply across teams.
 - **`list_agents` now includes `team`**; the prompt lists `- name (team T): description`.
 
+
+## Organization teams, Phase 5: budgets and docs (2026-12-14)
+- **Roll-up check:** every level (task, the agent's team, each ancestor team, the project) is read fresh from the database at each check; the outermost used-up level is asked about first, and the approval says which level. Floating agents: project budget only. Races: checks are synchronous, so no agent passes a level it can see as used up; in-flight model spend counts when recorded and can overshoot (as before).
+- **Over-slice budget only warns** (user choice): `setOrgTeamBudget` saves and returns a warning; spending is still capped by the parent.
+- **Approving "always"** raises only the used-up level (`max(budget, spent) + budget`), like the project budget.
+- **80% warning** is an audit row ("budget warning"), once per run and level.
+- **Doc caps (my choice):** a saved team doc is at most 20000 characters (refused, not cut). In the prompt one team doc is cut at 6000 and all team docs at 16000, the farthest ancestors first. The project doc is not cut (as before). Docs order: project, root team, ..., own team; empty ones skipped; floating agents get the project doc only; permissions never inherit.
+
 ## Project page (2026-12-14)
 
 The project tab "Project doc" is now "Project". It holds sections: Project doc, then Branches (moved from its own tab), and any Danger zone last. The YOLO switch stays in the sidebar, where its red bar and confirmation are tied to it. Behaviour, permissions, storage and internal names (`update_project_doc`, `doc` view key, `ProjectBranches`) are unchanged.

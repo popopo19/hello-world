@@ -382,8 +382,19 @@ export class Store {
     return this.all('SELECT id, event FROM run_events WHERE run_id = ? ORDER BY id', runId).map((r) => ({ id: r.id, event: JSON.parse(r.event) }));
   }
   addUsage(runId: string, u: Usage & { costUsd: number }): void {
-    this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at) VALUES (?,?,?,?,?,?,?,?)',
-      randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now());
+    // Remember which team (and its ancestors) this spend belongs to now; later moves and deletes must not change it.
+    const teamId: string | null = this.one('SELECT i.team_id t FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = ?', runId)?.t ?? null;
+    let path: string | null = null;
+    if (teamId) {
+      path = ',';
+      const seen = new Set<string>();
+      for (let cur: string | null = teamId; cur && !seen.has(cur); cur = this.one('SELECT parent_team_id p FROM org_teams WHERE id = ?', cur)?.p ?? null) {
+        seen.add(cur);
+        path += `${cur},`;
+      }
+    }
+    this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at, team_id, team_path) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now(), teamId, path);
   }
   runUsage(runId: string): Usage[] {
     return this.all('SELECT * FROM usage_records WHERE run_id = ?', runId).map((r) => ({

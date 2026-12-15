@@ -285,7 +285,7 @@ describe('migration: branch settings per team', () => {
   it('copies each project\'s settings to its root team, and runs safely twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN repo_default_branch'));
-    expect(at).toBe(MIGRATIONS.length - 2);
+    expect(at).toBe(MIGRATIONS.length - 3); // is_root and the usage-snapshot migration follow it
     const phase1 = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
     migrate(db, MIGRATIONS.slice(0, phase1));
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at, protected_branches, merge_targets) VALUES ('p1','One','one','/r1','main',1,'["rel"]','["stage"]')`).run();
