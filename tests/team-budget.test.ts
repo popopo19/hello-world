@@ -121,6 +121,57 @@ describe('setting a budget', () => {
   });
 });
 
+describe('spend is attributed when it happens', () => {
+  it('deleting a sub-team keeps its spend in the parent', async () => {
+    const w = await world();
+    await w.spend(w.inB.id, 3);
+    await w.spend(w.inA.id, 1);
+    await w.app.orgTeams.delete(w.B.id, { confirm: true });
+    expect(w.app.orgTeams.list(w.project.id).some((t) => t.id === w.B.id)).toBe(false);
+    expect(orgTeamSpentUsd(w.store, w.A.id)).toBe(4);
+    expect(orgTeamSpentUsd(w.store, w.root.id)).toBe(4);
+    expect(projectUsageByTeam(w.store, w.project.id).find((t) => t.teamId === w.A.id)!.spentUsd).toBe(4);
+  });
+  it("a moved agent's past spend stays with the team it was spent in", async () => {
+    const w = await world();
+    await w.spend(w.inB.id, 3);
+    await w.app.orgTeams.moveAgent(w.inB.id, w.C.id);
+    expect(orgTeamSpentUsd(w.store, w.B.id)).toBe(3);
+    expect(orgTeamSpentUsd(w.store, w.C.id)).toBe(0);
+    await w.spend(w.inB.id, 1);
+    expect(orgTeamSpentUsd(w.store, w.B.id)).toBe(3);
+    expect(orgTeamSpentUsd(w.store, w.C.id)).toBe(1);
+    expect(orgTeamSpentUsd(w.store, w.A.id)).toBe(4);
+  });
+  it('approving a team level once does not waive the project', async () => {
+    const w = await world();
+    setOrgTeamBudget(w.store, w.B.id, 1);
+    w.store.setProjectBudget(w.project.id, 2);
+    w.state.turns = 5;
+    const { finished } = w.app.startRun(w.inB.id, 'x');
+    await w.asks(1);
+    expect(w.app.approvals.list()[0]).toMatchObject({ payload: { scope: 'team', teamName: 'B' } });
+    w.app.approvals.resolve(w.app.approvals.list()[0]!.id, { approved: true, scope: 'once' });
+    await w.asks(1);
+    expect(w.app.approvals.list()[0]).toMatchObject({ payload: { scope: 'project' } });
+    w.app.approvals.resolve(w.app.approvals.list()[0]!.id, { approved: false });
+    expect((await finished).status).toBe('failed');
+  });
+  it('always-raising a team budget is audit-logged', async () => {
+    const w = await world();
+    setOrgTeamBudget(w.store, w.A.id, 1);
+    w.state.turns = 2;
+    const { finished } = w.app.startRun(w.inB.id, 'x');
+    await w.asks(1);
+    w.app.approvals.resolve(w.app.approvals.list()[0]!.id, { approved: true, scope: 'always' });
+    await w.asks(1);
+    w.app.approvals.resolve(w.app.approvals.list()[0]!.id, { approved: false });
+    await finished;
+    const rows = w.store.db.prepare("SELECT detail FROM audit_log WHERE action = 'team budget changed'").all() as { detail: string }[];
+    expect(rows.some((r) => /Raised on your approval/.test(r.detail))).toBe(true);
+  });
+});
+
 describe('spending is capped at every level', () => {
   it('an exhausted grandparent blocks a child with no budget of its own, naming the level', async () => {
     const w = await world();

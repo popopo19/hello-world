@@ -2,8 +2,8 @@ import type { Store } from './store';
 import type { OrgTeam } from '../shared/types';
 
 /** Budgets roll up: a team's budget is a slice of its parent's, and the project budget is the root.
- *  Spending is counted from the database at the moment of each check (usage_records of every agent in the team and its
- *  sub-teams), and the checks run synchronously, so two agents cannot both be judged against a stale total. What is NOT
+ *  Spending is counted from the database at the moment of each check (usage_records whose team chain, captured when the
+ *  spend was recorded, includes the team), and the checks run synchronously, so two agents cannot both be judged against a stale total. What is NOT
  *  guaranteed: money already being spent by a model call that is still running is only counted when its usage is recorded,
  *  so a level can be overshot by what is in flight (the same as the project and task budgets before). */
 
@@ -50,10 +50,9 @@ export function teamChain(store: Store, teamId: string): Row[] {
 /** Spend of all agents in the team and in every team below it. */
 export function orgTeamSpentUsd(store: Store, teamId: string): number {
   teamRow(store, teamId);
-  return one(store, `
-    WITH RECURSIVE tree(id) AS (SELECT id FROM org_teams WHERE id = ? UNION SELECT t.id FROM org_teams t JOIN tree ON t.parent_team_id = tree.id)
-    SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
-      JOIN agent_instances i ON i.id = r.instance_id WHERE i.team_id IN (SELECT id FROM tree)`, teamId)!.n;
+  // Summed from the chain captured when each spend was recorded (usage_records.team_path), so spend by agents of a since-deleted
+  // sub-team still counts for every ancestor it had then, and an agent's past spend stays where it was spent.
+  return one(store, `SELECT COALESCE(SUM(cost_usd), 0) n FROM usage_records WHERE instr(team_path, ?) > 0`, `,${teamId},`)!.n;
 }
 
 /** Every budget that limits an agent in this team, nearest first, ending with the project's. Levels without a budget are left out. */
@@ -108,11 +107,5 @@ export function setOrgTeamDoc(store: Store, teamId: string, doc: string): OrgTea
 /** Spent per team (sub-teams rolled up), for the Dashboard. */
 export function projectUsageByTeam(store: Store, projectId: string): { teamId: string; name: string; parentTeamId: string | null; spentUsd: number; budgetUsd: number | null }[] {
   const teams = all(store, 'SELECT * FROM org_teams WHERE project_id = ? ORDER BY created_at, rowid', projectId);
-  const own = new Map<string, number>();
-  for (const r of all(store, `SELECT i.team_id id, COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
-      JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ? AND i.team_id IS NOT NULL GROUP BY i.team_id`, projectId)) own.set(r.id, r.n);
-  const children = new Map<string | null, Row[]>();
-  for (const t of teams) children.set(t.parent_team_id, [...(children.get(t.parent_team_id) ?? []), t]);
-  const total = (t: Row, depth = 0): number => depth > 100 ? 0 : (own.get(t.id) ?? 0) + (children.get(t.id) ?? []).reduce((s, c) => s + total(c, depth + 1), 0);
-  return teams.map((t) => ({ teamId: t.id, name: t.name, parentTeamId: t.parent_team_id, spentUsd: total(t), budgetUsd: usd(t) }));
+  return teams.map((t) => ({ teamId: t.id, name: t.name, parentTeamId: t.parent_team_id, spentUsd: orgTeamSpentUsd(store, t.id), budgetUsd: usd(t) }));
 }

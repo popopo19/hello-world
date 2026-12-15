@@ -291,4 +291,20 @@ export const MIGRATIONS: string[] = [
   UPDATE agent_instances SET team_id = (SELECT t.id FROM org_teams t WHERE t.project_id = agent_instances.project_id AND t.parent_team_id IS NULL ORDER BY t.created_at, t.id LIMIT 1)
     WHERE folder_kind IS NULL AND team_id IS NULL;
   `,
+  // Where each spend belongs, fixed when it is recorded: team_id is the agent's team then, team_path the chain ",team,parent,...,root,"
+  // as it was then (NULL = floating). Team budgets sum from team_path, so deleting a sub-team or moving an agent never changes past spend.
+  // Older rows are backfilled from the agent's current team.
+  `
+  ALTER TABLE usage_records ADD COLUMN team_id TEXT;
+  ALTER TABLE usage_records ADD COLUMN team_path TEXT;
+  WITH RECURSIVE up(start, next, path) AS (
+    SELECT id, parent_team_id, ',' || id || ',' FROM org_teams
+    UNION ALL
+    SELECT up.start, t.parent_team_id, up.path || t.id || ',' FROM up JOIN org_teams t ON t.id = up.next WHERE length(up.path) < 20000
+  )
+  UPDATE usage_records SET
+    team_id = (SELECT i.team_id FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = usage_records.run_id),
+    team_path = (SELECT up.path FROM up WHERE up.next IS NULL AND up.start = (SELECT i.team_id FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = usage_records.run_id));
+  CREATE INDEX IF NOT EXISTS usage_by_team ON usage_records (team_id);
+  `,
 ];

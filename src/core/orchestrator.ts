@@ -50,7 +50,8 @@ interface ActiveRun {
   sessionId?: string;
   interruptions: Interruption[];
   overBudget: boolean;
-  ignoreBudget: boolean;
+  /** Budget levels (team or project ids, or 'task') the user allowed once for this run. */
+  waived: Set<string>;
   taskBudget: number | null;
   overdue: boolean;
   expectedMs: number;
@@ -701,7 +702,7 @@ export class Orchestrator extends EventEmitter<Events> {
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
     const entry: ActiveRun = {
       run: this.store.createRun(instance.id, template, input, expectedMs), instance, template,
-      abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, ignoreBudget: false,
+      abort: new AbortController(), sessionId: caps.resume ? o.sessionId : undefined, interruptions: [], overBudget: false, waived: new Set<string>(),
       taskBudget: template.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd, overdue: false, expectedMs,
       parent: o.parent, finished: undefined!,
     };
@@ -845,10 +846,9 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private remainingBudget(entry: ActiveRun): number | null {
-    if (entry.ignoreBudget) return null;
     const left = [
-      ...(entry.taskBudget !== null ? [entry.taskBudget - this.store.runCost(entry.run.id)] : []),
-      ...this.budgetLevels(entry).map((l) => l.budgetUsd - l.spentUsd),
+      ...(entry.taskBudget !== null && !entry.waived.has('task') ? [entry.taskBudget - this.store.runCost(entry.run.id)] : []),
+      ...this.budgetLevels(entry).filter((l) => !entry.waived.has(l.id)).map((l) => l.budgetUsd - l.spentUsd),
     ];
     return left.length ? Math.min(...left) : null;
   }
@@ -886,10 +886,19 @@ export class Orchestrator extends EventEmitter<Events> {
     while ((this.remainingBudget(entry) ?? 1) <= 0 || entry.overBudget) {
       const project = this.store.getProject(instance.projectId);
       // Of the used-up levels (team, its ancestors, project), the outermost is asked about first: raising an inner one would not help.
-      const used = this.budgetLevels(entry).filter((l) => l.spentUsd >= l.budgetUsd);
-      const level = used.length ? used[used.length - 1]! : null;
+      const levels = this.budgetLevels(entry).filter((l) => !entry.waived.has(l.id));
+      const taskLeft = entry.taskBudget !== null && !entry.waived.has('task') ? entry.taskBudget - this.store.runCost(run.id) : null;
+      const used = levels.filter((l) => l.spentUsd >= l.budgetUsd);
+      let level: BudgetLevel | null = null;
+      if (used.length) level = used[used.length - 1]!;
+      else if (taskLeft === null || taskLeft > 0) {
+        // The runtime tripped before our count: ask about the tightest level that still applies.
+        const tight = levels.reduce<BudgetLevel | null>((m, l) => !m || l.budgetUsd - l.spentUsd < m.budgetUsd - m.spentUsd ? l : m, null);
+        if (tight && (taskLeft === null || tight.budgetUsd - tight.spentUsd < taskLeft)) level = tight;
+        else if (taskLeft === null) { entry.overBudget = false; break; } // nothing limits this run
+      }
       const whole = level?.kind === 'project';
-      const budget = level ? level.budgetUsd : entry.taskBudget ?? project.budgetUsd!;
+      const budget = level ? level.budgetUsd : entry.taskBudget!;
       const spent = level ? level.spentUsd : this.store.runCost(run.id);
       const what = level ? (level.kind === 'project' ? `The project ${level.name}` : `The team ${level.name}`) : 'This task';
       const decision = await this.approvals.request({
@@ -899,10 +908,14 @@ export class Orchestrator extends EventEmitter<Events> {
       }, entry.abort.signal);
       if (!decision.approved) return false;
       entry.overBudget = false;
-      if (decision.scope === 'once') entry.ignoreBudget = true;
+      if (decision.scope === 'once') entry.waived.add(level ? level.id : 'task'); // only the level that was asked about
       else if (whole) this.store.setProjectBudget(project.id, Math.max(budget, spent) + budget);
-      else if (level) this.store.db.prepare('UPDATE org_teams SET budget = ? WHERE id = ?').run(JSON.stringify({ usd: Math.max(budget, spent) + budget }), level.id);
-      else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
+      else if (level) {
+        const raised = Math.max(budget, spent) + budget;
+        setOrgTeamBudget(this.store, level.id, raised);
+        this.store.audit({ instanceId: instance.id, runId: run.id, action: 'team budget changed', outcome: 'allowed',
+          detail: `Raised on your approval ("always"). Team ${level.name}: $${budget.toFixed(2)} to $${raised.toFixed(2)}.` });
+      } else if (entry.taskBudget !== null) entry.taskBudget = Math.max(entry.taskBudget, spent) + budget;
     }
     return true;
   }
