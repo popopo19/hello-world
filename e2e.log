@@ -1,0 +1,89 @@
+npm notice run friendship@0.1.0 test:e2e
+npm notice run npm run -s build && tsx tests/e2e/run.ts
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+  ok  the window cannot reach Node, only the typed bridge
+  ok  the app opens on the dashboard: nothing waiting, nothing running, nothing used, and no Approvals page
+  ok  example agents ship with nothing allowed
+  ok  editing an agent saves a new version
+  ok  creating an agent
+  ok  creating a project from a folder, and adding an agent
+  ok  an ungranted commit asks in the window, then goes through
+  ok  the changes tab shows the branch
+  ok  a follow-up continues the conversation, and can be stopped
+  ok  agents write in Markdown, safely
+  ok  starting fresh does not
+  ok  a failure is shown
+  ok  denying with a note reaches the agent
+  ok  per-agent permissions are saved in the Identity tab (there is no Permissions tab)
+  ok  quitting mid-run stops it cleanly, and everything is there next time
+  ok  removing an agent warns about uncommitted work, and keeps the branch
+  ok  an agent can be deleted from its row menu: right-click, ContextMenu key or Shift+F10; no ⋯ button; Escape closes; the dialog names the agent
+  ok  calling a busy agent asks in the inbox, and can wait until it is free
+  ok  the timeline shows the call, its reply and the counts
+  ok  agent chat and project calls fill the window width (1600px and 760px)
+  ok  Identity tab: view, edit on this agent only, origin notes, reset to template, template deleted, 760px
+  ok  memory can be read, edited and deleted
+  ok  work can be committed and merged
+  ok  the project doc saves, warns about a conflict, and can be committed
+  ok  a slow task notifies, and you can keep waiting
+  ok  usage is totalled, and a budget pauses work
+  ok  settings save: a key is kept secret, and a server can be added
+  ok  the library warns about what a runtime cannot do
+  ok  an agent can be deleted from the library, unless a project uses it
+  ok  an agent can be duplicated in the library
+  ok  permissions can be searched; hidden ones keep their values and are saved
+  ok  duplicate warns before dropping unsaved edits; copying over team members asks first
+  ok  a team is made from a project, then added to a new one all at once
+  ok  a team is added to a project that already has some of its agents
+  ok  a team can hold a brand-new agent that is not in the library
+  ok  a team can be duplicated: copy named "<name> copy", unsaved edits asked about first, taken name refused
+  ok  team members are independent copies: editing one never changes the library, and deleting the template keeps the team
+  ok  an agent that gave out a task hears back, and reports
+  ok  always allowing a command allows every use of that program
+  ok  YOLO mode: confirm dialog, red bar on every screen, per project, off again
+  ok  standalone agents: add from the sidebar, tasks and approvals, YOLO bar, delete
+  ok  the dashboard shows approvals from a project agent and a standalone agent, who is up, and the usage, and resolves approvals
+  ok  blank standalone agent: a clear choice in the dialog, no role, asks before acting
+  ok  extra read access: add a folder and a file, network warnings, YOLO changes nothing, missing, remove
+  ok  extra read access set to Never: an attempt to read a granted path is blocked with no prompt
+  ok  Always allow on a standalone agent makes a lasting grant, and the repeat runs without asking
+  ok  reorder agents (milestone 13): drag, keyboard, kept after a restart, bad orders refused
+  ok  reorder agents by dragging the whole row with the mouse; a click still opens it; order kept
+  ok  dragging from a button inside the open agent menu does not drag the row; agent rows have no tooltip
+  ok  task list: add, details as Markdown, edit, drag and keyboard reorder, complete, reopen, delete with confirm, empty states, narrow width
+  ok  task cards drag from anywhere on the card with the mouse: reorder, between columns, drop line shown
+  ok  task cards: the ⋯ menu (Edit, Delete) works by keyboard and is never cut off, does not start a drag; long details collapse with a chevron and Show more / Show less
+  ok  task columns: add, rename, drag the heading with the mouse and Alt+Arrows to reorder, delete moves cards to Open, 10-column cap, sideways scroll at 760 and 1600px
+  ok  task board: a long column shows 10 cards with Show more / fewer and a count, drag and keyboard moves work across the 10th place, Delete column is off for built-in columns and moves a custom column's cards to Open
+  ok  an agent adds and renames a task: the prompt shows all its text, and the card says who changed it
+  ok  Dashboard Tasks card: Open and In progress of every project with the project name, link to the project, add task, live update, 10 per column with Show more / fewer, full project error, no overflow
+  ok  ask_user: one and several questions, an own answer, skip, decline, the dashboard, and a stopped run
+  ok  appearance: System, Light and Dark apply at once and are saved
+  ok  Settings does not write back an old side panel state when the theme changes
+  ok  sidebar "New project" / "New standalone agent": the plus sits next to its label (<= 10px like other nav items, 760px and wide, light and dark); in the rail only the plus shows
+  ok  side panel collapses to a rail: icons, letter badges, click and keyboard navigation, kept after a restart, expands again (760px too)
+  ok  code blocks have a Copy button: exact text on the clipboard, "Copied" shown, no images or HTML loaded
+  ok  Ollama install dialog: version and checksum wording, cancel, then confirm with progress and done
+  ok  Ollama models: list, details, download, cancel, bad name error, delete with confirm
+  ok  import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete
+  ok  agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves
+  ok  Identity tab on a standalone agent: edit and save, and a model without tools blocks Save on Built-in
+  ok  agent header: status next to the name; cost, tokens and task-budget use on the right; n/a without a record; wraps at 760px
+  ok  Dashboard shows the local model server as running, started by the app, with a model count
+  ok  remove local models and Ollama: confirm lists what goes, then Not installed and Install returns
+  ok  Dashboard shows the local model server as Not installed, with a link to Settings
+  ok  deleting a library agent or team: dialogs say what happens with counts; agents in use are refused; project agents and team copies are untouched; origin says deleted
+  ok  with an empty library, Blank agent is preselected and the dialog is not a dead end
+  ok  project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents
+  ok  project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload
+  ok  project doc fills the window width and height and never overflows (1600px and 760px)
+  ok  new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo
+  ok  a second repository: a team on it gets the moved agent a fresh worktree there, the old branch is gone and the first repo is untouched
+  ok  library: export an agent and a team to a file, import with a preview, rename/skip on a name clash, a bad file is refused
+  ok  delete a project: Danger zone dialog lists what goes and what stays, needs the typed name, repo folder stays, back on the Dashboard
+  ok  organization teams: create, nest, collapse, rename, move (keeps folder), team doc and budget, move an agent (team, floating, back), reach selector, delete cascade dialog, empty state
+All window tests passed.

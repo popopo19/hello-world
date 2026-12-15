@@ -218,7 +218,10 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('button', { name: 'Choose folder…' }).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Add agent', exact: true }).isDisabled(), true);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  pickNext(newLoc); // a folder that is not a git repository
+  // A new, empty folder that is not a git repository (newLoc itself holds other projects' folders, which the folder rules refuse).
+  const plainFolder = path.join(dir, 'plain-not-git');
+  fs.mkdirSync(plainFolder, { recursive: true });
+  pickNext(plainFolder);
   await page.locator('.pane').getByRole('button', { name: 'Create team' }).click();
   await dialog.getByLabel('Team name').fill('Again');
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
