@@ -14,6 +14,7 @@ import { answersSchema } from '../core/questions';
 import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { ATTACH_MAX_FILES, PROVIDERS } from '../shared/types';
+import { groupInstances } from '../shared/groups';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult, ExportResult } from '../shared/api';
 
@@ -113,13 +114,23 @@ export function createHandlers(app: Orchestrator, opts: {
     fs.writeFileSync(target, file.json, { encoding: 'utf8', mode: 0o600 });
     return { saved: true, path: target };
   };
+  const cloneCount = z.number().int().min(1).max(8);
+  /** Core's clone count change (src/core/clones.ts `setCloneCount(headId, n)`, reached through the orchestrator). Throws a clear message when it refuses. */
+  const setClones = async (headId: string, n: number): Promise<void> => {
+    const fn = (app as unknown as { setCloneCount?: (id: string, n: number) => Promise<void> }).setCloneCount;
+    if (!fn) throw new Error('Clones are not available yet.');
+    await fn.call(app, headId, n);
+  };
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
-    getState: () => ({
-      templates: store.listTemplates(), teams: app.teams.list(), projects: store.listProjects(),
-      agents: store.listInstances(), approvals: app.approvals.list(), overdue: app.overdueRuns(),
-    }),
+    getState: () => {
+      const { heads, clones } = groupInstances(store.listInstances());
+      return {
+        templates: store.listTemplates(), teams: app.teams.list(), projects: store.listProjects(),
+        agents: heads, clones, approvals: app.approvals.list(), overdue: app.overdueRuns(),
+      };
+    },
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),
     updateTemplate: (id, config) => thenChanged(store.updateTemplate(str.parse(id), parseTemplate(config))),
     duplicateTemplate: (id) => thenChanged(store.duplicateTemplate(str.parse(id))),
@@ -173,8 +184,19 @@ export function createHandlers(app: Orchestrator, opts: {
       const r = z.strictObject({ projectId: str, confirm: z.literal(true) }).parse(req);
       return thenChanged(await app.deleteProject(real(r.projectId), r.confirm));
     },
-    addAgent: async (projectId, templateId, name, where) =>
-      thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where))),
+    addAgent: async (projectId, templateId, name, where, clones) => {
+      const n = cloneCount.optional().parse(clones);
+      const head = await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where));
+      if (n !== undefined && n > 1) {
+        try { await setClones(head.id, n); } catch (e) { opts.changed(); throw e; }
+      }
+      return thenChanged(head);
+    },
+    setCloneCount: async (...a) => {
+      const [id, n] = z.tuple([str.max(200), cloneCount]).parse(a);
+      await setClones(id, n);
+      thenChanged(undefined);
+    },
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
     deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
     duplicateTeam: (id) => thenChanged(app.teams.duplicate(str.parse(id))),

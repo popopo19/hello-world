@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../shared/api';
 import type { StandaloneAgent } from '../shared/types';
+import { statusCounts } from '../shared/groups';
 import { api, onEvent } from './client';
 import { Dashboard } from './components/dashboard';
 import { Home } from './components/home';
@@ -88,10 +89,11 @@ export function App() {
           <div className="side-head">Projects</div>
           {state.projects.map((p) => {
             const here = state.approvals.filter((a) => a.projectId === p.id).length +
-              state.overdue.filter((o) => state.agents.some((a) => a.id === o.instanceId && a.projectId === p.id)).length;
+              state.overdue.filter((o) => [...state.agents, ...state.clones].some((a) => a.id === o.instanceId && a.projectId === p.id)).length;
             const agents = state.agents.filter((a) => a.projectId === p.id);
-            const working = agents.filter((a) => a.status === 'running').length;
-            const waiting = agents.some((a) => a.status === 'waiting-for-approval');
+            // Every member of every group counts (a group of 4 with 2 working is 2 working agents).
+            const working = agents.reduce((n, a) => n + statusCounts(a.clones ?? [a]).working, 0);
+            const waiting = agents.some((a) => statusCounts(a.clones ?? [a]).waiting > 0);
             return (
               <Fragment key={p.id}>
                 <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>

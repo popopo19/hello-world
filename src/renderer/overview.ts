@@ -1,8 +1,11 @@
 import type { AppState } from '../shared/api';
+import { groupCount, groupState, groupWords, statusCounts } from '../shared/groups';
 import type { InstanceStatus, StandaloneAgent, UsageRow } from '../shared/types';
 
 /** What the home dashboard shows, worked out from the app's state. Pure, so it is unit tested. */
-export interface AgentUp { id: string; name: string; state: 'working' | 'waiting'; standalone: boolean; projectId: string; place: string }
+export interface AgentUp { id: string; name: string; state: 'working' | 'waiting'; standalone: boolean; projectId: string; place: string;
+  /** Set for a group of clones: the status text ("Working, 1 needs you"). Absent = the plain Working / Needs you. */
+  words?: string }
 export interface RunningProject { id: string; name: string; working: number; waiting: number }
 export interface SpendLine { key: string; label: string; cost: number; standalone: boolean }
 export interface BudgetWarning { projectId: string; name: string; spent: number; budget: number; over: boolean }
@@ -28,13 +31,17 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
   const agentsUp: AgentUp[] = [];
   const projects = new Map<string, RunningProject>();
   for (const a of state.agents) {
-    const s = upState(a.status);
-    if (!s) continue;
+    // A group of clones is one row, "Engineer (1/4)"; project counts count every member.
+    const g = a.groupStatus ?? statusCounts([a]);
+    if (g.working === 0 && g.waiting === 0) continue;
+    const s: AgentUp['state'] = groupState(a) === 'working' ? 'working' : 'waiting';
     const project = state.projects.find((p) => p.id === a.projectId);
-    agentsUp.push({ id: a.id, name: a.name, state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project' });
+    const count = groupCount(a);
+    agentsUp.push({ id: a.id, name: count ? `${a.name} ${count}` : a.name, state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words: count ? groupWords(a) : undefined });
     if (project) {
       const r = projects.get(project.id) ?? { id: project.id, name: project.name, working: 0, waiting: 0 };
-      r[s === 'working' ? 'working' : 'waiting']++;
+      r.working += g.working;
+      r.waiting += g.waiting;
       projects.set(project.id, r);
     }
   }
