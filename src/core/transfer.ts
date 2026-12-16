@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { ImportPreview, ImportResult, ImportItemPreview } from '../shared/api';
 import { CAPABILITIES, type TemplateConfig } from '../shared/types';
 import { parseTemplate } from './permissions/capabilities';
+import { isValidCloneCount } from './clones';
 import type { Store } from './store';
 import type { Teams } from './teams';
 
@@ -33,7 +34,8 @@ const fileSchema = z.discriminatedUnion('kind', [
   z.strictObject({ format: z.literal(EXPORT_FORMAT), version: z.literal(EXPORT_VERSION), kind: z.literal('agent'), agent: configSchema }),
   z.strictObject({
     format: z.literal(EXPORT_FORMAT), version: z.literal(EXPORT_VERSION), kind: z.literal('team'),
-    team: z.strictObject({ name: text(200), members: z.array(configSchema).min(1).max(MAX_IMPORT_MEMBERS) }),
+    // `clones` is checked by hand (isValidCloneCount) so a bad value gets a plain message; absent = 1.
+    team: z.strictObject({ name: text(200), members: z.array(configSchema.extend({ clones: z.unknown().optional() })).min(1).max(MAX_IMPORT_MEMBERS) }),
   }),
 ]);
 
@@ -68,7 +70,8 @@ export function readLimited(file: string): string {
   } finally { fs.closeSync(fd); }
 }
 
-type Parsed = { kind: 'agent'; config: TemplateConfig } | { kind: 'team'; teamName: string; members: TemplateConfig[] };
+type Member = TemplateConfig & { clones?: number };
+type Parsed = { kind: 'agent'; config: TemplateConfig } | { kind: 'team'; teamName: string; members: Member[] };
 interface Held { parsed: Parsed; at: number }
 
 export class Transfer {
@@ -92,7 +95,7 @@ export class Transfer {
     if (!team) throw new Error('That starter pack no longer exists.');
     this.audit('export', `starter pack: ${team.members.length} agents`);
     return {
-      json: JSON.stringify({ format: EXPORT_FORMAT, version: EXPORT_VERSION, kind: 'team', team: { name: team.name, members: team.members.map(configForExport) } }, null, 2) + '\n', name: team.name,
+      json: JSON.stringify({ format: EXPORT_FORMAT, version: EXPORT_VERSION, kind: 'team', team: { name: team.name, members: team.members.map((m) => ({ ...configForExport(m), clones: m.clones ?? 1 })) } }, null, 2) + '\n', name: team.name,
     };
   }
 
@@ -110,7 +113,10 @@ export class Transfer {
     try {
       parsed = r.data.kind === 'agent'
         ? { kind: 'agent', config: parseTemplate(r.data.agent) }
-        : { kind: 'team', teamName: r.data.team.name.trim(), members: r.data.team.members.map((m) => parseTemplate(m)) };
+        : { kind: 'team', teamName: r.data.team.name.trim(), members: r.data.team.members.map(({ clones, ...m }) => {
+          if (clones !== undefined && !isValidCloneCount(clones)) throw new Error(`the number of clones for ${m.name} must be a whole number from 1 to 1000`);
+          return { ...parseTemplate(m), ...(clones !== undefined && clones > 1 ? { clones } : {}) };
+        }) };
     } catch (e) {
       throw new Error(`That file is not a valid hello world export: ${e instanceof z.ZodError ? `${e.issues[0]?.path.join('.')}: ${e.issues[0]?.message}` : (e as Error).message}.`);
     }
@@ -123,8 +129,8 @@ export class Transfer {
     while (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
     const token = randomUUID();
     this.held.set(token, { parsed, at: now });
-    const item = (c: TemplateConfig): ImportItemPreview => ({
-      name: c.name, description: c.description, runtime: c.runtime, provider: c.provider, model: c.model,
+    const item = (c: Member): ImportItemPreview => ({
+      ...(c.clones ? { clones: c.clones } : {}), name: c.name, description: c.description, runtime: c.runtime, provider: c.provider, model: c.model,
       systemPromptLength: c.systemPrompt.length, permissions: c.permissions, budget: c.budget,
     });
     const name = parsed.kind === 'agent' ? parsed.config.name : parsed.teamName;

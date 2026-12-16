@@ -1,5 +1,5 @@
 import type { AgentInstance } from '../shared/types';
-import { MAX_CLONES, busy, clonesContext, headOf, listGroup, setCloneCount } from './clones';
+import { busy, clonesContext, headOf, listGroup, setCloneCount } from './clones';
 
 /**
  * "Clone one more" and "delete one clone" for a clone group (see clones.ts). The logic is here; the orchestrator adds the guard
@@ -47,7 +47,7 @@ export async function cloneInfo(agentId: string, guard?: CloneGuard): Promise<Cl
   const head = headOf(agentId);
   const group = listGroup(head.id);
   const isGroup = group.length > 1;
-  const reason = group.length >= MAX_CLONES ? `Group is full (${MAX_CLONES})` : guard?.(a) ?? undefined;
+  const reason = guard?.(a) ?? undefined;
   const deleteOneBlockers = isGroup ? await removalBlockers(a) : [];
   const groupBlockers = isGroup ? (await Promise.all(group.map(removalBlockers))).flat() : [];
   return {
@@ -66,7 +66,6 @@ export async function cloneOne(agentId: string, guard?: CloneGuard): Promise<{ o
   if (refusal) return { ok: false, reason: refusal };
   const head = headOf(agentId);
   const before = listGroup(head.id);
-  if (before.length >= MAX_CLONES) return { ok: false, reason: `Group is full (${MAX_CLONES})` };
   try {
     await setCloneCount(head.id, before.length + 1);
   } catch (e) {

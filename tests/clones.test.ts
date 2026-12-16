@@ -72,9 +72,9 @@ describe('clones', () => {
     expect(listGroup(s.agent.id)).toHaveLength(1);
   });
 
-  it('limits the count to 1..8', async () => {
+  it('refuses counts that are not whole numbers of 1 or more', async () => {
     const s = await world();
-    for (const n of [0, 9, 1.5, NaN]) await expect(setCloneCount(s.agent.id, n)).rejects.toThrow(/1 to 8/);
+    for (const n of [0, -1, 1001, 1.5, NaN]) await expect(setCloneCount(s.agent.id, n)).rejects.toThrow(/whole number/);
     await setCloneCount(s.agent.id, 8);
     expect(listGroup(s.agent.id)).toHaveLength(8);
   });

@@ -453,7 +453,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
 <li>The agent is an <b>independent copy</b>: name, description, instructions, runtime, model, budget and permissions are copied at that moment and nothing is read from the library afterwards. Later library edits never change it, and editing it (see <a href="#ha-identity">Identity tab</a>) never touches the library.</li>
 <li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
-<li><b>Number of clones</b>: 1 by default, up to 8. More than 1 adds the agent as a group of clones (see <a href="#ha-clones">Agent clones</a>).</li>
+<li><b>Number of clones</b>: 1 by default, no limit. More than 1 adds the agent as a group of clones (see <a href="#ha-clones">Agent clones</a>).</li>
 </ul>
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
@@ -471,6 +471,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   <li><b>Create a new agent</b>: a <b>starter-pack-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this starter pack.</li>
   <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the starter pack already has agents, a dialog <b>"Replace the agents in this starter pack?"</b> asks first, and says nothing is saved until you save the starter pack.</li>
   <li>Edit or Remove each member. Names in a starter pack must differ; a starter pack needs at least one agent and a title.</li>
+  <li><b>Number of clones</b> on each member (a whole number from 1 to 1000, default 1): adding the starter pack to a project creates that agent as a group of that many <a href="#ha-clones">clones</a>. The export file (JSON) carries the count; an older file without it imports as 1; a bad value (0, negative, not a number, over 1000) is refused with a message.</li>
   </ul></li>
 <li>Deleting a starter pack keeps the agents in your library and projects.</li>
 <li>The New project dialog can also add a starter pack on creation.</li>
@@ -534,13 +535,14 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>What it shows and edits</h3>
 <ul>
 <li><b>Instructions</b>, as saved, rendered as Markdown.</li>
-<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>, and <b>Clones</b> (how many clones the agent has, 1 to 8; see <a href="#ha-clones">Agent clones</a>).</li>
+<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>, and <b>Clones</b> (how many clones the agent has, 1 or more; see <a href="#ha-clones">Agent clones</a>).</li>
 <li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
 <li><b>Extra read access</b>: the folders and files you chose for this agent (see <a href="#ha-gate">the gate</a>).</li>
 <li>At the end, <b>Remove from project</b> (project agents): deletes the working copy; the branch is kept.</li>
 </ul>
 <h3>Saving</h3>
 <ul>
+<li><b>Renaming</b>: a new <b>Name</b> shows at once everywhere (agent list, side nav, Dashboard, headers, approvals, chat). If another agent in the project already has that name, Save is refused: "Another agent in this project is already called X." Branches and past audit entries keep the old name.</li>
 <li><b>Save</b> stores the change on this agent only, never in the library.</li>
 <li>Every agent is already its own independent copy, so there is no "first save" step and no link to the library to break.</li>
 <li>Changes take effect on the next run, <b>except permissions, which apply at once</b>, even while the agent works.</li>
@@ -574,18 +576,22 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <section id="ha-clones">
 <h2>Agent clones</h2>
-<p>A project agent can be a <b>group of clones</b>: up to 8 copies of the same agent that can work at the same time. The group shows as <b>one row</b> in the project's agent list, for example <b>Engineer (1/4) Working</b> (1 of 4 clones working).</p>
+<p>A project agent can be a <b>group of clones</b>: any number of copies of the same agent that can work at the same time. The group shows as <b>one row</b> in the project's agent list, for example <b>Engineer (1/4) Working</b> (1 of 4 clones working).</p>
 <h3>What is shared and what is separate</h3>
 <ul>
 <li><b>Separate</b>: each clone has its own memory, its own branch, its own worktree and its own history. Clones never share a worktree.</li>
 <li><b>Shared</b>: one identity (name, description, instructions, runtime, model), the same settings and permissions, and the same <b>Extra read access</b>. Editing the group in the <a href="#ha-identity">Identity tab</a> applies to every clone.</li>
+<li><b>Renaming</b>: the name is shared, so saving a new name on the head or on any clone renames the group: the head gets the name, the clones "Name 2", "Name 3"... Refused if the name or any clone name is already used by another agent.</li>
+<li><b>Starter packs</b>: each member of a starter pack has its own <b>Number of clones</b>, so adding the pack creates every agent already as a group.</li>
 <li>Click the row to <b>expand</b> it and see the clones; each one can be opened on its own.</li>
 <li>The (n/total) count shows wherever an agent's status appears.</li>
 </ul>
+<h3>Other agents calling clones</h3>
+<p>To other agents each clone is a separate agent. Calling a clone by its own name (<b>Engineer 2</b>) goes to that clone, with the usual busy rules (the user is asked before it is interrupted). Calling the group name (<b>Engineer</b>) still goes to the first idle clone, or waits for one. A clone cannot call its own group name (that is itself) but can call a sibling by name. Reach and permissions are the group's, so no clone is ever more reachable than its group.</p>
 <h3>Making clones</h3>
 <ul>
 <li>When adding an agent, set <b>Number of clones</b> in the Add agent dialog.</li>
-<li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 to 8).</li>
+<li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 or more).</li>
 <li><b>Shrinking is refused</b> if a clone that would be removed is running or has unmerged work (commits not merged, or uncommitted files). Finish or merge that work first, then shrink.</li>
 <li>Existing agents named "&lt;base&gt; &lt;number&gt;" (for example <b>Engineer 1</b> to <b>Engineer 4</b>, or <b>Phase 2</b> and <b>Phase 3</b>) are <b>merged into one group automatically</b> when they are in the same project and team and their settings are identical. Nothing is lost (memory, branch, worktree and history stay).</li>
 <li>A merge is <b>skipped</b> when any member is running or waiting for approval (it is retried at a later start), when the plain base name is already taken by another agent, or when the repository or settings differ. Those agents stay separate.</li>
@@ -599,7 +605,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Right-click menu: Clone and Delete</h3>
 <p>Right-click a project agent (or press the <b>ContextMenu</b> key or <b>Shift+F10</b> on it) to open its menu. This is in the window only: agents have no tool for it. Each use is written to the audit log.</p>
 <ul>
-<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. At 8 clones the item is off with the reason <b>Group is full (8)</b>. Standalone agents (not in a project) do not have it.</li>
+<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. The item is never off because a group is "full". Standalone agents (not in a project) do not have it.</li>
 <li><b>Delete</b> (on a clone that is not the head) deletes <b>only that clone</b>. It is <b>refused</b>, with a plain reason, if the clone is running, waiting for approval, or has unmerged commits or uncommitted changes (there is no "discard changes" option). Its worktree is removed and its branch is kept; its memory and history stay readable. The count drops (for example 1/4 becomes 1/3) and the other clones are <b>not renumbered</b>.</li>
 <li>On the head the menu shows <b>Delete group</b> and <b>Delete this clone only</b>. <b>Delete this clone only</b> removes the head: the lowest-numbered remaining clone becomes the head, takes the head's name and the group's shared settings, permissions, reach and extra read access. It is offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its <b>own</b> memory and history, the old head's remain readable under the deleted agent, and its branch is kept.</li>
 <li><b>Delete group</b> removes the whole group, head included, and the dialog says how many worktrees go. It is <b>refused</b> (nothing is deleted) if <b>any</b> clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them. There is no "discard changes" option.</li>
@@ -984,7 +990,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
 <h3>The tools</h3>
 <ul>
-<li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown.</li>
+<li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown. <b>Every clone is its own entry</b> ("Engineer 2") with its own busy state, and a clone sees its sibling clones (not itself); a clone is reachable exactly when its group is. A name that fits two agents is refused rather than guessed; <b>Team/Name</b> says which.</li>
 <li><b>Message other agents</b> (<code>ask_agent</code>): sends a question and <b>waits</b> for the reply.</li>
 <li><b>Give other agents tasks</b> (<code>assign_task</code>): returns a task id at once; the work runs in the background and the result is sent back when it ends.</li>
 <li><b>Check on tasks</b> (<code>get_task_status</code>): only for tasks that agent assigned.</li>
