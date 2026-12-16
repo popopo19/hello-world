@@ -14,7 +14,10 @@ export interface AppState {
   templates: AgentTemplate[];
   teams: Team[];
   projects: Project[];
+  /** Project agents, one per group: heads only (cloneCount, groupStatus and clones are set on each). Clones are in `clones`. */
   agents: AgentInstance[];
+  /** The clones (index 2 and up) of every head in `agents`, as full agents so they can be opened. */
+  clones: AgentInstance[];
   approvals: ApprovalRequest[];
   /** Runs taking longer than expected. */
   overdue: { runId: string; instanceId: string }[];
@@ -42,7 +45,9 @@ export interface Api {
   /** Runs git init if needed and commits the folder's files (skipping secret-looking ones). confirm must be true: the window asks first. */
   createProjectFromPlainFolder(name: string, folder: string, confirm: true, rootTeamName?: string): StartedProject;
   /** where: a team of the project, or floating with its own folder (repoPath from pickTeamFolder). Absent = the first top-level team; a project with no teams then refuses ("no teams yet"). */
-  addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere): AgentInstance;
+  addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere, clones?: number): AgentInstance;
+  /** Makes the group of a project agent n agents big (1..8). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
+  setCloneCount(agentId: string, n: number): void;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;

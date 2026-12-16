@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { groupCount, groupState, groupWords } from '../../shared/groups';
+import { CloneSettings } from './clones-field';
 import type { AgentWhere, AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project } from '../../shared/types';
 import { api } from '../client';
@@ -38,7 +40,8 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const [hintTeam, setHintTeam] = useState<string | null>(null);
   useEffect(() => { if (hintTeam && selected !== `team:${hintTeam}`) setHintTeam(null); }, [selected]);
   const teamGone = (id: string, skip?: string[]) => { setSelected((s) => (s === `team:${id}` ? undefined : s)); if (skip) setSkipped(skip); };
-  const agent = isView(sel) || sel?.startsWith('team:') ? undefined : agents.find((a) => a.id === sel) ?? agents[0];
+  const agent = isView(sel) || sel?.startsWith('team:') ? undefined : agents.find((a) => a.id === sel) ?? state.clones.find((a) => a.id === sel && a.projectId === project.id) ?? agents[0];
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [movingAgent, setMovingAgent] = useState<AgentInstance | null>(null);
   const [addOpts, setAddOpts] = useState<{ tab?: AddTab; teamId?: string; parentId?: string }>({});
@@ -53,15 +56,30 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       drop: () => { if (reorder.dragId && ids.includes(reorder.dragId) && reorder.over && ids.includes(reorder.over.id)) reorder.drop(ids); else reorder.endDrag(); },
     };
   };
+  const isGroup = (a: AgentInstance) => (a.cloneCount ?? 1) > 1;
   const row = (a: AgentInstance, group: Reorder<AgentInstance> = reorder) => (
-    <ReorderRow key={a.id} r={group} agent={a}>
-      <button className="item" aria-current={a.id === agent?.id} onClick={() => setSelected(a.id)}
-        aria-haspopup="menu" aria-expanded={menuFor === a.id}              onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
+    <Fragment key={a.id}>
+    <ReorderRow r={group} agent={a}>
+      <button className="item" aria-current={a.id === agent?.id || a.id === agent?.cloneOf}
+        {...(isGroup(a) ? { 'aria-expanded': expanded.has(a.id), 'aria-controls': `clones-${a.id}` } : {})}
+        onClick={() => { setSelected(a.id); if (isGroup(a)) setExpanded((s) => { const n = new Set(s); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); return n; }); }}
+        aria-haspopup="menu"
+        onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
         onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
-        <span className="row"><b className="clip agent-name">{a.name}</b><Status agent={a} /></span>
+        <span className="row"><b className="clip agent-name">{a.name}{groupCount(a) && <span className="count"> {groupCount(a)}</span>}</b><Status agent={a} /></span>
       </button>
       <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} onMove={() => { setMenuFor(null); setMovingAgent(a); }} />
     </ReorderRow>
+    {isGroup(a) && expanded.has(a.id) && (
+      <ul className="clone-list" id={`clones-${a.id}`} aria-label={`${a.name} clones`}>
+        {(a.clones ?? []).map((c) => (
+          <li key={c.id}><button className="item clone" aria-current={c.id === agent?.id} onClick={() => setSelected(c.id)}>
+            <span className="row"><b className="clip agent-name">{c.index === 1 ? a.name : c.name}</b><span className="status" data-status={c.status}>{STATUS[c.status]}</span></span>
+          </button></li>
+        ))}
+      </ul>
+    )}
+    </Fragment>
   );
   const toggle = (id: string) => setCollapsed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const group = (teamId: string | null, depth: number) => {
@@ -144,8 +162,11 @@ function AgentMenu({ agent, open, setOpen, onDelete, onMove }: { agent: AgentIns
   );
 }
 
+/** A group's status ("Working", "Working, 1 needs you") with the dot of its busiest member; a normal agent shows its own status. */
 function Status({ agent }: { agent: AgentInstance }) {
-  return <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span>;
+  if (!agent.groupStatus || agent.groupStatus.total < 2) return <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span>;
+  const s = groupState(agent);
+  return <span className="status" data-status={s === 'working' ? 'running' : s === 'waiting' ? 'waiting-for-approval' : 'idle'}>{groupWords(agent)}</span>;
 }
 
 type AddTab = 'agent' | 'team' | 'new';
@@ -203,21 +224,28 @@ function AddAgent(props: AddProps) {
   const [name, setName] = useState(templates[0]?.name ?? '');
   const { busy, act } = useAction();
   const place = usePlace(props.project.id, props.teamId);
+  const [clones, setClones] = useState('1');
+  const n = Number(clones);
+  const clonesOk = Number.isInteger(n) && n >= 1 && n <= 8;
   return (
     <>
       {templates.length === 0 ? <>
         <p>Your library is empty. Create an agent there first.</p>
         <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
       </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined))); }}>
+        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined, n))); }}>
           <label className="field"><span>Agent</span>
             <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
           <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span>Number of clones</span>
+            <input type="number" min={1} max={8} step={1} value={clones} onChange={(e) => setClones(e.target.value)} />
+          </label>
+          <small className="hint">1 to 8. Each clone has its own memory, branch and worktree; settings are shared.</small>
           {place.field}
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where}>Add agent</button></div>
+          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where || !clonesOk}>Add agent</button></div>
         </form>
       )}
     </>
@@ -261,11 +289,15 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
   const template = agent.templateConfig;
   const teams = useOrgTeams(project.id) ?? [];
   const [moving, setMoving] = useState(false);
+  const head = state.agents.find((a) => a.id === agent.cloneOf) ?? agent;
+  const isClone = head.id !== agent.id;
   return (
     <section className="pane agent">
       <header>
         <div className="agent-head">
-          <div className="row"><h2 className="clip">{agent.name}</h2><Status agent={agent} /></div>
+          <div className="row"><h2 className="clip">{agent.name}{!isClone && groupCount(agent) && <span className="count"> {groupCount(agent)}</span>}</h2>
+            {isClone ? <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span> : <Status agent={agent} />}</div>
+          {isClone && <small className="clip">clone {agent.cloneIndex} of {head.cloneCount} · {head.name}</small>}
           <AgentUsageBar agentId={agent.id} status={agent.status} />
         </div>
         <div className="row"><small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}{agent.teamId ? `, team ${teams.find((t) => t.id === agent.teamId)?.name ?? ''}` : ', floating'}</small>
@@ -284,7 +316,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
-      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<RemoveSection agent={agent} />} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<><CloneSettings agent={agent} head={head} /><RemoveSection agent={agent} /></>} />}
     </section>
   );
 }

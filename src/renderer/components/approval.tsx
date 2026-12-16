@@ -124,7 +124,7 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
 export function ApprovalList({ state, standalone, open, openStandalone }: { state: AppState; standalone: StandaloneAgent[]; open: (agent: AgentInstance) => void; openStandalone: (agent: StandaloneAgent) => void }) {
   /** Where an agent lives: its project, or "Standalone agent". open opens it. */
   const where = (instanceId: string, projectId: string) => {
-    const agent = state.agents.find((a) => a.id === instanceId);
+    const agent = state.agents.find((a) => a.id === instanceId) ?? state.clones.find((a) => a.id === instanceId);
     if (agent) return { agent, place: state.projects.find((p) => p.id === (agent.projectId || projectId))?.name, go: () => open(agent) };
     const solo = standalone.find((a) => a.id === instanceId);
     if (solo) return { agent: asInstance(solo), place: 'Standalone agent', go: () => openStandalone(solo) };
