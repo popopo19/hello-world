@@ -32,6 +32,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const [adding, setAdding] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<AgentInstance | null>(null);
+  const [removingOne, setRemovingOne] = useState<{ id: string; name: string } | null>(null);
   const orgTeams = useOrgTeams(project.id);
   const teams = orgTeams ?? [];
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
@@ -69,14 +70,20 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
         <span className="row"><b className="clip agent-name">{a.name}{groupCount(a) && <span className="count"> {groupCount(a)}</span>}</b><Status agent={a} /></span>
       </button>
-      <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }} onMove={() => { setMenuFor(null); setMovingAgent(a); }} />
+      <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }}
+        onDeleteOne={() => { setMenuFor(null); setRemovingOne({ id: a.id, name: a.name }); }} onMove={() => { setMenuFor(null); setMovingAgent(a); }} />
     </ReorderRow>
     {isGroup(a) && expanded.has(a.id) && (
       <ul className="clone-list" id={`clones-${a.id}`} aria-label={`${a.name} clones`}>
         {(a.clones ?? []).map((c) => (
-          <li key={c.id}><button className="item clone" aria-current={c.id === agent?.id} onClick={() => setSelected(c.id)}>
+          <li key={c.id}><button className="item clone" aria-current={c.id === agent?.id} onClick={() => setSelected(c.id)}
+            {...(c.id !== a.id ? { 'aria-haspopup': 'menu' as const,
+              onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(c.id); } },
+              onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setMenuFor(c.id); } } : {})}>
             <span className="row"><b className="clip agent-name">{c.index === 1 ? a.name : c.name}</b><span className="status" data-status={c.status}>{STATUS[c.status]}</span></span>
-          </button></li>
+          </button>
+          {c.id !== a.id && <AgentMenu isClone agent={c} open={menuFor === c.id} setOpen={(o) => setMenuFor(o ? c.id : null)} onDelete={() => undefined}
+            onDeleteOne={() => { setMenuFor(null); setRemovingOne({ id: c.id, name: c.name }); }} />}</li>
         ))}
       </ul>
     )}
@@ -112,6 +119,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           {noTeamAgents.length > 0 && <><div className="team-row no-team" style={{ paddingLeft: 10 }}><small>No team</small></div>{group(null, 1)}</>}
         </div> : reorder.items.map((a) => row(a))}
         <ReorderStatus r={reorder} />
+        {removingOne && <RemoveClone clone={removingOne} onClose={() => setRemovingOne(null)} />}
         {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
         {movingAgent && <MoveAgent agent={movingAgent} teams={teams} onClose={() => setMovingAgent(null)} />}
         <button className="nav quiet" onClick={() => { setAddOpts({}); setAdding(true); }}>+ Add agent/team</button>
@@ -139,9 +147,34 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
 }
 
 /** The row menu with one item, Delete. Opened by right-click, or the ContextMenu key / Shift+F10 on the focused row. Escape or a click elsewhere closes it. */
-function AgentMenu({ agent, open, setOpen, onDelete, onMove }: { agent: AgentInstance; open: boolean; setOpen: (o: boolean) => void; onDelete: () => void; onMove: () => void }) {
+interface CloneInfoView { standalone: boolean; groupSize: number; isGroup: boolean; isHead: boolean; canClone: boolean; cloneDisabledReason?: string; canDeleteOne: boolean; deleteOneBlockers: string[]; groupBlockers: string[]; groupCloneCount: number }
+// The clone API is added by another change; read it through a typed view until src/shared/api.ts has it.
+const cloneApi = api as unknown as {
+  cloneInfo(id: string): Promise<CloneInfoView>;
+  cloneAgent(id: string): Promise<{ ok: true; cloneId: string } | { ok: false; reason: string }>;
+  deleteClone(id: string): Promise<{ ok: true } | { ok: false; reasons: string[] }>;
+};
+
+function AgentMenu({ agent, open, setOpen, onDelete, onDeleteOne, onMove, isClone }: { agent: { id: string; name: string; status: AgentInstance['status'] }; open: boolean; setOpen: (o: boolean) => void; onDelete: () => void; onDeleteOne: () => void; onMove?: () => void; isClone?: boolean }) {
   const wrap = useRef<HTMLDivElement>(null);
   const idle = agent.status === 'idle';
+  const { busy, act } = useAction();
+  const [info, setInfo] = useState<CloneInfoView | null>(null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    setProblem('');
+    let live = true;
+    cloneApi.cloneInfo(agent.id).then((i) => { if (live) setInfo(i); }, () => { if (live) setInfo(null); });
+    return () => { live = false; };
+  }, [open, agent.id]);
+  const clonable = !!info?.canClone && !busy;
+  const cloneReason = info ? (info.canClone ? '' : info.cloneDisabledReason ?? 'Cannot clone this agent.') : 'Checking…';
+  const doClone = () => void act(async () => {
+    const r = await cloneApi.cloneAgent(agent.id);
+    if (r.ok) setOpen(false); else setProblem(r.reason);
+  });
+  const head = !isClone && !!info?.isGroup;
   const backToRow = () => wrap.current?.parentElement?.querySelector<HTMLElement>('.item')?.focus();
   useEffect(() => {
     if (!open) return;
@@ -154,9 +187,20 @@ function AgentMenu({ agent, open, setOpen, onDelete, onMove }: { agent: AgentIns
     <div className="agent-menu" ref={wrap} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false); backToRow(); } }}>
       {open && (
         <div role="menu" aria-label={`${agent.name} actions`} className="menu-pop">
-          <button role="menuitem" type="button" aria-disabled={!idle} onClick={() => { if (idle) onMove(); }}>Move to team</button>
-          <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
-            onClick={() => { if (idle) onDelete(); }}>Delete</button>
+          <button role="menuitem" type="button" aria-label={`Clone ${agent.name}`} aria-disabled={!clonable} title={cloneReason || undefined}
+            onClick={() => { if (clonable) doClone(); }}>Clone</button>
+          {cloneReason && <small>{cloneReason}</small>}
+          {problem && <small role="alert">{problem}</small>}
+          {onMove && <button role="menuitem" type="button" aria-disabled={!idle} onClick={() => { if (idle) onMove(); }}>Move to team</button>}
+          {isClone ? (
+            <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
+              onClick={() => { if (idle) onDeleteOne(); }}>Delete</button>
+          ) : <>
+            <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
+              onClick={() => { if (idle) onDelete(); }}>{head ? 'Delete group' : 'Delete'}</button>
+            {head && info?.canDeleteOne && <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
+              onClick={() => { if (idle) onDeleteOne(); }}>Delete this clone only</button>}
+          </>}
           {!idle && <small>Stop this agent before moving or deleting it.</small>}
         </div>
       )}
@@ -376,13 +420,41 @@ function RemoveSection({ agent }: { agent: AgentInstance }) {
   );
 }
 
+/** Deletes one clone of a group: its worktree goes, its branch is kept. Reasons it was refused are listed plainly. */
+function RemoveClone({ clone, onClose }: { clone: { id: string; name: string }; onClose: () => void }) {
+  const { busy, act } = useAction();
+  const [uncommitted, setUncommitted] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<string[]>([]);
+  useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(clone.id)).uncommitted)); }, []);
+  return (
+    <Dialog title={`Remove ${clone.name}?`} onClose={onClose}>
+      <p>This deletes only this clone's working copy and takes it out of the group. Its branch is kept. The other clones stay.</p>
+      {uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
+      {reasons.length > 0 && <><p className="warn">It could not be removed:</p><ul>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
+      <div className="actions">
+        <button onClick={onClose}>Cancel</button>
+        <button className="danger" disabled={busy || uncommitted === null}
+          onClick={() => act(async () => { const r = await cloneApi.deleteClone(clone.id); if (r.ok) onClose(); else setReasons(r.reasons); })}>
+          {uncommitted ? 'Discard changes and remove clone' : 'Remove clone'}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 function RemoveAgent({ agent, onClose }: { agent: AgentInstance; onClose: () => void }) {
   const { busy, act } = useAction();
   const [uncommitted, setUncommitted] = useState<string | null>(null);
+  const [info, setInfo] = useState<CloneInfoView | null>(null);
   useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(agent.id)).uncommitted)); }, []);
+  useEffect(() => { cloneApi.cloneInfo(agent.id).then(setInfo, () => undefined); }, []);
+  const group = !!info?.isGroup && info.isHead;
   return (
     <Dialog title={`Remove ${agent.name}?`} onClose={onClose}>
-      <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>
+      {group
+        ? <p>This deletes the whole group: all {info!.groupCloneCount} clones of {agent.name}. Each clone's working copy goes and the group leaves the project. Their branches are kept.</p>
+        : <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>}
+      {group && info!.groupBlockers.length > 0 && <><p className="warn">This cannot go ahead yet:</p><ul>{info!.groupBlockers.map((b, i) => <li key={i}>{b}</li>)}</ul></>}
       {uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
