@@ -28,7 +28,7 @@ import type { RuntimeAdapter, RuntimeFactory } from './runtime/types';
 import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
-import { OrgTeams } from './org-teams';
+import { OrgTeams, MoveNeedsConfirmation } from './org-teams';
 import { buildDocContext } from './context/team-docs';
 import { type BudgetLevel, NEAR_BUDGET, type TeamUsage, orgTeamSpentUsd, orgTeamUsage, projectUsageByTeam, setOrgTeamBudget, setOrgTeamDoc, teamBudgetLevels } from './team-budget';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
@@ -135,7 +135,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
     this.orgTeams = new OrgTeams(this.store, {
-      removeAgent: (id) => this.deleteAgent(id, { discardUncommitted: true }),
+      removeAgent: (id) => this.removeSingleAgent(id, { discardUncommitted: true }),
       isBusy: (id) => this.isBusy(id),
       inspectRepo: (p, branch) => this.inspectTeamRepo(p, branch),
       assessMove: (id) => this.assessMove(id),
@@ -494,16 +494,37 @@ export class Orchestrator extends EventEmitter<Events> {
    * unmerged commits or uncommitted files it throws MoveNeedsConfirmation (with `.loss`) unless `confirmLoss` is true.
    */
   async moveAgentToTeam(req: { instanceId: string; teamId: string | null; repoPath?: string; confirmLoss?: true }): Promise<AgentInstance> {
-    this.projectAgent(req.instanceId);
-    this.refuseIfRunning([req.instanceId], 'moving it');
-    await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath, { confirmLoss: req.confirmLoss === true });
-    this.changed();
+    const inst = this.projectAgent(req.instanceId);
+    if (inst.cloneOf) throw new Error(`${inst.name} is a clone: move the whole group from its head.`);
+    const clones = listGroup(req.instanceId).slice(1);
+    this.refuseIfRunning([req.instanceId, ...clones.map((c) => c.id)], 'moving it');
+    if (clones.length && req.confirmLoss !== true) {
+      const loss = await this.cloneLoss(clones);
+      if (loss.ahead || loss.dirty) throw new MoveNeedsConfirmation(`${inst.name}'s clones`, loss);
+    }
+    try {
+      await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath, { confirmLoss: req.confirmLoss === true });
+      const head = this.store.getInstance(req.instanceId);
+      if (clones.length && head.worktreePath !== inst.worktreePath) {
+        const view = this.store.repoFor(head);
+        const to = head.teamId ? { teamId: head.teamId, repoPath: null, defaultBranch: null } : { teamId: null, repoPath: view.repoPath, defaultBranch: view.defaultBranch };
+        for (const c of clones) await this.relocateAgent(c.id, to, { ahead: 0, dirty: false });
+        this.store.syncGroup(req.instanceId);
+      }
+    } finally { this.changed(); }
     return this.store.getInstance(req.instanceId);
   }
-  /** Read-only: what moving this agent would discard (for the confirmation). */
-  previewMoveAgent(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
+  private async cloneLoss(clones: AgentInstance[]): Promise<{ ahead: number; dirty: boolean }> {
+    let ahead = 0, dirty = false;
+    for (const c of clones) { const l = await this.assessMove(c.id); ahead += l.ahead; dirty ||= l.dirty; }
+    return { ahead, dirty };
+  }
+  /** Read-only: what moving this agent (and its clones) would discard (for the confirmation). */
+  async previewMoveAgent(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
     this.projectAgent(instanceId);
-    return this.orgTeams.previewMoveAgent(instanceId);
+    const own = await this.orgTeams.previewMoveAgent(instanceId);
+    const c = await this.cloneLoss(listGroup(instanceId).slice(1));
+    return { ahead: own.ahead + c.ahead, dirty: own.dirty || c.dirty };
   }
   private async assessMove(instanceId: string): Promise<{ ahead: number; dirty: boolean }> {
     const loss = await this.assessTracked(instanceId);
@@ -554,7 +575,32 @@ export class Orchestrator extends EventEmitter<Events> {
     if (note.length) this.store.audit({ instanceId, runId: null, action: 'agent moved: cleanup skipped', outcome: 'allowed', detail: note.join('; ') });
   }
 
+  /**
+   * Deleting a group head deletes the whole group (refused while any member runs, or, unless the user chose to discard, while one holds
+   * unmerged work: the same checks as shrinking). A single clone cannot be deleted: change the group's size from its head.
+   */
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
+    const instance = this.projectAgent(instanceId);
+    if (instance.cloneOf) throw new Error(`${instance.name} is a clone: shrink the group instead (set the number of agents on its head).`);
+    const clones = listGroup(instanceId).slice(1);
+    if (clones.length) {
+      if (this.active.has(instanceId)) throw new Error('Stop this agent before deleting it.');
+      this.refuseIfRunning(clones.map((c) => c.id), 'deleting the group');
+      if (opts.discardUncommitted) {
+        const view = this.store.repoFor(instance);
+        for (const c of [...clones].reverse()) {
+          await this.workspaces.remove(view, c, { discardUncommitted: true });
+          this.store.deleteInstance(c.id);
+          this.attachments.discardAgent(c.id);
+          this.emit('free', c.id);
+        }
+      } else await setCloneCount(instanceId, 1); // refuses, removing nothing, if a clone has unmerged work
+    }
+    await this.removeSingleAgent(instanceId, opts);
+  }
+
+  /** Removes exactly this agent (no group handling). Team deletion removes every member this way, one by one. */
+  private async removeSingleAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
     if (this.active.has(instanceId)) throw new Error('Stop this agent before deleting it.');
     const instance = this.projectAgent(instanceId);
     // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
@@ -821,9 +867,12 @@ export class Orchestrator extends EventEmitter<Events> {
    * (first in first out) and `startRun` happens when one frees; abort the signal to give up. To address one clone, call startRun with its own id.
    * Waiting is not kept across an app restart.
    */
-  async sendToGroup(headId: string, input: string, signal: AbortSignal = this.closing, attachmentIds: string[] = []): Promise<{ run: Run; finished: Promise<Run> }> {
+  async sendToGroup(headId: string, input: string, signal: AbortSignal = this.closing, attachmentIds: string[] = [], expectedMs?: number): Promise<{ run: Run; finished: Promise<Run> }> {
     const { clone, release } = await this.calls.claimClone(headId, signal);
-    try { return this.startRun(clone.id, input, undefined, undefined, attachmentIds); } finally { release(); }
+    try {
+      this.attachments.reassign(headId, clone.id, attachmentIds);
+      return await this.startRun(clone.id, input, undefined, expectedMs, attachmentIds);
+    } finally { release(); }
   }
 
   /** Runs a call from another agent, pausing whatever the agent is doing if interrupt is set. */

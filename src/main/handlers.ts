@@ -181,7 +181,12 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     addAgent: async (projectId, templateId, name, where, clones) => {
       const n = cloneCount.optional().parse(clones);
-      return thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where), n));
+      try {
+        return thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where), n));
+      } catch (e) {
+        opts.changed(); // the head (and some clones) may already exist when growing the group fails partway
+        throw e;
+      }
     },
     setCloneCount: async (...a) => {
       const [id, n] = z.tuple([str.max(200), cloneCount]).parse(a);
@@ -233,7 +238,7 @@ export function createHandlers(app: Orchestrator, opts: {
       // A group head (with clones) hands the message to its first idle clone; a clone or a single agent runs it itself.
       const agentId = str.parse(id);
       if (!resume && store.headIdOf(agentId) === agentId && app.clones.listGroup(agentId).length > 1) {
-        return (await app.sendToGroup(agentId, str.parse(input.trim()), undefined, attached)).run;
+        return (await app.sendToGroup(agentId, str.parse(input.trim()), undefined, attached, expected && expected * 60_000)).run;
       }
       return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000, attached).run;
     },
