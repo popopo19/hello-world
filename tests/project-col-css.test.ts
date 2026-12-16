@@ -13,6 +13,16 @@ describe('project agent column keeps its header visible', () => {
     expect(rule('.list.project-col')).toMatch(/overflow:\s*hidden/);
     expect(rule('.project-col-head')).toMatch(/flex:\s*none/);
   });
+  it('a tall header scrolls instead of squeezing the agent list', () => {
+    const h = rule('.project-col-head');
+    expect(h).toMatch(/max-height:\s*40%/);
+    expect(h).toMatch(/overflow:\s*auto/);
+  });
+  it('the repo path under the name keeps the name\'s left padding without doubling the bottom', () => {
+    const s = rule('.project-col-head > small');
+    expect(s).toMatch(/padding:\s*0 10px\s*;/);
+    expect(s).toMatch(/flex:\s*none/);
+  });
   it('the agent list area is the scroller and can shrink', () => {
     const b = rule('.project-col-body');
     expect(b).toMatch(/min-height:\s*0/);
