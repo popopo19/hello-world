@@ -319,6 +319,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><a href="#ha-agents-teams">Adding agents and starter packs to a project</a></li>
 <li><a href="#ha-library">Library and templates</a></li>
 <li><a href="#ha-identity">The Identity tab</a></li>
+<li><a href="#ha-clones">Agent clones</a></li>
 <li><a href="#ha-header">The agent header: status and usage</a></li>
 <li><a href="#ha-runs">Runs and approvals</a></li>
 <li><a href="#ha-gate">The permission gate</a></li>
@@ -452,6 +453,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
 <li>The agent is an <b>independent copy</b>: name, description, instructions, runtime, model, budget and permissions are copied at that moment and nothing is read from the library afterwards. Later library edits never change it, and editing it (see <a href="#ha-identity">Identity tab</a>) never touches the library.</li>
 <li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
+<li><b>Number of clones</b>: 1 by default, up to 8. More than 1 adds the agent as a group of clones (see <a href="#ha-clones">Agent clones</a>).</li>
 </ul>
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
@@ -532,7 +534,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>What it shows and edits</h3>
 <ul>
 <li><b>Instructions</b>, as saved, rendered as Markdown.</li>
-<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>.</li>
+<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>, and <b>Clones</b> (how many clones the agent has, 1 to 8; see <a href="#ha-clones">Agent clones</a>).</li>
 <li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
 <li><b>Extra read access</b>: the folders and files you chose for this agent (see <a href="#ha-gate">the gate</a>).</li>
 <li>At the end, <b>Remove from project</b> (project agents): deletes the working copy; the branch is kept.</li>
@@ -567,6 +569,49 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Editing identity exists only as a window call. No agent tool can change an agent's own identity or permissions.</li>
 <li>YOLO has no effect on it. Edits go in the audit log (instructions are logged by length only).</li>
+</ul>
+</section>
+
+<section id="ha-clones">
+<h2>Agent clones</h2>
+<p>A project agent can be a <b>group of clones</b>: up to 8 copies of the same agent that can work at the same time. The group shows as <b>one row</b> in the project's agent list, for example <b>Engineer (1/4) Working</b> (1 of 4 clones working).</p>
+<h3>What is shared and what is separate</h3>
+<ul>
+<li><b>Separate</b>: each clone has its own memory, its own branch, its own worktree and its own history. Clones never share a worktree.</li>
+<li><b>Shared</b>: one identity (name, description, instructions, runtime, model), the same settings and permissions, and the same <b>Extra read access</b>. Editing the group in the <a href="#ha-identity">Identity tab</a> applies to every clone.</li>
+<li>Click the row to <b>expand</b> it and see the clones; each one can be opened on its own.</li>
+<li>The (n/total) count shows wherever an agent's status appears.</li>
+</ul>
+<h3>Making clones</h3>
+<ul>
+<li>When adding an agent, set <b>Number of clones</b> in the Add agent dialog.</li>
+<li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 to 8).</li>
+<li><b>Shrinking is refused</b> if a clone that would be removed is running or has unmerged work (commits not merged, or uncommitted files). Finish or merge that work first, then shrink.</li>
+<li>Existing agents named "&lt;base&gt; &lt;number&gt;" (for example <b>Engineer 1</b> to <b>Engineer 4</b>, or <b>Phase 2</b> and <b>Phase 3</b>) are <b>merged into one group automatically</b> when they are in the same project and team and their settings are identical. Nothing is lost (memory, branch, worktree and history stay).</li>
+<li>A merge is <b>skipped</b> when any member is running or waiting for approval (it is retried at a later start), when the plain base name is already taken by another agent, or when the repository or settings differ. Those agents stay separate.</li>
+</ul>
+<h3>Deleting and moving</h3>
+<ul>
+<li>Deleting or moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
+<li>Deleting a single clone is <b>refused</b>; shrink the group instead.</li>
+<li>Deleting is <b>refused</b> if any clone is running or has unmerged work.</li>
+</ul>
+<h3>Routing: which clone gets the work</h3>
+<ul>
+<li>A task or question sent to the group goes to the <b>first idle clone</b>.</li>
+<li>If all clones are busy, it <b>waits</b> for one to be free. Waiting does <b>not</b> count toward the call timeout.</li>
+<li>A message sent from the group row (the head, clone 1) goes to the <b>first idle clone</b>, which may not be clone 1.</li>
+<li>If you open a specific clone's own chat, the message goes to <b>that clone</b>, whether or not others are idle.</li>
+</ul>
+<h3>Status when clones differ</h3>
+<ul>
+<li>The row shows the number working out of the total, then any other state: for example <b>(1/4) Working, 1 needs you</b>.</li>
+<li>Expand the row to see each clone's own status.</li>
+</ul>
+<h3>Budgets</h3>
+<ul>
+<li>Each clone gets the agent's task budget (it is not split between them).</li>
+<li>Project and team roll-ups are unchanged: they add up the spending of all clones.</li>
 </ul>
 </section>
 
@@ -933,6 +978,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>No loops: calling an agent that is already waiting on work that led to you is refused, and so is a deadlock.</li>
 <li>Calls can be nested only a limited number of times (4 by default).</li>
 <li>An ask that gets no answer within 30 minutes (default) is stopped. Time spent waiting for you does not count.</li>
+<li><b>Calling a group of clones</b> goes to its first idle clone; if all are busy it waits for one, and that wait does not count toward the 30 minutes (see <a href="#ha-clones">Agent clones</a>).</li>
 <li><b>If the other agent is busy</b>: you get an interrupt approval. <b>Deny</b>, <b>Wait until free</b> (queued) or <b>Interrupt now</b> (it is paused, answers, then carries on).</li>
 <li><b>Talking too much</b>: past 30 messages or 500,000 tokens in an hour (defaults) a communication approval asks whether to continue; "Double its limit" raises that agent's limit.</li>
 <li>A task is not finished until the work the agent handed on has finished too.</li>
@@ -1280,6 +1326,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>At the budget, the project's agents <b>pause and ask you</b> (a budget prompt that YOLO never answers). The buttons are <b>Stop</b>, <b>Continue without a limit</b> (for that task only) and <b>Raise the budget</b> (adds the same amount again on top of what is spent).</li>
 <li><b>Task budget</b>: a per-task dollar limit, set per agent (in the agent's budget) or as a default in Settings ("Task budget, in dollars"). It asks the same way.</li>
 <li>Standalone agents have no project budget. The task budget still applies to them.</li>
+<li><b>Clones</b>: each clone has the agent's task budget; project and team totals add all clones together (see <a href="#ha-clones">Agent clones</a>).</li>
 </ul>
 <h3>The cost rule</h3>
 <ul>
