@@ -509,6 +509,8 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .agent-name .count { color: var(--soft); font-variant-numeric: tabular-nums; }
 .clone-list { list-style: none; margin: 0 0 2px 14px; padding: 0 0 0 6px; border-left: 1px solid var(--line); }
 .clone-list .item { padding: 5px 8px; }
+.clone-list > li { position: relative; }
+.clone-list .agent-menu { left: 0; }
 .team-row.no-team { padding-top: 6px; opacity: .7; }
 .team-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .team-list .item { border: 1px solid var(--line); }
