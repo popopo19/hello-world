@@ -86,13 +86,14 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
 }
 
 /** Asks for the folder with the native picker; only a git folder with commits can be a team's. */
-export function FolderField({ pick, onPick, label = 'Folder' }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string }) {
+export function FolderField({ pick, onPick, label = 'Folder', willInit = false }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string; willInit?: boolean }) {
   const { busy, act } = useAction();
   return (
     <div className="field"><span>{label}</span>
       <div className="row"><code className="clip">{pick ? folderOf(pick) : 'None chosen'}</code>
         <button type="button" disabled={busy} onClick={() => act(async () => { const r = await api.pickTeamFolder(); if (r) onPick(r); })}>Choose folder…</button></div>
-      {pick?.kind === 'plain' && <small role="alert" className="warn">That folder is not a git repository with commits. Set it up with git first, or choose another folder.</small>}
+      {pick?.kind === 'plain' && !pick.hasGit && willInit && <small role="note" className="hint">This folder is not a git repository. When you create the team, hello world will run "git init" in it and make an empty first commit (your files are not committed).</small>}
+      {pick?.kind === 'plain' && (pick.hasGit || !willInit) && <small role="alert" className="warn">That folder is not a git repository with commits. Set it up with git first, or choose another folder.</small>}
     </div>
   );
 }
@@ -114,12 +115,14 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
     : { kind: 'repo', repo: { path: project.repoPath, branches: [project.defaultBranch], current: project.defaultBranch } };
   const shown = pick ?? own;
   const repo = shown?.kind === 'repo' ? shown.repo : null;
+  // A folder that is not a git repository: the app runs git init when the team is created.
+  const plainPath = shown?.kind === 'plain' && !shown.hasGit ? shown.path : null;
   const branchNow = branch || repo?.current || '';
   const choose = (p: FolderPick) => { setPick(p); setProblem(''); if (p.kind === 'repo') setBranch(p.repo.branches.find((b) => b === 'main' || b === 'master') ?? p.repo.current); };
   const submit = async () => {
-    if (!repo) return;
+    if (!repo && !plainPath) return;
     setBusy(true); setProblem('');
-    try { onCreated(await api.createOrgTeam({ projectId: project.id, parentTeamId: parent || null, name, repoPath: repo.path, defaultBranch: branchNow })); }
+    try { onCreated(await api.createOrgTeam({ projectId: project.id, parentTeamId: parent || null, name, ...(repo ? { repoPath: repo.path, defaultBranch: branchNow } : { repoPath: plainPath! }) })); }
     catch (e) { setProblem(teamProblem(e as Error)); } finally { setBusy(false); }
   };
   return (
@@ -132,12 +135,12 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
             {treeOrder(teams).map(({ team, depth }) => <option key={team.id} value={team.id}>{indent(depth)}{team.name}</option>)}
           </select>
         </label>
-        <FolderField pick={shown} onPick={choose} label="Team folder" />
+        <FolderField pick={shown} onPick={choose} label="Team folder" willInit />
         <small className="hint">{!pick && own ? "This is the project's folder. " : ''}Each team has its own git folder. It can be inside another team's folder, but two teams cannot share one.</small>
         {repo && <label className="field"><span>Default branch</span>
           <select value={branchNow} onChange={(e) => setBranch(e.target.value)}>{repo.branches.map((b) => <option key={b}>{b}</option>)}</select></label>}
         {problem && <p className="warn" role="alert">{problem}</p>}
-        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !repo}>Create team</button></div>
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || (!repo && !plainPath)}>Create team</button></div>
       </form>
     </>
   );

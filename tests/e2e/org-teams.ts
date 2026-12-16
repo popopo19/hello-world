@@ -244,7 +244,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('tab', { name: 'New team' }).click();
   await dialog.getByLabel('Team name').fill('Again');
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
-  await dialog.getByRole('alert').getByText(/not a git repository/).waitFor();
-  assert.equal(await dialog.getByRole('button', { name: 'Create team' }).isDisabled(), true);
+  await dialog.getByRole('note').getByText(/not a git repository.*git init/).waitFor();
+  assert.equal(await dialog.getByRole('button', { name: 'Create team' }).isDisabled(), false);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 }

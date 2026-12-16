@@ -442,7 +442,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Every project page has one <b>Add agent/team</b> button (in the list, and in the empty state). Its dialog has three tabs: Agents, Starter pack and New team.</p>
 <h3>New team tab</h3>
 <ul>
-<li>Fields: <b>Team name</b>, <b>Parent team</b> (<i>Top level</i> is first), the team's git folder (the project's own folder is suggested until a team has it), and a <b>Create team</b> button. You can also right-click a team row and choose <b>Add sub-team</b> or <b>Add agent here</b>.</li>
+<li>Fields: <b>Team name</b>, <b>Parent team</b> (<i>Top level</i> is first), the team's git folder (the project's own folder is suggested until a team has it), and a <b>Create team</b> button. If the chosen folder is not a git repository, a note says so and that <b>Create team</b> will run <code>git init</code> in it and make an empty first commit (your files are not committed). Home, system folders, anything inside a <code>.git</code> folder and folders inside another repository are refused with a message. You can also right-click a team row and choose <b>Add sub-team</b> or <b>Add agent here</b>.</li>
 </ul>
 <h3>Agents tab: one agent from the library</h3>
 <ul>
