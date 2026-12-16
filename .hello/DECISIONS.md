@@ -554,3 +554,12 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Correction.** The earlier status-colour entry said the green `--ok` pulsing dot covered the agent list. It only covered `.dot[data-state=working]` (side nav, Dashboard rows). The project agent list and the standalone agent header use `.status::before`, which was still `--accent` (orange, read as red) with no pulse.
 - **Fix.** `.status[data-status=running]::before` and `.status[data-call=running]::before` (calls view, chosen for consistency) are now `--ok` with the `breathe` pulse. The word "working" stays neutral (`--ink`). Waiting/paused stay `--wait`; failed stays `--bad`. The reduced-motion rule now also stops `.status::before` (green, still).
 - No other working dot used `--accent` in `src/renderer`. Test: `tests/status-dot-css.test.ts`. Not seen in a real window.
+
+## Agent clones (2026-12-16)
+- **Group.** A project agent can be a group of up to 8 clones, shown as one row. Each clone is a real agent row (`agent_instances.clone_of` / `clone_index`; the head has `clone_index` 1) with its own worktree, branch, memory, history and usage.
+- **Shared vs own.** Identity, settings, permissions, commands, reach and extra read access are shared (synced from the head; editing the group applies to all). Clones are named "<name> <n>". Each clone has the agent's budget; roll-ups are unchanged.
+- **Routing.** A task sent to the group goes to the first idle clone; if all are busy it waits in a FIFO in-memory queue per group. Waiting does not count against the caller's timeout. The queue is lost on restart. Direct chat with a clone goes to that clone.
+- **List.** Shows "Name (working/total) Status".
+- **Shrinking.** Refused if a clone to be removed is running or waiting, has unmerged commits, or has uncommitted changes.
+- **Auto-merge of numbered agents.** Agents named "<base> <number>" in the same project and team with identical settings (including overrides and extra read access) are merged into one group by an appended migration plus a startup step `mergeNumberedAgents` (`src/core/clone-merge.ts`). Only clone_of/clone_index and the head's name change; nothing else is touched. Groups with different settings are not merged and are reported. Groups with a running or waiting member, or whose base name is already taken, are skipped.
+- **Preview.** `npx tsx scripts/clone-merge-preview.ts [db or data dir]` copies the database to a temp dir and prints the plan; it applies nothing.
