@@ -198,8 +198,10 @@ function AgentMenu({ agent, open, setOpen, onDelete, onDeleteOne, onMove, isClon
           ) : <>
             <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
               onClick={() => { if (idle) onDelete(); }}>{head ? 'Delete group' : 'Delete'}</button>
-            {head && info?.canDeleteOne && <button role="menuitem" type="button" className="danger" aria-disabled={!idle}
-              onClick={() => { if (idle) onDeleteOne(); }}>Delete this clone only</button>}
+            {head && <button role="menuitem" type="button" className="danger" aria-disabled={!idle || !info?.canDeleteOne}
+              title={info?.canDeleteOne ? undefined : info?.deleteOneBlockers[0]}
+              onClick={() => { if (idle && info?.canDeleteOne) onDeleteOne(); }}>Delete this clone only</button>}
+            {head && !info?.canDeleteOne && info?.deleteOneBlockers[0] && <small>{info.deleteOneBlockers[0]}</small>}
           </>}
           {!idle && <small>Stop this agent before moving or deleting it.</small>}
         </div>
@@ -423,19 +425,19 @@ function RemoveSection({ agent }: { agent: AgentInstance }) {
 /** Deletes one clone of a group: its worktree goes, its branch is kept. Reasons it was refused are listed plainly. */
 function RemoveClone({ clone, onClose }: { clone: { id: string; name: string }; onClose: () => void }) {
   const { busy, act } = useAction();
-  const [uncommitted, setUncommitted] = useState<string | null>(null);
+  const [info, setInfo] = useState<CloneInfoView | null | undefined>(undefined);
   const [reasons, setReasons] = useState<string[]>([]);
-  useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(clone.id)).uncommitted)); }, []);
+  useEffect(() => { cloneApi.cloneInfo(clone.id).then(setInfo, () => setInfo(null)); }, []);
+  const blockers = [...(info?.deleteOneBlockers ?? []), ...reasons.filter((r) => !(info?.deleteOneBlockers ?? []).includes(r))];
   return (
     <Dialog title={`Remove ${clone.name}?`} onClose={onClose}>
       <p>This deletes only this clone's working copy and takes it out of the group. Its branch is kept. The other clones stay.</p>
-      {uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
-      {reasons.length > 0 && <><p className="warn">It could not be removed:</p><ul>{reasons.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
+      {blockers.length > 0 && <><p className="warn">It cannot be removed:</p><ul>{blockers.map((r, i) => <li key={i}>{r}</li>)}</ul></>}
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
-        <button className="danger" disabled={busy || uncommitted === null}
+        <button className="danger" disabled={busy || info === undefined || blockers.length > 0}
           onClick={() => act(async () => { const r = await cloneApi.deleteClone(clone.id); if (r.ok) onClose(); else setReasons(r.reasons); })}>
-          {uncommitted ? 'Discard changes and remove clone' : 'Remove clone'}
+          Remove clone
         </button>
       </div>
     </Dialog>
@@ -445,22 +447,23 @@ function RemoveClone({ clone, onClose }: { clone: { id: string; name: string }; 
 function RemoveAgent({ agent, onClose }: { agent: AgentInstance; onClose: () => void }) {
   const { busy, act } = useAction();
   const [uncommitted, setUncommitted] = useState<string | null>(null);
-  const [info, setInfo] = useState<CloneInfoView | null>(null);
+  const [info, setInfo] = useState<CloneInfoView | null | undefined>(undefined);
   useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(agent.id)).uncommitted)); }, []);
-  useEffect(() => { cloneApi.cloneInfo(agent.id).then(setInfo, () => undefined); }, []);
+  useEffect(() => { cloneApi.cloneInfo(agent.id).then(setInfo, () => setInfo(null)); }, []);
   const group = !!info?.isGroup && info.isHead;
+  const blockers = group ? info!.groupBlockers : [];
   return (
-    <Dialog title={`Remove ${agent.name}?`} onClose={onClose}>
+    <Dialog title={group ? `Delete group ${agent.name}?` : `Remove ${agent.name}?`} onClose={onClose}>
       {group
-        ? <p>This deletes the whole group: all {info!.groupCloneCount} clones of {agent.name}. Each clone's working copy goes and the group leaves the project. Their branches are kept.</p>
+        ? <p>This deletes the whole group: all {info!.groupCloneCount + 1} clones of {agent.name}. Each clone's working copy goes and the group leaves the project. Their branches are kept.</p>
         : <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>}
-      {group && info!.groupBlockers.length > 0 && <><p className="warn">This cannot go ahead yet:</p><ul>{info!.groupBlockers.map((b, i) => <li key={i}>{b}</li>)}</ul></>}
-      {uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
+      {blockers.length > 0 && <><p className="warn">This cannot go ahead yet:</p><ul>{blockers.map((b, i) => <li key={i}>{b}</li>)}</ul></>}
+      {!group && uncommitted && <><p className="warn">These uncommitted changes will be lost:</p><pre className="output">{uncommitted}</pre></>}
       <div className="actions">
         <button onClick={onClose}>Cancel</button>
-        <button className="danger" disabled={busy || uncommitted === null}
-          onClick={() => act(async () => { await api.deleteAgent(agent.id, uncommitted !== ''); onClose(); })}>
-          {uncommitted ? 'Discard changes and remove' : 'Remove agent'}
+        <button className="danger" disabled={busy || info === undefined || blockers.length > 0 || (!group && uncommitted === null)}
+          onClick={() => act(async () => { await api.deleteAgent(agent.id, group ? false : uncommitted !== ''); onClose(); })}>
+          {group ? 'Delete group' : uncommitted ? 'Discard changes and remove' : 'Remove agent'}
         </button>
       </div>
     </Dialog>
