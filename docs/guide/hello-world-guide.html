@@ -592,9 +592,18 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Deleting and moving</h3>
 <ul>
-<li>Deleting or moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
-<li>Deleting a single clone is <b>refused</b>; shrink the group instead.</li>
-<li>Deleting is <b>refused</b> if any clone is running or has unmerged work.</li>
+<li>Moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
+<li><b>Delete group</b> (on the head) removes every clone (see below for when it is refused).</li>
+<li>Deleting a single clone is allowed (see below).</li>
+</ul>
+<h3>Right-click menu: Clone and Delete</h3>
+<p>Right-click a project agent (or press the <b>ContextMenu</b> key or <b>Shift+F10</b> on it) to open its menu. This is in the window only: agents have no tool for it. Each use is written to the audit log.</p>
+<ul>
+<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. At 8 clones the item is off with the reason <b>Group is full (8)</b>. Standalone agents (not in a project) do not have it.</li>
+<li><b>Delete</b> (on a clone that is not the head) deletes <b>only that clone</b>. It is <b>refused</b>, with a plain reason, if the clone is running, waiting for approval, or has unmerged commits or uncommitted changes (there is no "discard changes" option). Its worktree is removed and its branch is kept; its memory and history stay readable. The count drops (for example 1/4 becomes 1/3) and the other clones are <b>not renumbered</b>.</li>
+<li>On the head the menu shows <b>Delete group</b> and <b>Delete this clone only</b>. <b>Delete this clone only</b> removes the head: the lowest-numbered remaining clone becomes the head, takes the head's name and the group's shared settings, permissions, reach and extra read access. It is offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its <b>own</b> memory and history, the old head's remain readable under the deleted agent, and its branch is kept.</li>
+<li><b>Delete group</b> removes the whole group, head included, and the dialog says how many worktrees go. It is <b>refused</b> (nothing is deleted) if <b>any</b> clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them. There is no "discard changes" option.</li>
+<li>When only one clone is left, it becomes a normal single agent.</li>
 </ul>
 <h3>Routing: which clone gets the work</h3>
 <ul>
@@ -613,6 +622,30 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Each clone gets the agent's task budget (it is not split between them).</li>
 <li>Project and team roll-ups are unchanged: they add up the spending of all clones.</li>
 </ul>
+<h3>Old numbered agents: automatic and offered merges</h3>
+<p>Older projects may have agents named like <b>Engineer 1</b> to <b>Engineer 4</b> or <b>Researcher 1</b> to <b>Researcher 6</b>. They are turned into one clone group in two ways:</p>
+<ul>
+<li><b>Identical settings: automatic.</b> At startup, numbered agents in the same project and team with identical settings are merged into a group. Nothing is lost.</li>
+<li><b>Only permissions differ: offered, never silent.</b> If the agents differ <i>only</i> in permissions (for example each has collected different <b>Always allow</b> commands, or has a different permission mode), the project page shows a <b>notice</b> for each proposed group. Startup never rewrites permissions by itself.</li>
+</ul>
+<h3>The merge notice and its preview</h3>
+<ul>
+<li>The notice lists every clone and exactly what it would lose or gain, in plain words: a change <b>widens</b> what the clone may do, <b>narrows</b> it, or is neither.</li>
+<li><b>The lowest-numbered clone (the head) wins.</b> The other clones are overwritten with the head's permissions. Because of this, a merge can widen some clones and narrow others; read the preview before you confirm.</li>
+<li>Press <b>Merge into a group</b> to confirm. Until you do, nothing changes.</li>
+<li><b>Kept:</b> every clone's memory, branch, worktree, history and all other settings. Only permissions are replaced.</li>
+<li><b>Recoverable by hand:</b> each clone's old permissions are written to the audit log as before-values.</li>
+<li><b>Refused while running:</b> the merge is refused while any clone of the group is running or waiting for you. Finish or stop it, then try again.</li>
+<li>The notice is worked out fresh from your data, so it is still there after a restart. It is a window action only: agents cannot do it, and YOLO mode has no effect on it.</li>
+</ul>
+<h3>Why a group is "not merged"</h3>
+<p>The window lists these as <b>not merged: differ in …</b>. A difference in any setting other than permissions never merges, however small:</p>
+<ul>
+<li>model, provider or runtime; instructions; overrides; extra read access; repository or team; task budget.</li>
+<li>A clone is running or waiting.</li>
+<li>The group's name is already taken by another agent.</li>
+</ul>
+<p>To merge such agents, first make those settings the same by hand.</p>
 </section>
 
 <section id="ha-header">

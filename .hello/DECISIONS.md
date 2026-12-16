@@ -563,3 +563,23 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Shrinking.** Refused if a clone to be removed is running or waiting, has unmerged commits, or has uncommitted changes.
 - **Auto-merge of numbered agents.** Agents named "<base> <number>" in the same project and team with identical settings (including overrides and extra read access) are merged into one group by an appended migration plus a startup step `mergeNumberedAgents` (`src/core/clone-merge.ts`). Only clone_of/clone_index and the head's name change; nothing else is touched. Groups with different settings are not merged and are reported. Groups with a running or waiting member, or whose base name is already taken, are skipped.
 - **Preview.** `npx tsx scripts/clone-merge-preview.ts [db or data dir]` copies the database to a temp dir and prints the plan; it applies nothing.
+
+## Clone merge when only permissions differ (user, 2026-12-16)
+- **Rule.** Old numbered agents ("Engineer 1".."4", "Researcher 1".."6") that differ ONLY in `permissions.*` (accumulated "Always allow" commands, permission modes) are offered as a merge into one clone group. The lowest-numbered clone (the head) wins; the others are overwritten with the head's permissions.
+- **Head-wins can widen and narrow.** A clone may gain permissions it never had (widens) or lose ones it had (narrows). Both are possible in the same group, so the user must see the effect before confirming.
+- **Not silent.** The project page shows a notice per proposed group with a preview of what each clone loses or gains in plain words (widens / narrows) and a "Merge into a group" confirm button. Nothing changes until the user confirms.
+- **Startup no longer rewrites permissions.** Startup merges only groups with identical settings. Groups that differ in permissions are only proposed. The findings are computed fresh from the data, so they survive restarts.
+- **Refusal.** The merge is refused while any clone of the group is running or waiting.
+- **Audit.** Each overwritten clone's previous permissions are written to the audit log as before-values (recoverable by hand).
+- **Never merged.** A difference in any other setting (model, runtime, instructions, overrides, extra read access, repository/team, budget) still blocks the merge; the window lists these as "not merged: differ in ...".
+- **Who can do it.** Window-only action, strict schema with `confirm: true`, no agent tool; YOLO mode has no effect.
+- **Preview script.** `scripts/clone-merge-preview.ts` prints three sections: merges done automatically, merges offered (permissions differ), and groups that will not merge. Still works on a copy and applies nothing.
+
+## Right-click Clone and delete one clone (2026-12-16, user)
+Supersedes the earlier rule that deleting a single clone is refused (shrink instead).
+- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). Max 8; at 8 the item is off with "Group is full (8)". Not for standalone agents.
+- Right-click a non-head clone: **Delete** removes only that clone. Refused with a plain reason if it is running, waiting for approval, or has unmerged commits or uncommitted changes. Worktree removed, branch kept, memory and history stay readable, count drops, no renumbering.
+- On the head: **Delete group** and **Delete this clone only**. The latter removes the head; the lowest-numbered remaining clone becomes head, takes the head's name and the group's shared settings, permissions, reach and extra read access. Offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its own; the old head's remain readable under the deleted agent; its branch is kept.
+- **Delete group** is refused (nothing deleted) if any clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them and says how many worktrees go (the whole group including the head). Deleting a non-head clone is refused with reasons in the same cases; there is no "discard changes" option.
+- The last remaining clone becomes a normal single agent.
+- Window only, no agent tool, audit-logged.
