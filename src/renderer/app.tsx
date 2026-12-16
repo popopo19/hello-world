@@ -96,7 +96,7 @@ export function App() {
             const waiting = agents.some((a) => statusCounts(a.clones ?? [a]).waiting > 0);
             return (
               <Fragment key={p.id}>
-                <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Nothing running')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Idle')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
                   <span className="letter" data-letter={initial(p.name)} aria-hidden />
                   <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
                   <span className="clip project">{p.name}</span>
@@ -110,7 +110,7 @@ export function App() {
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
             return (
-              <button key={a.id} className="nav" {...rail(a.name, a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Nothing running')} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+              <button key={a.id} className="nav" {...rail(a.name, a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Idle')} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
                 <span className="letter" data-letter={initial(a.name)} aria-hidden />
                 <span className="dot" data-state={a.status === 'running' ? 'working' : a.status === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{a.name}</span>

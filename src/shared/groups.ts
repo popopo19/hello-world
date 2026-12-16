@@ -34,9 +34,9 @@ export function groupState(a: Pick<AgentInstance, 'status' | 'groupStatus'>): 'w
   return g.working > 0 ? 'working' : g.waiting > 0 ? 'waiting' : 'idle';
 }
 
-/** "Working", "Working, 1 needs you", "Waiting for you" or "Nothing running" for a head with its group. */
+/** "Working", "Working, 1 needs you", "Waiting for you" or "Idle" for a head with its group. */
 export function groupWords(a: Pick<AgentInstance, 'status' | 'groupStatus'>): string {
   const g = a.groupStatus ?? statusCounts([a]);
   if (g.working > 0) return g.waiting > 0 ? `Working, ${g.waiting} need${g.waiting === 1 ? 's' : ''} you` : 'Working';
-  return g.waiting > 0 ? (g.total > 1 ? `${g.waiting} need${g.waiting === 1 ? 's' : ''} you` : 'Waiting for you') : 'Nothing running';
+  return g.waiting > 0 ? (g.total > 1 ? `${g.waiting} need${g.waiting === 1 ? 's' : ''} you` : 'Waiting for you') : 'Idle';
 }
