@@ -7,6 +7,7 @@ import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls, type CloneApi } from './calls';
+import { cloneInfo, cloneOne, deleteClone, type CloneInfo } from './clone-actions';
 import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount } from './clones';
 import { mergeNumberedAgents, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
@@ -367,6 +368,21 @@ export class Orchestrator extends EventEmitter<Events> {
   async setCloneCount(headId: string, n: number): Promise<void> {
     await setCloneCount(headId, n);
     this.changed();
+  }
+
+  private cloneGuard = (a: AgentInstance): string | null =>
+    (a.projectId && this.orgTeams.isDeleting(a.projectId)) || (a.teamId && this.orgTeams.isTeamDeleting(a.teamId)) || (a.projectId && this.deletingProjects.has(a.projectId))
+      ? `${a.name}'s team or project is being deleted.` : null;
+  cloneInfo(agentId: string): Promise<CloneInfo> { return cloneInfo(agentId, this.cloneGuard); }
+  async cloneAgent(agentId: string): ReturnType<typeof cloneOne> {
+    const r = await cloneOne(agentId, this.cloneGuard);
+    this.changed();
+    return r;
+  }
+  async deleteClone(agentId: string): ReturnType<typeof deleteClone> {
+    const r = await deleteClone(agentId, this.cloneGuard);
+    this.changed();
+    return r;
   }
 
   async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace, clones?: number): Promise<AgentInstance> {

@@ -45,7 +45,9 @@ export function headOf(agentId: string): Agent {
   return store.getInstance(store.headIdOf(agentId));
 }
 
-function busy(a: Agent): boolean {
+export function clonesContext(): ClonesContext { return need(); }
+
+export function busy(a: Agent): boolean {
   const c = need();
   return a.status !== 'idle' || !!c.isBusy?.(a.id) || c.store.hasRunningCallTo(a.id);
 }
