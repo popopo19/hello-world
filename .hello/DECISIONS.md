@@ -583,3 +583,9 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - **Delete group** is refused (nothing deleted) if any clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them and says how many worktrees go (the whole group including the head). Deleting a non-head clone is refused with reasons in the same cases; there is no "discard changes" option.
 - The last remaining clone becomes a normal single agent.
 - Window only, no agent tool, audit-logged.
+
+## Agents call clones as separate agents (2026-12-16, Lead task 4)
+- `list_agents` and the name list in an agent's prompt show every clone as its own entry ("Engineer 2") with its own busy state, plus a `group` field naming the group. A clone sees its sibling clones, not itself.
+- A clone's own name (`ask_agent`, `assign_task`) goes to that clone with the existing busy rules (interrupt question, no group queue). The group name still goes to the first idle clone, else waits. A clone calling its own group name or its own name is still "cannot call yourself"; calling a sibling by name is allowed (loop and deadlock checks run per agent inside one group, per group between groups).
+- Reach is decided by the group head on both sides, so no clone is reachable when its group is not, and clones never escalate.
+- A name that fits more than one reachable agent (e.g. clone "Engineer 2" and a separate agent called "Engineer 2") is refused, never guessed; "Team/Name" selects one. Applies to every name lookup (`read_agent_work`, `update_branch`, calls); two same-named agents that used to resolve to the first now give this refusal.

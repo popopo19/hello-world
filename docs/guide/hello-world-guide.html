@@ -582,6 +582,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Click the row to <b>expand</b> it and see the clones; each one can be opened on its own.</li>
 <li>The (n/total) count shows wherever an agent's status appears.</li>
 </ul>
+<h3>Other agents calling clones</h3>
+<p>To other agents each clone is a separate agent. Calling a clone by its own name (<b>Engineer 2</b>) goes to that clone, with the usual busy rules (the user is asked before it is interrupted). Calling the group name (<b>Engineer</b>) still goes to the first idle clone, or waits for one. A clone cannot call its own group name (that is itself) but can call a sibling by name. Reach and permissions are the group's, so no clone is ever more reachable than its group.</p>
 <h3>Making clones</h3>
 <ul>
 <li>When adding an agent, set <b>Number of clones</b> in the Add agent dialog.</li>
@@ -984,7 +986,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
 <h3>The tools</h3>
 <ul>
-<li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown.</li>
+<li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown. <b>Every clone is its own entry</b> ("Engineer 2") with its own busy state, and a clone sees its sibling clones (not itself); a clone is reachable exactly when its group is. A name that fits two agents is refused rather than guessed; <b>Team/Name</b> says which.</li>
 <li><b>Message other agents</b> (<code>ask_agent</code>): sends a question and <b>waits</b> for the reply.</li>
 <li><b>Give other agents tasks</b> (<code>assign_task</code>): returns a task id at once; the work runs in the background and the result is sent back when it ends.</li>
 <li><b>Check on tasks</b> (<code>get_task_status</code>): only for tasks that agent assigned.</li>
