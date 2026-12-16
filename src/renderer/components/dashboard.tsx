@@ -15,6 +15,7 @@ import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
 import { ProjectFiles } from './project-files';
+import { CloneMergeNotice } from './clone-merge';
 import { CreateTeamForm, FolderField, MoveAgent, TeamDeletedNotice, TeamPane, TeamRow, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder, type Reorder } from './reorder';
 import { Todos } from './todos';
@@ -104,6 +105,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <h1 className="clip">{project.name}</h1>
         <small className="clip" title={project.repoPath}>{project.repoPath}</small>
         <YoloSwitch project={project} on={yolo} />
+<CloneMergeNotice projectId={project.id} />
         <div className="agents-head"><div className="side-head">Agents</div></div>
         {hasTeams ? <div className="agent-tree">
           {subtree(null, 0)}
