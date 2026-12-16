@@ -587,13 +587,21 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>When adding an agent, set <b>Number of clones</b> in the Add agent dialog.</li>
 <li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 to 8).</li>
 <li><b>Shrinking is refused</b> if a clone that would be removed is running or has unmerged work (commits not merged, or uncommitted files). Finish or merge that work first, then shrink.</li>
-<li>Existing agents named like <b>Engineer 1</b> to <b>Engineer 4</b> are <b>merged into one group automatically</b>, but only when their settings are identical. Nothing is lost (memory, branch, worktree and history stay). Agents with different settings are <b>not</b> merged and stay separate.</li>
+<li>Existing agents named "&lt;base&gt; &lt;number&gt;" (for example <b>Engineer 1</b> to <b>Engineer 4</b>, or <b>Phase 2</b> and <b>Phase 3</b>) are <b>merged into one group automatically</b> when they are in the same project and team and their settings are identical. Nothing is lost (memory, branch, worktree and history stay).</li>
+<li>A merge is <b>skipped</b> when any member is running or waiting for approval (it is retried at a later start), when the plain base name is already taken by another agent, or when the repository or settings differ. Those agents stay separate.</li>
+</ul>
+<h3>Deleting and moving</h3>
+<ul>
+<li>Deleting or moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
+<li>Deleting a single clone is <b>refused</b>; shrink the group instead.</li>
+<li>Deleting is <b>refused</b> if any clone is running or has unmerged work.</li>
 </ul>
 <h3>Routing: which clone gets the work</h3>
 <ul>
 <li>A task or question sent to the group goes to the <b>first idle clone</b>.</li>
 <li>If all clones are busy, it <b>waits</b> for one to be free. Waiting does <b>not</b> count toward the call timeout.</li>
-<li>If you open a clone and chat with it directly, the message goes to <b>that clone</b>, whether or not others are idle.</li>
+<li>A message sent from the group row (the head, clone 1) goes to the <b>first idle clone</b>, which may not be clone 1.</li>
+<li>If you open a specific clone's own chat, the message goes to <b>that clone</b>, whether or not others are idle.</li>
 </ul>
 <h3>Status when clones differ</h3>
 <ul>
