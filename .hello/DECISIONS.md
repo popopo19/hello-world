@@ -549,3 +549,8 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - Stateless: `store: false`, reasoning items are not replayed. Saved messages keep the chat/completions shape and are converted per request (`OpenAiResponsesChat` in `src/core/runtime/models.ts`).
 - Unverified against the real API (tests use a fake local server).
 - Follow-up: a reasoning-effort setting in the UI.
+
+## Working dot in the agent list was still orange; fixed (2026-12-15, Engineer 3, asked by Lead)
+- **Correction.** The earlier status-colour entry said the green `--ok` pulsing dot covered the agent list. It only covered `.dot[data-state=working]` (side nav, Dashboard rows). The project agent list and the standalone agent header use `.status::before`, which was still `--accent` (orange, read as red) with no pulse.
+- **Fix.** `.status[data-status=running]::before` and `.status[data-call=running]::before` (calls view, chosen for consistency) are now `--ok` with the `breathe` pulse. The word "working" stays neutral (`--ink`). Waiting/paused stay `--wait`; failed stays `--bad`. The reduced-motion rule now also stops `.status::before` (green, still).
+- No other working dot used `--accent` in `src/renderer`. Test: `tests/status-dot-css.test.ts`. Not seen in a real window.

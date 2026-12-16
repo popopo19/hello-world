@@ -121,7 +121,8 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 
 .status { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-small); color: var(--soft); white-space: nowrap; flex: none; }
 .status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); flex: none; }
-.status[data-status=running]::before, .status[data-call=running]::before { background: var(--accent); }
+.status[data-status=running]::before { background: var(--ok); animation: breathe 1.8s ease-in-out infinite; }
+.status[data-call=running]::before { background: var(--ok); animation: breathe 1.8s ease-in-out infinite; }
 .status[data-status=waiting-for-approval]::before, .status[data-status=paused]::before, .status[data-call=waiting]::before, .status[data-call=queued]::before { background: var(--wait); }
 .status[data-call=failed]::before { background: var(--bad); }
 .status[data-status=running], .status[data-call=running] { color: var(--ink); }
@@ -332,7 +333,7 @@ details.tools { display: block; }
 .dot[data-state=working] { background: var(--ok); animation: breathe 1.8s ease-in-out infinite; }
 .dot[data-state=waiting] { background: var(--wait); }
 .nav .project { flex: 1; }
-@media (prefers-reduced-motion: reduce) { .dot { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .dot, .status::before { animation: none !important; } }
 
 /* Standalone agents */
 .split.one { grid-template-columns: minmax(0, 1fr); }
