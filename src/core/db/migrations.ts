@@ -350,4 +350,10 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE todos ADD COLUMN subcategory TEXT NOT NULL DEFAULT '';
   `,
+  // Agent clones: a project agent can be a group. clone_of = the head's agent id (NULL = the head, or a single agent); clone_index =
+  // 1 for the head, 2..N for clones. The head holds the shared definition. Existing agents are all heads of their own.
+  `
+  ALTER TABLE agent_instances ADD COLUMN clone_of TEXT;
+  ALTER TABLE agent_instances ADD COLUMN clone_index INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
