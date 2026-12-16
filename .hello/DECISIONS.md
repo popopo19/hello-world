@@ -574,3 +574,11 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - **Never merged.** A difference in any other setting (model, runtime, instructions, overrides, extra read access, repository/team, budget) still blocks the merge; the window lists these as "not merged: differ in ...".
 - **Who can do it.** Window-only action, strict schema with `confirm: true`, no agent tool; YOLO mode has no effect.
 - **Preview script.** `scripts/clone-merge-preview.ts` prints three sections: merges done automatically, merges offered (permissions differ), and groups that will not merge. Still works on a copy and applies nothing.
+
+## Right-click Clone and delete one clone (2026-12-16, user)
+Supersedes the earlier rule that deleting a single clone is refused (shrink instead).
+- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). Max 8; at 8 the item is off with "Group is full (8)". Not for standalone agents.
+- Right-click a non-head clone: **Delete** removes only that clone. Refused with a plain reason if it is running, waiting for approval, or has unmerged commits or uncommitted changes. Worktree removed, branch kept, memory and history stay readable, count drops, no renumbering.
+- On the head: **Delete group** (confirmation says how many clones and who would lose work) and, if the head role can be handed on, **Delete this clone only** (lowest-numbered remaining clone becomes head; whether it ships is Engineer 1's call, so the guide says "if shipped").
+- The last remaining clone becomes a normal single agent.
+- Window only, no agent tool, audit-logged.

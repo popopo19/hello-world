@@ -592,9 +592,17 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Deleting and moving</h3>
 <ul>
-<li>Deleting or moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
-<li>Deleting a single clone is <b>refused</b>; shrink the group instead.</li>
-<li>Deleting is <b>refused</b> if any clone is running or has unmerged work.</li>
+<li>Moving the group's head (the first clone) applies to the <b>whole group</b>.</li>
+<li><b>Delete group</b> (on the head) removes every clone. The confirmation says how many clones there are and who would lose work. It is <b>refused</b> if any clone is running, waiting for approval, or has unmerged work.</li>
+<li>Deleting a single clone is allowed (see below).</li>
+</ul>
+<h3>Right-click menu: Clone and Delete</h3>
+<p>Right-click a project agent (or press the <b>ContextMenu</b> key or <b>Shift+F10</b> on it) to open its menu. This is in the window only: agents have no tool for it. Each use is written to the audit log.</p>
+<ul>
+<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. At 8 clones the item is off with the reason <b>Group is full (8)</b>. Standalone agents (not in a project) do not have it.</li>
+<li><b>Delete</b> (on a clone that is not the head) deletes <b>only that clone</b>. It is <b>refused</b>, with a plain reason, if the clone is running, waiting for approval, or has unmerged commits or uncommitted changes. Its worktree is removed and its branch is kept; its memory and history stay readable. The count drops (for example 1/4 becomes 1/3) and the other clones are <b>not renumbered</b>.</li>
+<li>On the head the menu shows <b>Delete group</b> and, if the head role can be handed on, <b>Delete this clone only</b> (if shipped): the lowest-numbered remaining clone becomes the head.</li>
+<li>When only one clone is left, it becomes a normal single agent.</li>
 </ul>
 <h3>Routing: which clone gets the work</h3>
 <ul>
