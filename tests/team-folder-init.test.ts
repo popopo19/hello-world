@@ -48,6 +48,16 @@ describe('a team on a folder that is not a git repository', () => {
     expect(fs.existsSync(path.join(inner, '.git'))).toBe(false);
   });
 
+  it('leaves no .git behind when a later check refuses the plain folder (a floating agent holds it)', async () => {
+    const s = await setup({ loop: async () => 'done' });
+    const outer = path.join(s.dir, 'plain-outer');
+    fs.mkdirSync(outer);
+    const own = makeRepo(path.join(outer, 'float-own'));
+    await s.app.addAgent(s.project.id, s.t.id, 'Float', { teamId: null, repoPath: own });
+    await expect(s.app.createOrgTeam({ projectId: s.project.id, parentTeamId: null, name: 'Over', repoPath: outer })).rejects.toThrow();
+    expect(fs.existsSync(path.join(outer, '.git'))).toBe(false);
+  });
+
   it('refuses a folder another team already has, before running git init', async () => {
     const s = await setup({ loop: async () => 'done' });
     const dir = path.join(s.dir, 'once');

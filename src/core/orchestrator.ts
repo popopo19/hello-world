@@ -138,7 +138,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.orgTeams = new OrgTeams(this.store, {
       removeAgent: (id) => this.removeSingleAgent(id, { discardUncommitted: true }),
       isBusy: (id) => this.isBusy(id),
-      inspectRepo: (p, branch, o) => this.inspectTeamRepo(p, branch, o?.initIfPlain),
+      inspectRepo: (p, branch, o) => this.inspectTeamRepo(p, branch, o?.initIfPlain, o?.beforeInit),
       assessMove: (id) => this.assessMove(id),
       relocate: (id, to, loss) => this.relocateAgent(id, to, loss),
     });
@@ -476,13 +476,13 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   listOrgTeams(projectId: string): OrgTeam[] { return this.orgTeams.list(this.store.getRealProject(projectId).id); }
   /** A team folder or floating agent's repo: the same refusals as for a project folder (home, logins, app data, agents' folders), then the git check. Sharing and nesting: org-teams.ts. */
-  private async inspectTeamRepo(repoPath: string, branch?: string, initIfPlain = false): Promise<{ path: string; defaultBranch: string }> {
+  private async inspectTeamRepo(repoPath: string, branch?: string, initIfPlain = false, beforeInit?: (folder: string) => void): Promise<{ path: string; defaultBranch: string }> {
     const check = checkProjectFolder(repoPath, this.teamLocationRules());
     if (!check.ok) throw new Error(check.reason);
     let top: string; let defaultBranch: string;
     // A folder that is not a git repository gets `git init` and an empty first commit (never the user's files); see initEmpty for refusals.
     if (initIfPlain && !(await folderState(check.path)).git) {
-      this.orgTeams.refuseTeamFolder(check.path); // before anything is written
+      beforeInit?.(check.path); // every refusal runs before anything is written
       branch = await initEmpty(check.path, 'Initial commit (created by hello world)');
     }
     if (branch) { top = await this.workspaces.checkRepo(check.path, branch); defaultBranch = branch; }
