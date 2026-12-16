@@ -223,6 +223,11 @@ body:has(.yolo-bar) dialog { border-top: 4px solid var(--yolo); }
 @media (max-width: 1140px) { .columns { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
 
 .list > .nav { flex: none; }
+/* Project column: the header stays put; only the agent list below it scrolls. */
+.list.project-col { overflow: hidden; gap: 0; }
+.project-col-head { flex: none; display: flex; flex-direction: column; gap: 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.project-col-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
+.project-col-body > * { flex: none; }
 .page { background: var(--panel); border-left: 1px solid var(--line); padding: 32px 40px; overflow-y: auto; min-height: 0; }
 .page > * { max-width: 780px; }
 .page h1 { margin-bottom: 16px; }
