@@ -106,6 +106,30 @@ describe('clone merge', () => {
     expect(planCloneMerge(db)).toEqual({ merges: [], skipped: [] });
   });
 
+  it('does not merge floating agents in different repos or default branches', () => {
+    const a = agent('p1', 'Foo 1'), b = agent('p1', 'Foo 2');
+    db.prepare(`UPDATE agent_instances SET repo_path = '/r1', repo_default_branch = 'main' WHERE id = ?`).run(a);
+    db.prepare(`UPDATE agent_instances SET repo_path = '/r2', repo_default_branch = 'dev' WHERE id = ?`).run(b);
+    const plan = planCloneMerge(db);
+    expect(plan.merges).toEqual([]);
+    expect(plan.skipped[0]).toMatchObject({ base: 'Foo', reason: 'settings-differ', differing: ['repoDefaultBranch', 'repoPath'] });
+  });
+
+  it('renumbers Engineer 1,3,4 to indexes 1,2,3 with position names', () => {
+    const ids = [1, 3, 4].map((i) => agent('p1', `Engineer ${i}`));
+    applyCloneMerge(db, planCloneMerge(db));
+    expect(row(ids[0]!)).toEqual({ name: 'Engineer', clone_of: null, clone_index: 1 });
+    expect(row(ids[1]!)).toEqual({ name: 'Engineer 2', clone_of: ids[0], clone_index: 2 });
+    expect(row(ids[2]!)).toEqual({ name: 'Engineer 3', clone_of: ids[0], clone_index: 3 });
+  });
+
+  it('renumbers when the head is Engineer 2 without a unique-name clash', () => {
+    const ids = [2, 3].map((i) => agent('p1', `Engineer ${i}`));
+    applyCloneMerge(db, planCloneMerge(db));
+    expect(row(ids[0]!).name).toBe('Engineer');
+    expect(row(ids[1]!)).toEqual({ name: 'Engineer 2', clone_of: ids[0], clone_index: 2 });
+  });
+
   it('is idempotent', () => {
     [1, 2].forEach((i) => agent('p1', `Engineer ${i}`));
     mergeNumberedAgents(db);

@@ -26,7 +26,7 @@ export interface MergeSkip {
 }
 export interface MergePlan { merges: MergeGroup[]; skipped: MergeSkip[] }
 
-interface Row { id: string; project_id: string; team_id: string | null; name: string; status: string; template_id: string; overrides: string }
+interface Row { id: string; project_id: string; team_id: string | null; name: string; status: string; template_id: string; overrides: string; repo_path: string | null; repo_default_branch: string | null }
 
 const NAME = /^(.+) (\d+)$/;
 
@@ -48,7 +48,7 @@ function settingsOf(db: Db, r: Row): Record<string, unknown> {
   const c = parse(cfg?.config);
   delete c.id; delete c.name;
   const paths = db.prepare(`SELECT path, kind, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY path`).all(r.id);
-  return { ...c, overrides: parse(r.overrides), extraReadAccess: paths };
+  return { ...c, overrides: parse(r.overrides), extraReadAccess: paths, repoPath: r.repo_path, repoDefaultBranch: r.repo_default_branch };
 }
 
 function differing(a: Record<string, unknown>, b: Record<string, unknown>): string[] {
@@ -67,10 +67,11 @@ function differing(a: Record<string, unknown>, b: Record<string, unknown>): stri
 /** Read-only preview. */
 export function planCloneMerge(db: Db): MergePlan {
   const rows = db.prepare(
-    `SELECT id, project_id, team_id, name, status, template_id, overrides FROM agent_instances
+    `SELECT id, project_id, team_id, name, status, template_id, overrides, repo_path, repo_default_branch FROM agent_instances
      WHERE deleted_at IS NULL AND folder_kind IS NULL AND clone_of IS NULL ORDER BY created_at, id`,
   ).all() as Row[];
-  const live = db.prepare(`SELECT project_id, name FROM agent_instances WHERE deleted_at IS NULL`).all() as { project_id: string; name: string }[];
+  const live2 = db.prepare(`SELECT id, project_id, name FROM agent_instances WHERE deleted_at IS NULL`).all() as { id: string; project_id: string; name: string }[];
+  const live = live2;
   const taken = new Set(live.map((r) => `${r.project_id}\u0000${r.name}`));
 
   const groups = new Map<string, { base: string; list: { row: Row; n: number }[] }>();
@@ -107,18 +108,14 @@ export function planCloneMerge(db: Db): MergePlan {
       plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent in the project is already named "${g.base}".` });
       continue;
     }
-    // Head = index 1. A clone keeps its own number when that is 2 or more and not used yet; otherwise it gets the next free one.
-    const used = new Set<number>([1]);
-    const members: MergeMember[] = [{ id: first.id, name: g.base, cloneIndex: 1 }];
-    const rest = list.slice(1);
-    const idx = new Map<string, number>();
-    for (const x of rest) if (x.n >= 2 && !used.has(x.n)) { used.add(x.n); idx.set(x.row.id, x.n); }
-    let next = 2;
-    for (const x of rest) {
-      if (!idx.has(x.row.id)) { while (used.has(next)) next++; used.add(next); idx.set(x.row.id, next); }
-      members.push({ id: x.row.id, name: x.row.name, cloneIndex: idx.get(x.row.id)! });
+    // Renumber to 1..n in order (names are by position, see Store.syncGroup). A new name must not belong to an agent outside the group.
+    const memberIds = new Set(list.map((x) => x.row.id));
+    const clash = live2.find((r) => !memberIds.has(r.id) && r.project_id === first.project_id && list.some((_, i) => i > 0 && r.name === `${g.base} ${i + 1}`));
+    if (clash) {
+      plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent in the project is already named "${clash.name}".` });
+      continue;
     }
-    members.sort((a, b) => a.cloneIndex - b.cloneIndex);
+    const members: MergeMember[] = list.map((x, i) => ({ id: x.row.id, name: i === 0 ? g.base : `${g.base} ${i + 1}`, cloneIndex: i + 1 }));
     plan.merges.push({ projectId: first.project_id, teamId: first.team_id, base: g.base, headId: first.id, members });
   }
   return plan;
@@ -136,10 +133,11 @@ export function applyCloneMerge(db: Db, plan: MergePlan): { merged: number } {
       const ok = rows.length === ids.length && rows.every((r) => r.clone_of === null && r.status !== 'running' && r.status !== 'waiting-for-approval');
       const head = byId.get(g.headId);
       if (!ok || !head) continue;
-      for (const m of g.members.slice(1)) {
-        db.prepare(`UPDATE agent_instances SET clone_of = ?, clone_index = ? WHERE id = ?`).run(g.headId, m.cloneIndex, m.id);
-      }
+      // Head first (frees its old name), then ascending: each new name is at most the old number and earlier names are already gone, so the unique name index never clashes.
       db.prepare(`UPDATE agent_instances SET name = ?, clone_index = 1 WHERE id = ?`).run(g.base, g.headId);
+      for (const m of g.members.slice(1)) {
+        db.prepare(`UPDATE agent_instances SET clone_of = ?, clone_index = ?, name = ? WHERE id = ?`).run(g.headId, m.cloneIndex, `${g.base} ${m.cloneIndex}`, m.id);
+      }
       merged++;
     }
   })();
