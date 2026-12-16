@@ -108,11 +108,14 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const noTeamAgents = reorder.items.filter((a) => !a.teamId);
   return (
     <main className="split">
-      <section className="list">
-        <h1 className="clip">{project.name}</h1>
-        <small className="clip" title={project.repoPath}>{project.repoPath}</small>
-        <YoloSwitch project={project} on={yolo} />
-<CloneMergeNotice projectId={project.id} />
+      <section className="list project-col">
+        <div className="project-col-head">
+          <h1 className="clip" title={project.name}>{project.name}</h1>
+          <small className="clip" title={project.repoPath}>{project.repoPath}</small>
+          <YoloSwitch project={project} on={yolo} />
+          <CloneMergeNotice projectId={project.id} />
+        </div>
+        <div className="project-col-body">
         <div className="agents-head"><div className="side-head">Agents</div></div>
         {hasTeams ? <div className="agent-tree">
           {subtree(null, 0)}
@@ -125,6 +128,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <button className="nav quiet" onClick={() => { setAddOpts({}); setAdding(true); }}>+ Add agent/team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
+        </div>
       </section>
       {teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
         : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
