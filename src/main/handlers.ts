@@ -15,6 +15,7 @@ import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { ATTACH_MAX_FILES, PROVIDERS } from '../shared/types';
 import { groupInstances } from '../shared/groups';
+import { setCloneCount } from '../core/clones';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult, ExportResult } from '../shared/api';
 
@@ -115,12 +116,6 @@ export function createHandlers(app: Orchestrator, opts: {
     return { saved: true, path: target };
   };
   const cloneCount = z.number().int().min(1).max(8);
-  /** Core's clone count change (src/core/clones.ts `setCloneCount(headId, n)`, reached through the orchestrator). Throws a clear message when it refuses. */
-  const setClones = async (headId: string, n: number): Promise<void> => {
-    const fn = (app as unknown as { setCloneCount?: (id: string, n: number) => Promise<void> }).setCloneCount;
-    if (!fn) throw new Error('Clones are not available yet.');
-    await fn.call(app, headId, n);
-  };
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {
@@ -186,15 +181,11 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     addAgent: async (projectId, templateId, name, where, clones) => {
       const n = cloneCount.optional().parse(clones);
-      const head = await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where));
-      if (n !== undefined && n > 1) {
-        try { await setClones(head.id, n); } catch (e) { opts.changed(); throw e; }
-      }
-      return thenChanged(head);
+      return thenChanged(await app.addAgent(str.parse(projectId), str.parse(templateId), str.parse(name.trim()), place(where), n));
     },
     setCloneCount: async (...a) => {
       const [id, n] = z.tuple([str.max(200), cloneCount]).parse(a);
-      await setClones(id, n);
+      await setCloneCount(id, n);
       thenChanged(undefined);
     },
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
@@ -236,9 +227,14 @@ export function createHandlers(app: Orchestrator, opts: {
       app.gate.recheckPending(); // permissions may have changed: a waiting request that is now allowed no longer needs the user
       return thenChanged(saved);
     },
-    startRun: (id, input, resume, minutes, attachmentIds) => {
+    startRun: async (id, input, resume, minutes, attachmentIds) => {
       const expected = z.number().positive().optional().parse(minutes);
       const attached = z.array(str.max(100)).max(ATTACH_MAX_FILES).optional().parse(attachmentIds);
+      // A group head (with clones) hands the message to its first idle clone; a clone or a single agent runs it itself.
+      const agentId = str.parse(id);
+      if (!resume && store.headIdOf(agentId) === agentId && app.clones.listGroup(agentId).length > 1) {
+        return (await app.sendToGroup(agentId, str.parse(input.trim()), undefined, attached)).run;
+      }
       return app.startRun(str.parse(id), str.parse(input.trim()), str.optional().parse(resume), expected && expected * 60_000, attached).run;
     },
     attachmentsPick: async (...a) => {

@@ -6,7 +6,9 @@ import { Approvals } from './approvals';
 import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
-import { Calls, type CloneApi, noClones } from './calls';
+import { Calls, type CloneApi } from './calls';
+import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount } from './clones';
+import { mergeNumberedAgents, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
 import { DOC_FILE, DocFile } from './context/doc-file';
 import { type Completer, Memory } from './context/memory';
@@ -106,6 +108,7 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly calls: Calls;
   /** Agent groups (a head and its clones). Replace with the real one from clones.ts; until then every agent is a group of one. */
   clones: CloneApi;
+  private cloneMerge: MergePlan;
   readonly memory: Memory;
   readonly teams: Teams;
   /** The project's tree of teams (the organization). Window only. */
@@ -125,7 +128,9 @@ export class Orchestrator extends EventEmitter<Events> {
     super();
     this.setMaxListeners(0);
     fs.mkdirSync(opts.dataDir, { recursive: true, mode: 0o700 });
-    this.store = new Store(openDb(path.join(opts.dataDir, 'hello-world.db')));
+    const db = openDb(path.join(opts.dataDir, 'hello-world.db'));
+    this.cloneMerge = mergeNumberedAgents(db); // never throws; safe at every start
+    this.store = new Store(db);
     this.store.recover();
     this.settings = new SettingsStore(this.store);
     this.teams = new Teams(this.store);
@@ -144,7 +149,11 @@ export class Orchestrator extends EventEmitter<Events> {
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
     this.attachments = new Attachments(this.store, opts.dataDir, this.projectFiles, this.readGrants);
     this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);
-    this.clones = noClones(this.store);
+    initClones({
+      store: this.store, workspaces: this.workspaces, isBusy: (id) => this.isBusy(id),
+      onRemoved: (id) => { this.attachments.discardAgent(id); this.emit('free', id); },
+    });
+    this.clones = { headOf, listGroup, pickIdleClone, cloneName };
     this.calls = new Calls(this, this.store, this.approvals, this.settings, () => this.clones);
     this.runtimes = opts.runtimes ?? {
       'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
@@ -351,22 +360,34 @@ export class Orchestrator extends EventEmitter<Events> {
       place.floating ? place.view.defaultBranch : undefined);
   }
 
-  async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace): Promise<AgentInstance> {
+  /** What the start-up merge of "Engineer 1".."Engineer N" agents did (merged groups and skipped ones with reasons). */
+  cloneMergeReport(): MergePlan { return this.cloneMerge; }
+
+  /** Sets a project agent's group to n agents (see clones.ts). */
+  async setCloneCount(headId: string, n: number): Promise<void> {
+    await setCloneCount(headId, n);
+    this.changed();
+  }
+
+  async addAgent(projectId: string, templateId: string, name: string, where?: AgentPlace, clones?: number): Promise<AgentInstance> {
     this.store.getRealProject(projectId);
     this.refuseIfTeamDeleting(projectId);
     this.store.requireTemplate(templateId);
     if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
     const place = await this.placeAgent(projectId, where);
+    let head: AgentInstance;
     try {
       const tree = await this.workspaces.create(place.view, name);
       try {
         this.store.requireTemplate(templateId); // it may have been deleted meanwhile
-        return this.createPlaced(projectId, templateId, name, place, tree);
+        head = this.createPlaced(projectId, templateId, name, place, tree);
       } catch (e) {
         await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
         throw e;
       }
     } finally { place.release?.(); }
+    if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
+    return this.store.getInstance(head.id);
   }
 
   /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
