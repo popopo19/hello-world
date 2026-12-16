@@ -196,6 +196,12 @@ export function createHandlers(app: Orchestrator, opts: {
     cloneInfo: (...a) => app.cloneInfo(z.tuple([str.max(200)]).parse(a)[0]),
     cloneAgent: (...a) => app.cloneAgent(z.tuple([str.max(200)]).parse(a)[0]),
     deleteClone: (...a) => app.deleteClone(z.tuple([str.max(200)]).parse(a)[0]),
+    cloneMergePlan: () => app.cloneMergePlan(),
+    mergeCloneGroup: async (...a) => {
+      const r = z.tuple([z.strictObject({ headId: str.max(200), confirm: z.literal(true) })]).parse(a)[0];
+      await app.mergeCloneGroup(r);
+      thenChanged(undefined);
+    },
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
     deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
     duplicateTeam: (id) => thenChanged(app.teams.duplicate(str.parse(id))),

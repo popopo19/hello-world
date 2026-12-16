@@ -148,12 +148,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
 
 /** The row menu with one item, Delete. Opened by right-click, or the ContextMenu key / Shift+F10 on the focused row. Escape or a click elsewhere closes it. */
 interface CloneInfoView { standalone: boolean; groupSize: number; isGroup: boolean; isHead: boolean; canClone: boolean; cloneDisabledReason?: string; canDeleteOne: boolean; deleteOneBlockers: string[]; groupBlockers: string[]; groupCloneCount: number }
-// The clone API is added by another change; read it through a typed view until src/shared/api.ts has it.
-const cloneApi = api as unknown as {
-  cloneInfo(id: string): Promise<CloneInfoView>;
-  cloneAgent(id: string): Promise<{ ok: true; cloneId: string } | { ok: false; reason: string }>;
-  deleteClone(id: string): Promise<{ ok: true } | { ok: false; reasons: string[] }>;
-};
+const cloneApi = api;
 
 function AgentMenu({ agent, open, setOpen, onDelete, onDeleteOne, onMove, isClone }: { agent: { id: string; name: string; status: AgentInstance['status'] }; open: boolean; setOpen: (o: boolean) => void; onDelete: () => void; onDeleteOne: () => void; onMove?: () => void; isClone?: boolean }) {
   const wrap = useRef<HTMLDivElement>(null);

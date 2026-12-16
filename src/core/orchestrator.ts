@@ -9,7 +9,7 @@ import { Questions } from './questions';
 import { Calls, type CloneApi } from './calls';
 import { cloneInfo, cloneOne, deleteClone, removalBlockers, type CloneInfo } from './clone-actions';
 import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount } from './clones';
-import { mergeNumberedAgents, type MergePlan } from './clone-merge';
+import { mergeNumberedAgents, planCloneMerge, applyProposal, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
 import { DOC_FILE, DocFile } from './context/doc-file';
 import { type Completer, Memory } from './context/memory';
@@ -363,6 +363,18 @@ export class Orchestrator extends EventEmitter<Events> {
 
   /** What the start-up merge of "Engineer 1".."Engineer N" agents did (merged groups and skipped ones with reasons). */
   cloneMergeReport(): MergePlan { return this.cloneMerge; }
+
+  /** A fresh plan: identical-settings groups (merged at start), proposals (differ only in permissions; the user confirms) and skips. Read-only. */
+  cloneMergePlan(): MergePlan { return planCloneMerge(this.store.db); }
+
+  /** Merges a proposed group after the user confirmed: the head's permissions replace the clones'. Window only. */
+  async mergeCloneGroup(req: { headId: string; confirm: true }): Promise<void> {
+    const p = planCloneMerge(this.store.db).proposals.find((x) => x.headId === req.headId);
+    const working = p?.members.find((m) => this.isBusy(m.id) || this.store.hasRunningCallTo(m.id));
+    if (working) throw new Error(`${working.name} is working. Try again when it is idle.`);
+    applyProposal(this.store.db, req.headId, (e) => this.store.audit({ instanceId: e.instanceId, runId: null, action: e.action, outcome: 'allowed', detail: e.detail }), req.confirm);
+    this.changed();
+  }
 
   /** Sets a project agent's group to n agents (see clones.ts). */
   async setCloneCount(headId: string, n: number): Promise<void> {
