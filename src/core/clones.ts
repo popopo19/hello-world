@@ -82,7 +82,9 @@ export async function setCloneCount(headId: string, n: number): Promise<void> {
   const group = listGroup(headId);
 
   if (n > group.length) {
-    for (let index = group.length + 1; index <= n; index++) {
+    // Names are by position (Store.syncGroup); the stored index only has to be unique, so continue after the highest one.
+    const start = Math.max(0, ...group.map((a) => a.cloneIndex ?? 1)) + 1;
+    for (let index = start, left = n - group.length; left > 0; index++, left--) {
       const view = store.repoFor(head);
       const tree = await workspaces.create(view, cloneName(head, index, n));
       try {
