@@ -119,6 +119,9 @@ export interface AgentInstance {
   /** The organization team the agent belongs to; null = floating (then repoPath is its own repository folder). Absent for standalone agents. */
   teamId?: string | null;
   repoPath?: string;
+  /** Clone groups: null = the group head, else the head's id. cloneIndex: head = 1. */
+  cloneOf?: string | null;
+  cloneIndex?: number;
 }
 
 /** private = a folder the app made for the agent. existing = one the user picked. */
