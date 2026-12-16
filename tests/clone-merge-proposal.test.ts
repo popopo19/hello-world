@@ -87,6 +87,32 @@ describe('clone merge proposals', () => {
     expect(p.summary).toContain('narrows what some clones may do');
   });
 
+  it('mode changes come out as widens when the head is more permissive, and neutral settings are named in the summary', () => {
+    agent('Scout 1', cfg({ modes: { network: 'allow', write_files: 'allow' } }));
+    agent('Scout 2', cfg({ modes: { network: 'deny', write_files: 'allow' }, extra: 1 }));
+    const p = planCloneMerge(db).proposals[0]!;
+    expect(p.widens).toBe(true);
+    expect(p.narrows).toBe(false);
+    expect(p.members[1]!.changes.map((c) => c.kind)).toEqual(['widens', 'neutral']);
+    expect(p.summary).toContain('widens what some clones may do');
+    expect(p.summary).toContain("Other permission settings are replaced by the head's.");
+  });
+
+  it('only neutral changes: the summary does not claim nothing changes', () => {
+    agent('Dull 1', cfg({}));
+    agent('Dull 2', cfg({ extra: 1 }));
+    const p = planCloneMerge(db).proposals[0]!;
+    expect(p.summary).not.toContain('does not change what any clone may do');
+    expect(p.summary).toContain("Other permission settings are replaced by the head's.");
+  });
+
+  it('startup merge leaves permissions unchanged for a permissions-only differing group', () => {
+    const ids = engineers();
+    const old = ids.map(permsOf);
+    mergeNumberedAgents(db);
+    expect(ids.map(permsOf)).toEqual(old);
+  });
+
   it('applies: every clone gets the head permissions, nothing else changes, audit holds the before value', () => {
     const ids = engineers();
     const before = snapshot();

@@ -241,6 +241,26 @@ export interface MergeProposal {
   widens: boolean; narrows: boolean;
   summary: string;
 }
+export interface MergeMember { id: string; name: string; cloneIndex: number }
+export interface MergeGroup {
+  projectId: string; teamId: string | null;
+  /** The group name: the head's new name. */
+  base: string;
+  headId: string;
+  /** Head first (cloneIndex 1), then the clones in order. */
+  members: MergeMember[];
+}
+export type SkipReason = 'settings-differ' | 'running' | 'name-taken';
+export interface MergeSkip {
+  projectId: string; teamId: string | null; base: string;
+  agents: { id: string; name: string }[];
+  reason: SkipReason;
+  /** settings-differ: the settings that differ, e.g. "model", "permissions.modes", "instructions", "overrides", "extraReadAccess". */
+  differing: string[];
+  /** One human sentence for a report. */
+  detail: string;
+}
+export interface MergePlan { merges: MergeGroup[]; skipped: MergeSkip[]; proposals: MergeProposal[] }
 
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;

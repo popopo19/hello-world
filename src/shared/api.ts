@@ -5,10 +5,9 @@ import type {
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
-  MergeProposal, MergeProposalMember, MergeChange,
+  MergeProposal, MergeProposalMember, MergeChange, MergePlan, MergeSkip, SkipReason,
 } from './types';
-import type { MergePlan } from '../core/clone-merge';
-export type { MergeProposal, MergeProposalMember, MergeChange, MergePlan };
+export type { MergeProposal, MergeProposalMember, MergeChange, MergePlan, MergeSkip, SkipReason };
 
 /** Where a new agent works: a team, or floating with its own folder (chosen with pickTeamFolder). */
 export type AgentWhere = { teamId: string } | { teamId: null; repoPath: string };

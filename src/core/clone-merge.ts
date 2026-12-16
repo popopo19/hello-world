@@ -1,32 +1,12 @@
 import type { Db } from './db';
-import type { MergeChange, MergeProposal, MergeProposalMember } from '../shared/types';
+import type { MergeChange, MergeProposal, MergeProposalMember, MergeMember, MergeGroup, MergeSkip, SkipReason, MergePlan } from '../shared/types';
 
 /**
  * Turns old numbered agents ("Engineer 1".."Engineer 4") into one clone group, when they are the same agent in all but name.
  * Only sets agent_instances.clone_of / clone_index and renames the head. Never touches branches, worktrees, memory, runs,
  * usage or approvals. Safe to run on every start: a merged group is no longer a candidate.
  */
-export interface MergeMember { id: string; name: string; cloneIndex: number }
-export interface MergeGroup {
-  projectId: string; teamId: string | null;
-  /** The group name: the head's new name. */
-  base: string;
-  headId: string;
-  /** Head first (cloneIndex 1), then the clones in order. */
-  members: MergeMember[];
-}
-export type SkipReason = 'settings-differ' | 'running' | 'name-taken';
-export interface MergeSkip {
-  projectId: string; teamId: string | null; base: string;
-  agents: { id: string; name: string }[];
-  reason: SkipReason;
-  /** settings-differ: the settings that differ, e.g. "model", "permissions.modes", "instructions", "overrides", "extraReadAccess". */
-  differing: string[];
-  /** One human sentence for a report. */
-  detail: string;
-}
-export type { MergeChange, MergeProposal, MergeProposalMember };
-export interface MergePlan { merges: MergeGroup[]; skipped: MergeSkip[]; proposals: MergeProposal[] }
+export type { MergeChange, MergeProposal, MergeProposalMember, MergeMember, MergeGroup, MergeSkip, SkipReason, MergePlan };
 
 interface Row { id: string; project_id: string; team_id: string | null; name: string; status: string; template_id: string; overrides: string; repo_path: string | null; repo_default_branch: string | null }
 
@@ -181,9 +161,11 @@ function proposalOf(db: Db, base: string, head: Row, members: MergeMember[], row
   const widens = all.some((c) => c.kind === 'widens'), narrows = all.some((c) => c.kind === 'narrows');
   const nums = rows.map((r) => NAME.exec(r.name)![2]!);
   const others = list.slice(1).map((m) => m.name);
+  const neutral = all.some((c) => c.kind === 'neutral');
   const effect = widens && narrows ? 'This widens some clones and narrows others.' : widens ? 'This widens what some clones may do.'
-    : narrows ? 'This narrows what some clones may do.' : 'It does not change what any clone may do.';
-  const summary = `${base} ${nums[0]}-${nums[nums.length - 1]} can be merged into one group. ${rows[0]!.name}'s permissions will replace those of ${others.join(', ')}. ${effect}`;
+    : narrows ? 'This narrows what some clones may do.' : neutral ? '' : 'It does not change what any clone may do.';
+  const extra = neutral ? ' Other permission settings are replaced by the head\'s.' : '';
+  const summary = `${base} ${nums[0]}-${nums[nums.length - 1]} can be merged into one group. ${rows[0]!.name}'s permissions will replace those of ${others.join(', ')}.${effect ? ' ' + effect : ''}${extra}`;
   return { projectId: head.project_id, teamId: head.team_id, base, headId: head.id, members: list, widens, narrows, summary };
 }
 

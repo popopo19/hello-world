@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createHandlers } from '../src/main/handlers';
 import { Orchestrator } from '../src/core/orchestrator';
 import { FakeRuntime, makeRepo, setup } from './helpers';
 
@@ -13,6 +14,15 @@ describe('clone wiring', () => {
     expect(group.slice(1).every((a) => a.cloneOf === head.id)).toBe(true);
     // the window's list carries cloneOf and cloneIndex
     expect(s.app.store.listInstances().filter((i) => i.cloneOf === head.id)).toHaveLength(2);
+  });
+
+  it('mergeCloneGroup handler rejects confirm:false, missing confirm and extra keys', async () => {
+    const s = await setup();
+    const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} }) as any;
+    await expect(h.mergeCloneGroup({ headId: 'x', confirm: false })).rejects.toThrow();
+    await expect(h.mergeCloneGroup({ headId: 'x' })).rejects.toThrow();
+    await expect(h.mergeCloneGroup({ headId: 'x', confirm: true, extra: 1 })).rejects.toThrow();
+    await expect(h.mergeCloneGroup({ headId: 'x', confirm: true })).rejects.toThrow(/changed/); // valid shape reaches the core
   });
 
   it('sendToGroup picks the first idle clone', async () => {

@@ -368,6 +368,9 @@ export class Orchestrator extends EventEmitter<Events> {
 
   /** Merges a proposed group after the user confirmed: the head's permissions replace the clones'. Window only. */
   async mergeCloneGroup(req: { headId: string; confirm: true }): Promise<void> {
+    const p = planCloneMerge(this.store.db).proposals.find((x) => x.headId === req.headId);
+    const working = p?.members.find((m) => this.isBusy(m.id) || this.store.hasRunningCallTo(m.id));
+    if (working) throw new Error(`${working.name} is working. Try again when it is idle.`);
     applyProposal(this.store.db, req.headId, (e) => this.store.audit({ instanceId: e.instanceId, runId: null, action: e.action, outcome: 'allowed', detail: e.detail }), req.confirm);
     this.changed();
   }
