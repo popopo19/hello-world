@@ -34,6 +34,8 @@ export function createChat(c: ModelConfig, system: string, tools: ToolDef[]): Ch
   if (!baseUrl) throw new Error(`Unknown model provider "${c.provider}". Check Settings.`);
   if (c.free && !isLoopbackUrl(baseUrl)) throw new Error(`"${c.provider}" is marked free / runs on this computer, but ${baseUrl} is not on this computer. Fix it in Settings.`);
   if (!c.baseUrl && !c.apiKey) throw new Error(`Add your ${c.provider} API key in Settings.`);
+  // OpenAI's own models reject function tools on /chat/completions when they reason, so use /responses there.
+  if (c.provider === 'openai' && !c.baseUrl) return new OpenAiResponsesChat({ ...c, baseUrl }, system, tools);
   return new OpenAiChat({ ...c, baseUrl }, system, tools);
 }
 
@@ -92,7 +94,7 @@ class AnthropicChat implements Chat {
 /** OpenAI, OpenRouter, and anything that speaks the same language: Ollama, LM Studio, vLLM. */
 class OpenAiChat implements Chat {
   messages: any[] = [];
-  constructor(private c: ModelConfig & { baseUrl: string }, private system: string, private tools: ToolDef[]) {}
+  constructor(protected c: ModelConfig & { baseUrl: string }, protected system: string, protected tools: ToolDef[]) {}
   addUser(text: string) { this.messages.push({ role: 'user', content: text }); }
   addResults(results: ToolOutcome[]) {
     for (const r of results) this.messages.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `Error: ${r.output}` : r.output || '(no output)' });
@@ -122,6 +124,51 @@ class OpenAiChat implements Chat {
         // Only a server marked free costs nothing; any other price is unknown. OpenRouter says what it charged.
         costUsd: typeof r.usage?.cost === 'number' ? r.usage.cost : this.c.free && !(this.c.provider in BASE) ? 0 : null,
       },
+    };
+  }
+}
+
+/**
+ * OpenAI's own API through /responses. Messages stay in the chat/completions shape (so saved conversations
+ * keep working) and are converted per request. Stateless: store is false and reasoning items are not replayed.
+ */
+export class OpenAiResponsesChat extends OpenAiChat {
+  override async step(signal: AbortSignal): Promise<Turn> {
+    const input: any[] = [];
+    for (const m of this.messages) {
+      if (m.role === 'tool') input.push({ type: 'function_call_output', call_id: m.tool_call_id, output: m.content });
+      else if (m.role === 'assistant') {
+        if (m.content) input.push({ role: 'assistant', content: m.content });
+        for (const t of m.tool_calls ?? []) input.push({ type: 'function_call', call_id: t.id, name: t.function?.name, arguments: t.function?.arguments ?? '' });
+      } else input.push({ role: 'user', content: m.content });
+    }
+    const r = await postJson(`${this.c.baseUrl.replace(/\/+$/, '')}/responses`, {
+      model: this.c.model, instructions: this.system, input, store: false,
+      ...(this.tools.length ? { tools: this.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.schema, strict: false })) } : {}),
+    }, this.c.apiKey, signal);
+    if (!Array.isArray(r?.output)) throw new Error(`The model server sent no answer${r?.error?.message ? `: ${r.error.message}` : '.'}`);
+    if (r.status === 'failed') throw new Error(`The model server sent no answer${r.error?.message ? `: ${r.error.message}` : '.'}`);
+    if (r.status === 'incomplete' && r.incomplete_details?.reason === 'max_output_tokens') throw new Error('The model ran out of room for its answer.');
+    const texts: string[] = [];
+    const calls: ToolCall[] = [];
+    const tool_calls: any[] = [];
+    for (const item of r.output) {
+      if (item?.type === 'message') {
+        for (const p of Array.isArray(item.content) ? item.content : []) {
+          if (p?.type === 'output_text' && typeof p.text === 'string') texts.push(p.text);
+          else if (p?.type === 'refusal' && typeof p.refusal === 'string') texts.push(p.refusal);
+        }
+      } else if (item?.type === 'function_call') {
+        calls.push({ id: item.call_id, name: item.name, input: parseObject(item.arguments) });
+        tool_calls.push({ id: item.call_id, type: 'function', function: { name: item.name, arguments: item.arguments ?? '' } });
+      }
+    }
+    const text = texts.join('\n');
+    this.messages.push({ role: 'assistant', content: text || null, ...(tool_calls.length ? { tool_calls } : {}) });
+    const cached = r.usage?.input_tokens_details?.cached_tokens ?? 0;
+    return {
+      text, calls,
+      usage: { model: this.c.model, inputTokens: (r.usage?.input_tokens ?? 0) - cached, cachedTokens: cached, outputTokens: r.usage?.output_tokens ?? 0, costUsd: null },
     };
   }
 }

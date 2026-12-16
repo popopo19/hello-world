@@ -541,3 +541,11 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## A late first answer never overwrites a passed-up reply (2026-12-15)
 - **Choice (Lead).** In `calls.ts` `deliver`, an ask call whose real answer was already passed up (`report` set) keeps that reply and status; the early answer is only returned to the asker.
+
+## Built-in runtime + OpenAI uses /v1/responses (2026-12-15, Engineer 3, asked by Lead)
+- **Provider `openai` with no custom base URL talks to `POST <base>/responses`; every other provider and any custom base URL stays on `/chat/completions`, unchanged.** Why: reasoning models such as `gpt-6.2-sol` return 400 for function tools on `/chat/completions` unless `reasoning_effort` is `none`.
+- Chosen over sending `reasoning_effort: 'none'` because `none` turns reasoning off and lowers quality. No `reasoning_effort` is sent to anyone.
+- Each tool is sent with `strict: false` (the Responses API defaults to strict, which rejects our schemas with optional properties as "Invalid schema for function"); schemas are sent unchanged.
+- Stateless: `store: false`, reasoning items are not replayed. Saved messages keep the chat/completions shape and are converted per request (`OpenAiResponsesChat` in `src/core/runtime/models.ts`).
+- Unverified against the real API (tests use a fake local server).
+- Follow-up: a reasoning-effort setting in the UI.
