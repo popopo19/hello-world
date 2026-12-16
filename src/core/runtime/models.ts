@@ -144,7 +144,7 @@ export class OpenAiResponsesChat extends OpenAiChat {
     }
     const r = await postJson(`${this.c.baseUrl.replace(/\/+$/, '')}/responses`, {
       model: this.c.model, instructions: this.system, input, store: false,
-      ...(this.tools.length ? { tools: this.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.schema })) } : {}),
+      ...(this.tools.length ? { tools: this.tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.schema, strict: false })) } : {}),
     }, this.c.apiKey, signal);
     if (!Array.isArray(r?.output)) throw new Error(`The model server sent no answer${r?.error?.message ? `: ${r.error.message}` : '.'}`);
     if (r.status === 'failed') throw new Error(`The model server sent no answer${r.error?.message ? `: ${r.error.message}` : '.'}`);

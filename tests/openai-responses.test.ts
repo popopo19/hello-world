@@ -20,7 +20,10 @@ async function serve(status: number, reply: unknown): Promise<{ url: string; see
 }
 afterEach(() => { server?.close(); server = undefined; });
 
-const tools = [{ name: 'read', description: 'Read a file', schema: { type: 'object', properties: {} } }];
+const tools = [
+  { name: 'read', description: 'Read a file', schema: { type: 'object', properties: {} } },
+  { name: 'write', description: 'Write a file', schema: { type: 'object', properties: { path: { type: 'string' }, note: { type: 'string' } }, required: ['path'] } },
+];
 const sig = () => new AbortController().signal;
 
 describe('OpenAI Responses', () => {
@@ -48,7 +51,10 @@ describe('OpenAI Responses', () => {
         { type: 'function_call', call_id: 'c1', name: 'read', arguments: '{}' },
         { type: 'function_call_output', call_id: 'c1', output: 'data' },
       ],
-      tools: [{ type: 'function', name: 'read', description: 'Read a file', parameters: tools[0]!.schema }],
+      tools: [
+        { type: 'function', name: 'read', description: 'Read a file', parameters: tools[0]!.schema, strict: false },
+        { type: 'function', name: 'write', description: 'Write a file', parameters: tools[1]!.schema, strict: false },
+      ],
     });
     expect(JSON.stringify(seen[0]!.body)).not.toContain('reasoning');
     expect(turn.text).toBe('Looking.');
