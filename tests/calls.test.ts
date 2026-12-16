@@ -505,6 +505,27 @@ describe('reporting back', () => {
     expect(heard[0]).toContain('Now it is built.');
     await settle(t);
   });
+  it('never lets a late first answer overwrite a reply that was already passed up', async () => {
+    const t = await team({
+      a: async (self, c) => { if (!self.input.includes(REPORT_PREFIX)) return ask('lead')(self, c); return 'ok'; },
+      lead: assign('dev', async () => 'Now it is built.'), dev: async () => 'built',
+    });
+    const calls = t.app.calls as unknown as { workNote: (callee: { id: string }) => Promise<string> };
+    const real = calls.workNote.bind(calls);
+    let first = true;
+    vi.spyOn(calls, 'workNote').mockImplementation(async (callee) => {
+      if (callee.id !== t.ids.lead || !first) return real(callee);
+      first = false; // the answer's own note: hold it until the real answer has been passed up
+      await vi.waitFor(() => expect(t.calls().find((c) => c.kind === 'ask' && c.calleeId === t.ids.lead)?.reply).toContain('Now it is built.'), { timeout: 5000 });
+      return real(callee);
+    });
+    expect((await t.start('a').finished).output).toContain('Task id');
+    await settle(t);
+    const ask1 = t.calls().find((c) => c.kind === 'ask' && c.calleeId === t.ids.lead)!;
+    expect(ask1.reply).toContain('Now it is built.');
+    expect(ask1.status).toBe('done');
+    expect(ask1.endedAt).not.toBeNull();
+  });
   it('reports failure too', async () => {
     const heard: string[] = [];
     const t = await team({ a: assign('b', async (self) => { heard.push(self.input); return 'ok'; }), b: async () => { throw new Error('boom'); } });
