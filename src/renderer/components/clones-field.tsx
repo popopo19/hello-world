@@ -11,7 +11,7 @@ export function CloneSettings({ agent, head }: { agent: AgentInstance; head: Age
   const [busy, setBusy] = useState(false);
   useEffect(() => { setValue(String(count)); }, [count]);
   const n = Number(value);
-  const valid = Number.isInteger(n) && n >= 1;
+  const valid = Number.isInteger(n) && n >= 1 && n <= 1000;
   const apply = async () => {
     setBusy(true); setError('');
     try { await api.setCloneCount(head.id, n); } catch (e) { setError((e as Error).message); setValue(String(count)); } finally { setBusy(false); }
@@ -33,7 +33,7 @@ export function CloneSettings({ agent, head }: { agent: AgentInstance; head: Age
         </label>
         <button type="button" disabled={busy || !valid || n === count} onClick={() => void apply()}>Set clones</button>
       </div>
-      <p className="hint">1 or more. Each clone has its own memory, branch and worktree; identity and permissions are shared by the whole group.{count > 1 && ` Saving changes here changes all ${count}.`}</p>
+      <p className="hint">1 or more (at most 1000). Each clone has its own memory, branch and worktree; identity and permissions are shared by the whole group.{count > 1 && ` Saving changes here changes all ${count}.`}</p>
       {error && <p className="warn" role="alert">{error}</p>}
     </section>
   );

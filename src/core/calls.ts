@@ -85,7 +85,7 @@ export class Calls {
       const head = this.head(id);
       const group = this.clones().listGroup(head.id);
       const at = group.findIndex((a) => a.id === id);
-      if (group.length > 1 && at >= 0) return this.clones().cloneName(head, at + 1, group.length);
+      if (group.length > 1 && at >= 0) return this.clones().cloneName(head, group[at]!.cloneIndex ?? at + 1, group.length);
     } catch { /* removed agent: fall back to the name kept for it */ }
     return this.store.instanceName(id);
   }
@@ -289,6 +289,7 @@ export class Calls {
       if (sibling ? this.reaches(callee.id, caller.id, new Set(), this.siblingWaits) : this.reaches(calleeGroup, own.id)) throw new Error(`Refused: ${who} is waiting on you, so this would deadlock.`);
       if (depth > maxCallDepth) throw new Error(`Refused: calls can only be ${maxCallDepth} deep. Do this part yourself, or finish and report what is left.`);
     } catch (e) {
+      this.direct.delete(call.id);
       this.fail(call, e as Error);
       throw e;
     }

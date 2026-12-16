@@ -269,7 +269,7 @@ function AddAgent(props: AddProps) {
   const place = usePlace(props.project.id, props.teamId);
   const [clones, setClones] = useState('1');
   const n = Number(clones);
-  const clonesOk = Number.isInteger(n) && n >= 1;
+  const clonesOk = Number.isInteger(n) && n >= 1 && n <= 1000;
   return (
     <>
       {templates.length === 0 ? <>
@@ -286,7 +286,7 @@ function AddAgent(props: AddProps) {
           <label className="field"><span>Number of clones</span>
             <input type="number" min={1} step={1} value={clones} onChange={(e) => setClones(e.target.value)} />
           </label>
-          <small className="hint">1 or more. Each clone has its own memory, branch and worktree; settings are shared.</small>
+          <small className="hint">1 or more (at most 1000). Each clone has its own memory, branch and worktree; settings are shared.</small>
           {place.field}
           <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where || !clonesOk}>Add agent</button></div>
         </form>

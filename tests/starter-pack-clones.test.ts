@@ -33,6 +33,14 @@ describe('starter packs with clones', () => {
     });
   });
 
+  it('refuses a pack whose clone names would collide', async () => {
+    const s = await world();
+    const save = (members: object[]) => () => s.app.teams.save({ id: null, name: 'Clash', members: members as never });
+    expect(save([{ ...cfg('Alpha'), id: null, clones: 3 }, { ...cfg('Alpha 2'), id: null }])).toThrow(/"Alpha 2".*already/);
+    expect(save([{ ...cfg('Alpha'), id: null, clones: 2 }, { ...cfg('Alpha 1'), id: null, clones: 2 }])).toThrow(/Alpha 1/);
+    expect(save([{ ...cfg('Alpha'), id: null, clones: 2 }, { ...cfg('Beta'), id: null, clones: 2 }])).not.toThrow();
+  });
+
   it('export includes the count and import keeps it', async () => {
     const s = await world();
     const team = s.app.teams.save({ id: null, name: 'Crew', members: [{ ...cfg('Alpha'), id: null, clones: 4 }, { ...cfg('Beta'), id: null }] });

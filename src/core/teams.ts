@@ -30,6 +30,16 @@ export class Teams {
       return { ...parseTemplate(config), id: memberId ?? randomUUID(), ...(clones !== undefined && clones > 1 ? { clones } : {}) };
     });
     if (new Set(members.map((m) => m.name.toLowerCase())).size !== members.length) throw new Error('Each agent in a starter pack needs a different name.');
+    // A group of clones shows as "<name> 1".."<name> N": none of those may equal another member's name or another group's clone name.
+    const used = new Map<string, string>(members.map((m) => [m.name.toLowerCase(), m.name]));
+    for (const m of members) {
+      for (let i = 1; i <= (m.clones ?? 1) && (m.clones ?? 1) > 1; i++) {
+        const derived = `${m.name} ${i}`;
+        const other = used.get(derived.toLowerCase());
+        if (other !== undefined) throw new Error(`The clones of ${m.name} would be named "${derived}", which is already the name of ${other === derived ? 'another agent' : `"${other}"`} in this starter pack. Rename one of them.`);
+        used.set(derived.toLowerCase(), derived);
+      }
+    }
     if (new Set(members.map((m) => m.id)).size !== members.length) throw new Error('Each agent in a starter pack needs its own id.');
     const all = this.saved();
     if (id !== null && !all.some((t) => t.id === id)) throw new Error('That starter pack no longer exists.');
