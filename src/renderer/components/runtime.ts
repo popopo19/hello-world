@@ -1,7 +1,23 @@
 import { PROVIDERS, type PermissionSet, type RuntimeInfo, type Settings, type SettingsView } from '../../shared/types';
 import { AVAILABLE } from '../labels';
 
-export const MODELS: Record<string, string[]> = { anthropic: ['haiku', 'sonnet', 'opus', 'fable'] };
+// Snapshot (2026-12-15) that can go stale: free text always works. Newest first, no "-codex" variants.
+export const MODELS: Record<string, string[]> = {
+  anthropic: ['haiku', 'sonnet', 'opus', 'fable'],
+  openai: ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-astra', 'gpt-6-luna'],
+};
+
+/** Model chosen when the provider changes. */
+export const DEFAULT_MODEL: Record<string, string> = { anthropic: 'sonnet', openai: 'gpt-6.2-sol' };
+
+/** Short plain descriptions shown beside a suggestion. */
+export const MODEL_NOTES: Record<string, string> = {
+  'gpt-6.3-astra': 'most capable and intuitive (needs Codex CLI 0.177.0+)',
+  'gpt-6.2-astra': 'most capable of 6.2, demanding work',
+  'gpt-6.2-sol': 'everyday coding (Codex default)',
+  'gpt-6.1-terra': 'fast, visual',
+  'gpt-6-luna': 'cheapest, high-volume',
+};
 
 export const providersFor = (r: RuntimeInfo | undefined, s: Settings): { id: string; name: string }[] =>
   [...Object.entries(PROVIDERS).map(([id, name]) => ({ id, name: name as string })), ...s.servers]

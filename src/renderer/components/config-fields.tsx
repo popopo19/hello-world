@@ -1,7 +1,7 @@
 import type { TemplateConfig } from '../../shared/types';
 import { NumberInput } from '../hooks';
 import { PermissionEditor } from './permissions';
-import { MODELS, providersFor, warnings } from './runtime';
+import { DEFAULT_MODEL, providersFor, warnings } from './runtime';
 import { ModelField, isLocalOllama, useToolSupport } from './model-field';
 import type { Setup } from './library';
 
@@ -25,7 +25,7 @@ export function ConfigFields({ form, set, setup, resetKey = 0 }: {
   const { runtimes, view } = setup;
   const { runtime, local, supportsTools } = useConfigFields(form, setup);
   const providers = providersFor(runtime, view.settings);
-  const setProvider = (provider: string) => set({ provider, model: MODELS[provider]?.[1] ?? '' });
+  const setProvider = (provider: string) => set({ provider, model: DEFAULT_MODEL[provider] ?? '' });
   const setRuntime = (id: string) => {
     set({ runtime: id });
     const allowed = providersFor(runtimes.find((r) => r.id === id), view.settings);
@@ -51,7 +51,7 @@ export function ConfigFields({ form, set, setup, resetKey = 0 }: {
             </select>
           </label>
         </div>
-        <ModelField provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} supportsTools={supportsTools} />
+        <ModelField provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} codex={form.runtime === 'codex'} supportsTools={supportsTools} />
         {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="pair" key={resetKey}>
           <label className="field"><span>Expected minutes</span>
