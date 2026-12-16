@@ -475,6 +475,13 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Choice.** Every agent (all four runtimes, standalone agents too) has a tool `ask_user`: 1 to 5 questions, each up to 300 characters with 2 to 6 different options of up to 80 characters. The window shows each question with its options as buttons, an always-present "Other" text box (up to 2000 characters), "Decline to answer" and "Send answers" (questions left empty go back as skipped). The run waits like any other prompt. The answers come back as the tool result, marked as the user's words: data, not instructions.
 - **No permission.** It only asks the user, so it needs no permission and has no switch. It is recorded in the audit log (answered, declined or blocked), the user can decline, and stopping the run cancels the waiting question.
+
+## Starter packs support clones (2026-12-16, Lead task)
+
+- **Choice.** Each starter pack member has an optional `clones` count (whole number 1 to 1000, checked with `isValidCloneCount`; absent = 1, and a saved 1 is not stored). Adding the pack creates each agent as before, then grows it with `setCloneCount` (the existing clone path), so clones share the head's settings like any group.
+- **File.** Export writes `clones` for every member (1 when not set). Import keeps it; a file without it (an older export) imports as 1. A bad value (0, negative, fraction, text, null, over 1000) is refused at preview with "the number of clones for <name> must be a whole number from 1 to 1000". The file format version stays 1 because the field is optional.
+- **Window.** The starter pack editor shows "Number of clones" on each member card; an invalid entry blocks saving. The window repeats the 1 to 1000 rule locally because it cannot import core code.
+- **Not checked.** Not seen in a real window; if growing the group fails while adding a pack, the head stays (same as the Add dialog).
 - **YOLO never answers.** The request kind is `question`; YOLO release and `recheckPending` only touch `permission` requests, and `Approvals.resolve` refuses a question that has no valid answers or is marked `auto`. Only the window's `answerQuestion` call (strict schema, window only) can answer it; `resolveApproval` can only decline it.
 - **Limits.** At most 2 questions waiting per agent and 20 asked per run; beyond that the agent gets a plain error and nothing is shown. Invalid questions return an error and show nothing.
 - **Untrusted text.** Question and option text is shown as plain text (not Markdown, no HTML, no images).

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Team, TeamMember, TemplateConfig } from '../shared/types';
 import { parseTemplate } from './permissions/capabilities';
+import { isValidCloneCount } from './clones';
 import type { Store } from './store';
 
 const schema = z.strictObject({
@@ -21,11 +22,12 @@ export class Teams {
   }
 
   /** id null = a new one. A member with id null is new. Each member's config is checked like a library agent's, and kept exactly as given. */
-  save(input: { id: string | null; name: string; members: (TemplateConfig & { id: string | null })[] }): Team {
+  save(input: { id: string | null; name: string; members: (TemplateConfig & { id: string | null; clones?: number })[] }): Team {
     const { id, name, members: raw } = schema.parse(input);
     const members: TeamMember[] = raw.map((m) => {
-      const { id: memberId, ...config } = m;
-      return { ...parseTemplate(config), id: memberId ?? randomUUID() };
+      const { id: memberId, clones, ...config } = m as typeof m & { clones?: unknown };
+      if (clones !== undefined && !isValidCloneCount(clones)) throw new Error(`The number of clones for ${typeof config.name === 'string' ? config.name : 'an agent'} must be a whole number from 1 to 1000.`);
+      return { ...parseTemplate(config), id: memberId ?? randomUUID(), ...(clones !== undefined && clones > 1 ? { clones } : {}) };
     });
     if (new Set(members.map((m) => m.name.toLowerCase())).size !== members.length) throw new Error('Each agent in a starter pack needs a different name.');
     if (new Set(members.map((m) => m.id)).size !== members.length) throw new Error('Each agent in a starter pack needs its own id.');

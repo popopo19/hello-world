@@ -6,7 +6,9 @@ import { Dialog, useAction } from '../hooks';
 import { ConfigFields, useConfigFields } from './config-fields';
 import { blank, type Setup } from './library';
 
-type Member = TemplateConfig & { id: string | null };
+type Member = TemplateConfig & { id: string | null; clones?: number };
+// Same rule as isValidCloneCount in core/clones.ts (the window cannot import core): a whole number, 1 to 1000.
+const validClones = (n: number) => Number.isInteger(n) && n >= 1 && n <= 1000;
 interface Row { key: number; member: Member }
 
 // A member is its own copy of an agent's setup. Copying never links it back to the library.
@@ -34,7 +36,9 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
   const lower = members.map((m) => m.name.trim().toLowerCase());
   const duplicate = lower.some((n, i) => lower.indexOf(n) !== i);
   const [noToolIds, setNoToolIds] = useState<Record<number, boolean>>({});
-  const blocked = rows.some((r) => !r.member.name.trim() || noToolIds[r.key]);
+  const [cloneText, setCloneText] = useState<Record<number, string>>({});
+  const badClones = (r: Row) => cloneText[r.key] !== undefined && !(cloneText[r.key]!.trim() !== '' && validClones(Number(cloneText[r.key])));
+  const blocked = rows.some((r) => !r.member.name.trim() || noToolIds[r.key] || badClones(r));
   const chosen = templates.find((t) => t.id === pick) ?? templates[0];
   const add = () => {
     if (!chosen) return;
@@ -85,7 +89,7 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
         <h3>Agents</h3>
         {rows.length === 0 && <p className="hint">None yet.</p>}
         {rows.map((r) => {
-          const set = (patch: Partial<TemplateConfig>) => setRows((all) => all.map((x) => (x.key === r.key ? { ...x, member: { ...x.member, ...patch } } : x)));
+          const set = (patch: Partial<Member>) => setRows((all) => all.map((x) => (x.key === r.key ? { ...x, member: { ...x.member, ...patch } } : x)));
           const isOpen = open === r.key;
           return (
             <div key={r.key} className="member-card" role="group" aria-label={`Member ${r.member.name}`}>
@@ -95,6 +99,15 @@ export function TeamForm({ team, state, setup, onSaved, onDeleted }: { team?: Te
                 <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.key)}>{isOpen ? 'Done' : 'Edit'}</button>
                 <button type="button" className="danger" onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}>Remove</button>
               </div>
+              <label className="field"><span>Number of clones</span>
+                <input type="number" min={1} max={1000} step={1} value={cloneText[r.key] ?? String(r.member.clones ?? 1)} onChange={(e) => {
+                  const text = e.target.value;
+                  setCloneText((m) => ({ ...m, [r.key]: text }));
+                  const n = Number(text);
+                  set({ clones: text.trim() !== '' && validClones(n) ? n : undefined });
+                }} />
+              </label>
+              {badClones(r) && <p className="hint" role="alert">The number of clones must be a whole number from 1 to 1000.</p>}
               <ToolCheck form={r.member} setup={setup} onNoTools={(v) => setNoToolIds((m) => (!!m[r.key] === v ? m : { ...m, [r.key]: v }))} />
               {!isOpen && noToolIds[r.key] && <p className="hint" role="alert">This model does not support tools, so it cannot run on the Built-in runtime. Edit the agent to change it.</p>}
               {isOpen && <MemberFields form={r.member} set={set} setup={setup} />}

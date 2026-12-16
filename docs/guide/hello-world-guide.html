@@ -471,6 +471,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   <li><b>Create a new agent</b>: a <b>starter-pack-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this starter pack.</li>
   <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the starter pack already has agents, a dialog <b>"Replace the agents in this starter pack?"</b> asks first, and says nothing is saved until you save the starter pack.</li>
   <li>Edit or Remove each member. Names in a starter pack must differ; a starter pack needs at least one agent and a title.</li>
+  <li><b>Number of clones</b> on each member (a whole number from 1 to 1000, default 1): adding the starter pack to a project creates that agent as a group of that many <a href="#ha-clones">clones</a>. The export file (JSON) carries the count; an older file without it imports as 1; a bad value (0, negative, not a number, over 1000) is refused with a message.</li>
   </ul></li>
 <li>Deleting a starter pack keeps the agents in your library and projects.</li>
 <li>The New project dialog can also add a starter pack on creation.</li>
@@ -581,6 +582,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Separate</b>: each clone has its own memory, its own branch, its own worktree and its own history. Clones never share a worktree.</li>
 <li><b>Shared</b>: one identity (name, description, instructions, runtime, model), the same settings and permissions, and the same <b>Extra read access</b>. Editing the group in the <a href="#ha-identity">Identity tab</a> applies to every clone.</li>
 <li><b>Renaming</b>: the name is shared, so saving a new name on the head or on any clone renames the group: the head gets the name, the clones "Name 2", "Name 3"... Refused if the name or any clone name is already used by another agent.</li>
+<li><b>Starter packs</b>: each member of a starter pack has its own <b>Number of clones</b>, so adding the pack creates every agent already as a group.</li>
 <li>Click the row to <b>expand</b> it and see the clones; each one can be opened on its own.</li>
 <li>The (n/total) count shows wherever an agent's status appears.</li>
 </ul>

@@ -62,7 +62,7 @@ export interface Api {
   /** Merges a proposal from cloneMergePlan (the head's permissions replace the other clones'). confirm must be true. Refused if any member is working or the group changed. */
   mergeCloneGroup(req: { headId: string; confirm: true }): void;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
-  saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
+  saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null; clones?: number })[]): Team;
   deleteTeam(id: string): void;
   /** Starter pack: saves a copy named "<name> copy" with independent members and returns it. */
   duplicateTeam(id: string): Team;
@@ -270,6 +270,8 @@ export interface ProjectDeleteResult {
 export interface ImportItemPreview {
   name: string; description: string; runtime: string; provider: string; model: string;
   systemPromptLength: number; permissions: PermissionSet; budget: TemplateConfig['budget'];
+  /** Starter pack members only, and only when more than 1. */
+  clones?: number;
 }
 export interface ImportPreview {
   /** Single use; held in the main process. */
