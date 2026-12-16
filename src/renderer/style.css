@@ -15,7 +15,7 @@
   --primary-hover: light-dark(#383838, #ffffff);
   --on-primary: light-dark(#ffffff, #0a0a0a);
   --accent: light-dark(#b8480a, #ff8a4a);      /* logo orange (#F26B1D) tuned per theme: status dots, links, focus */
-  --ok: light-dark(#1a7a3c, #4cc674);          /* agent "working" only (green, apart from orange accent, yellow wait, red bad) */
+  --ok: light-dark(#1a7a3c, #4cc674);          /* agent "working" status dot only (green, apart from orange accent, yellow wait, red bad) */
   --wait: light-dark(#6e5600, #f0cd4a);        /* waiting for the user (yellow, apart from the orange accent) */
   --wait-bg: light-dark(#fffbe0, #1c1a06);
   --wait-line: light-dark(#d4b82a, #6b5c14);
@@ -184,7 +184,7 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .diff [data-line=hunk] { color: var(--wait); } .diff [data-line=meta] { color: var(--soft); }
 .outcome { color: var(--soft); font-size: var(--fs-small); }
 .outcome[data-status=failed] { color: var(--bad); }
-.working { color: var(--ok); animation: breathe 1.8s ease-in-out infinite; }
+.working { color: var(--soft); animation: breathe 1.8s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
 
@@ -438,7 +438,6 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .home-row small { margin-left: auto; }
 .home-row .clip + small.clip { margin-left: 0; color: var(--soft); }
 .home-row .status-text { margin-left: auto; font-size: var(--fs-small); color: var(--soft); white-space: nowrap; }
-.home-row .status-text[data-state=working] { color: var(--ok); font-weight: 600; }
 .home-row .status-text[data-state=waiting] { color: var(--wait); font-weight: 600; }
 .home-totals { display: flex; gap: 40px; margin: 10px 0 8px; }
 .home-totals div { display: flex; flex-direction: column; gap: 2px; }
