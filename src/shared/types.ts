@@ -230,6 +230,38 @@ export interface Usage {
   /** null = the runtime does not know; priced from the table in Settings. */
   costUsd: number | null;
 }
+/** One change a clone merge proposal would make to one clone's permissions, in plain words. */
+export interface MergeChange { kind: 'widens' | 'narrows' | 'neutral'; text: string }
+export interface MergeProposalMember { id: string; name: string; newName: string; cloneIndex: number; changes: MergeChange[] }
+/** A numbered group that differs only in permissions: the head's permissions would replace the others'. The user confirms it in the window. */
+export interface MergeProposal {
+  projectId: string; teamId: string | null; base: string; headId: string;
+  /** Head first. */
+  members: MergeProposalMember[];
+  widens: boolean; narrows: boolean;
+  summary: string;
+}
+export interface MergeMember { id: string; name: string; cloneIndex: number }
+export interface MergeGroup {
+  projectId: string; teamId: string | null;
+  /** The group name: the head's new name. */
+  base: string;
+  headId: string;
+  /** Head first (cloneIndex 1), then the clones in order. */
+  members: MergeMember[];
+}
+export type SkipReason = 'settings-differ' | 'running' | 'name-taken';
+export interface MergeSkip {
+  projectId: string; teamId: string | null; base: string;
+  agents: { id: string; name: string }[];
+  reason: SkipReason;
+  /** settings-differ: the settings that differ, e.g. "model", "permissions.modes", "instructions", "overrides", "extraReadAccess". */
+  differing: string[];
+  /** One human sentence for a report. */
+  detail: string;
+}
+export interface MergePlan { merges: MergeGroup[]; skipped: MergeSkip[]; proposals: MergeProposal[] }
+
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
