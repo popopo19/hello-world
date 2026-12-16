@@ -72,7 +72,8 @@ describe('clone merge', () => {
     const w = plan.skipped.find((s) => s.base === 'Writer')!;
     expect(w).toMatchObject({ reason: 'settings-differ', differing: ['model'] });
     expect(w.agents.map((a) => a.name)).toEqual(['Writer 1', 'Writer 2', 'Writer 3']);
-    expect(plan.skipped.find((s) => s.base === 'Tester')!.differing).toEqual(['permissions.modes']);
+    expect(plan.skipped.find((s) => s.base === 'Tester')).toBeUndefined(); // permissions only: a proposal, never merged by itself
+    expect(plan.proposals.map((p) => p.base)).toEqual(['Tester']);
     applyCloneMerge(db, plan);
     expect(row(ids[0]!).name).toBe('Tester 1');
   });
@@ -103,7 +104,7 @@ describe('clone merge', () => {
     agent('p1', 'Eng 1'); agent('p2', 'Eng 2');
     agent('p1', 'Ops 1', cfg(), { team: 'x' }); agent('p1', 'Ops 2', cfg(), { team: 'y' });
     agent('p1', 'Solo 1');
-    expect(planCloneMerge(db)).toEqual({ merges: [], skipped: [] });
+    expect(planCloneMerge(db)).toEqual({ merges: [], skipped: [], proposals: [] });
   });
 
   it('does not merge floating agents in different repos or default branches', () => {
@@ -135,7 +136,7 @@ describe('clone merge', () => {
     mergeNumberedAgents(db);
     const snap = db.prepare(`SELECT id, name, clone_of, clone_index FROM agent_instances ORDER BY id`).all();
     const plan = mergeNumberedAgents(db);
-    expect(plan).toEqual({ merges: [], skipped: [] });
+    expect(plan).toEqual({ merges: [], skipped: [], proposals: [] });
     expect(db.prepare(`SELECT id, name, clone_of, clone_index FROM agent_instances ORDER BY id`).all()).toEqual(snap);
   });
 

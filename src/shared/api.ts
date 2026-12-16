@@ -5,7 +5,10 @@ import type {
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
+  MergeProposal, MergeProposalMember, MergeChange,
 } from './types';
+import type { MergePlan } from '../core/clone-merge';
+export type { MergeProposal, MergeProposalMember, MergeChange, MergePlan };
 
 /** Where a new agent works: a team, or floating with its own folder (chosen with pickTeamFolder). */
 export type AgentWhere = { teamId: string } | { teamId: null; repoPath: string };
@@ -48,6 +51,10 @@ export interface Api {
   addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere, clones?: number): AgentInstance;
   /** Makes the group of a project agent n agents big (1..8). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
   setCloneCount(agentId: string, n: number): void;
+  /** A fresh look at numbered agents ("Engineer 1..4"): groups to merge at start, proposals (differ only in permissions; the head's replace the others') and skips. Read-only. */
+  cloneMergePlan(): MergePlan;
+  /** Merges a proposal from cloneMergePlan (the head's permissions replace the other clones'). confirm must be true. Refused if any member is working or the group changed. */
+  mergeCloneGroup(req: { headId: string; confirm: true }): void;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;

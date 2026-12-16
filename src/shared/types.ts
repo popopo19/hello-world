@@ -230,6 +230,18 @@ export interface Usage {
   /** null = the runtime does not know; priced from the table in Settings. */
   costUsd: number | null;
 }
+/** One change a clone merge proposal would make to one clone's permissions, in plain words. */
+export interface MergeChange { kind: 'widens' | 'narrows' | 'neutral'; text: string }
+export interface MergeProposalMember { id: string; name: string; newName: string; cloneIndex: number; changes: MergeChange[] }
+/** A numbered group that differs only in permissions: the head's permissions would replace the others'. The user confirms it in the window. */
+export interface MergeProposal {
+  projectId: string; teamId: string | null; base: string; headId: string;
+  /** Head first. */
+  members: MergeProposalMember[];
+  widens: boolean; narrows: boolean;
+  summary: string;
+}
+
 export interface AuditEntry {
   id: number; at: number; instanceId: string; runId: string | null;
   action: string; outcome: 'allowed' | 'approved' | 'denied' | 'blocked'; detail: string;
