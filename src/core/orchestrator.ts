@@ -6,7 +6,7 @@ import { Approvals } from './approvals';
 import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
-import { Calls } from './calls';
+import { Calls, type CloneApi, noClones } from './calls';
 import { emptyDoc } from './context/doc';
 import { DOC_FILE, DocFile } from './context/doc-file';
 import { type Completer, Memory } from './context/memory';
@@ -104,6 +104,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly readGrants: ReadGrants;
   readonly attachments: Attachments;
   readonly calls: Calls;
+  /** Agent groups (a head and its clones). Replace with the real one from clones.ts; until then every agent is a group of one. */
+  clones: CloneApi;
   readonly memory: Memory;
   readonly teams: Teams;
   /** The project's tree of teams (the organization). Window only. */
@@ -142,7 +144,8 @@ export class Orchestrator extends EventEmitter<Events> {
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
     this.attachments = new Attachments(this.store, opts.dataDir, this.projectFiles, this.readGrants);
     this.gate = new PermissionGate(this.store, this.approvals, this.readGrants);
-    this.calls = new Calls(this, this.store, this.approvals, this.settings);
+    this.clones = noClones(this.store);
+    this.calls = new Calls(this, this.store, this.approvals, this.settings, () => this.clones);
     this.runtimes = opts.runtimes ?? {
       'claude-code': () => new ClaudeCodeRuntime(), builtin: () => new BuiltinRuntime(), codex: () => new CodexRuntime(), aider: () => new AiderRuntime(),
     };
@@ -790,6 +793,16 @@ export class Orchestrator extends EventEmitter<Events> {
     const entry = this.launch(instance, input, { sessionId: previous?.sessionId ?? undefined, expectedMs, missed: missed?.text, attachmentIds });
     missed?.given();
     return { run: entry.run, finished: entry.finished };
+  }
+
+  /**
+   * The user sends work to a group (by its head's id): the first idle clone takes it. If all are busy it waits its turn
+   * (first in first out) and `startRun` happens when one frees; abort the signal to give up. To address one clone, call startRun with its own id.
+   * Waiting is not kept across an app restart.
+   */
+  async sendToGroup(headId: string, input: string, signal: AbortSignal = this.closing, attachmentIds: string[] = []): Promise<{ run: Run; finished: Promise<Run> }> {
+    const { clone, release } = await this.calls.claimClone(headId, signal);
+    try { return this.startRun(clone.id, input, undefined, undefined, attachmentIds); } finally { release(); }
   }
 
   /** Runs a call from another agent, pausing whatever the agent is doing if interrupt is set. */

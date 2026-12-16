@@ -30,6 +30,22 @@ export function inReach(teams: { id: string; parentTeamId: string | null }[], ca
   return false;
 }
 
+/** What calls and the orchestrator need from src/core/clones.ts (agent groups: a head and its clones). */
+export interface CloneApi {
+  headOf(agentId: string): AgentInstance;
+  /** The head first, then its clones. A plain agent is a group of one. */
+  listGroup(headId: string): AgentInstance[];
+  pickIdleClone(headId: string): AgentInstance | null;
+  cloneName(head: AgentInstance, index: number, total: number): string;
+}
+/** Used until a real one is set: every agent is its own group of one. */
+export const noClones = (store: Pick<Store, 'getInstance'>): CloneApi => ({
+  headOf: (id) => store.getInstance(id),
+  listGroup: (id) => [store.getInstance(id)],
+  pickIdleClone: () => null,
+  cloneName: (head, index) => `${head.name} ${index}`,
+});
+
 /** Ended by the user, so the caller is not woken up to work around it. */
 class StoppedByUser extends Error {}
 
@@ -48,16 +64,78 @@ export class Calls {
   /** Calls being delivered, so a rewind can cancel them, and why one was cancelled. */
   private controllers = new Map<string, AbortController>();
   private cancelled = new Map<string, string>();
+  /**
+   * Work waiting for a clone of a busy group, first in first out per group (by head id). Not kept across a restart:
+   * a waiting call dies with the app, like any call being delivered.
+   */
+  private queues = new Map<string, object[]>();
+  /** Clones picked for work that has not started yet, so two waiting calls never pick the same one. */
+  private reserved = new Set<string>();
 
-  constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore) {}
+  constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore, private clones: () => CloneApi = () => noClones(store)) {}
 
-  /** The agents `caller` may call or read, by its reach. Nobody else is ever shown to it. */
+  private head(id: string): AgentInstance { return this.clones().headOf(id); }
+  /** The name the user sees: "Engineer 2" when the agent is one of several in a group. */
+  displayName(id: string): string {
+    try {
+      const head = this.head(id);
+      const group = this.clones().listGroup(head.id);
+      const at = group.findIndex((a) => a.id === id);
+      if (group.length > 1 && at >= 0) return this.clones().cloneName(head, at + 1, group.length);
+    } catch { /* removed agent: fall back to the name kept for it */ }
+    return this.store.instanceName(id);
+  }
+  /** Who answered a call: the clone that ran it, once there is one. */
+  private calleeName(c: Call): string {
+    try { if (c.runId) return this.displayName(this.store.getRun(c.runId).instanceId); } catch { /* the run is gone */ }
+    return this.displayName(c.calleeId);
+  }
+
+  /** The agents `caller` may call or read, by its reach. Nobody else is ever shown to it. Clones are reached through their head. */
   reachable(caller: AgentInstance): AgentInstance[] {
     if (caller.folderKind) return [];
     const fresh = this.store.getInstance(caller.id);
     const reach = reachOf(effectivePermissions(fresh.templatePermissions, fresh.overrides));
     const teams = this.app.orgTeams.list(fresh.projectId);
-    return this.store.listInstances().filter((i) => i.projectId === fresh.projectId && i.id !== fresh.id && !i.folderKind && inReach(teams, fresh, i, reach));
+    const mine = this.head(fresh.id).id;
+    return this.store.listInstances().filter((i) => i.projectId === fresh.projectId && i.id !== fresh.id && !i.folderKind && this.head(i.id).id === i.id && i.id !== mine && inReach(teams, fresh, i, reach));
+  }
+
+  /**
+   * Picks a clone of `headId`'s group to take work, waiting first in first out while all are busy. A group of one is
+   * returned at once (the usual busy-agent rules then apply). Release when the work has started or been given up.
+   */
+  async claimClone(headId: string, signal: AbortSignal): Promise<{ clone: AgentInstance; release: () => void }> {
+    const api = this.clones();
+    const take = (): AgentInstance | null => {
+      const group = api.listGroup(headId);
+      if (group.length < 2) return group[0] ?? null;
+      const first = api.pickIdleClone(headId);
+      const c = first && !this.reserved.has(first.id) ? first : group.find((a) => !this.reserved.has(a.id) && !this.app.isBusy(a.id));
+      return c ?? null;
+    };
+    const queue = this.queues.get(headId) ?? [];
+    this.queues.set(headId, queue);
+    const me = {};
+    queue.push(me);
+    try {
+      for (;;) {
+        if (signal.aborted) throw new Error('The call was cancelled.');
+        if (queue[0] === me) {
+          const clone = take();
+          if (clone) {
+            const solo = api.listGroup(headId).length < 2;
+            if (!solo) this.reserved.add(clone.id);
+            return { clone, release: () => { this.reserved.delete(clone.id); this.app.changed(); } };
+          }
+        }
+        await this.nextChange(signal, 1000); // a clone freed, one was added or removed, or the next in line gave up
+      }
+    } finally {
+      queue.splice(queue.indexOf(me), 1);
+      if (!queue.length) this.queues.delete(headId);
+      this.app.changed();
+    }
   }
 
   /** An agent by name, only if `caller` can reach it (or it is the caller itself and `self` is set). Out of reach looks the same as missing. */
@@ -100,7 +178,7 @@ export class Calls {
     this.store.getRealProject(projectId);
     const names = new Map<string, string>();
     const name = (id: string) => {
-      if (!names.has(id)) names.set(id, this.store.instanceName(id));
+      if (!names.has(id)) names.set(id, this.displayName(id));
       return names.get(id)!;
     };
     const { commWindowMin } = this.settings.get();
@@ -111,10 +189,10 @@ export class Calls {
       pairs.set(ids.join(), { ...pair, messages: pair.messages + p.messages, tokens: pair.tokens + p.tokens });
     }
     return {
-      calls: this.store.listCalls(projectId).map((c) => ({ ...c, caller: name(c.callerId), callee: name(c.calleeId) })),
+      calls: this.store.listCalls(projectId).map((c) => ({ ...c, caller: name(c.callerId), callee: this.calleeName(c) })),
       agents: this.store.listInstances().filter((i) => i.projectId === projectId).map((i) => {
         const { factor: _, ...talk } = this.talk(i);
-        return { id: i.id, name: i.name, ...talk };
+        return { id: i.id, name: this.displayName(i.id), ...talk };
       }),
       pairs: [...pairs.values()].sort((a, b) => b.messages - a.messages),
       windowMin: commWindowMin,
@@ -135,7 +213,9 @@ export class Calls {
     const caller = this.store.getInstance(callerRun.instanceId);
     // Standalone agents neither call nor can be called, whatever the permissions say.
     if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    if (caller.name.toLowerCase() === name.trim().toLowerCase() || slugify(caller.name) === slugify(name)) throw new Error('You cannot call yourself.');
+    // A clone calling its own group is calling itself.
+    const own = this.head(caller.id);
+    if (own.name.toLowerCase() === name.trim().toLowerCase() || slugify(own.name) === slugify(name)) throw new Error('You cannot call yourself.');
     const callee = this.findReachable(caller, name);
     // The same message whether the agent does not exist or is out of reach, so a name never leaks.
     if (!callee) throw new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
@@ -149,9 +229,9 @@ export class Calls {
     const { maxCallDepth } = this.settings.get();
     try {
       for (let c = parent; c; c = c.parentCallId ? this.store.getCall(c.parentCallId) : undefined) {
-        if (c.callerId === callee.id) throw new Error(`Refused: ${callee.name} is already waiting on work that led to you, so calling it back would loop.`);
+        if (this.head(c.callerId).id === callee.id) throw new Error(`Refused: ${callee.name} is already waiting on work that led to you, so calling it back would loop.`);
       }
-      if (this.reaches(callee.id, caller.id)) throw new Error(`Refused: ${callee.name} is waiting on you, so this would deadlock.`);
+      if (this.reaches(callee.id, own.id)) throw new Error(`Refused: ${callee.name} is waiting on you, so this would deadlock.`);
       if (depth > maxCallDepth) throw new Error(`Refused: calls can only be ${maxCallDepth} deep. Do this part yourself, or finish and report what is left.`);
     } catch (e) {
       this.fail(call, e as Error);
@@ -172,7 +252,8 @@ export class Calls {
 
   private async deliver(call: Call, callerSignal: AbortSignal): Promise<string> {
     const caller = this.store.getInstance(call.callerId);
-    const callee = this.store.getInstance(call.calleeId);
+    const head = this.store.getInstance(call.calleeId); // the group's head; the clone that takes the work is picked below
+    let callee = head;
     const timeout = new AbortController();
     const cancel = new AbortController();
     this.controllers.set(call.id, cancel);
@@ -180,28 +261,38 @@ export class Calls {
     const { callTimeoutMin } = this.settings.get();
     let askingUser = false;
     let elapsed = 0;
-    // Time spent waiting for the user does not count.
+    let release = () => {};
+    const callerGroup = this.head(caller.id).id;
+    // Time spent waiting for the user, or for a clone to be free, does not count.
     const clock = call.kind === 'ask' ? setInterval(() => {
-      if (askingUser || this.waitingOnUser(callee.id)) return;
+      if (askingUser || this.waitingOnUser(head.id)) return;
       elapsed += 1;
       if (elapsed >= callTimeoutMin * 60) timeout.abort();
     }, 1000) : undefined;
-    if (call.kind === 'ask') this.wait(caller.id, callee.id, true); else this.held.add(call.id);
+    if (call.kind === 'ask') this.wait(callerGroup, head.id, true); else this.held.add(call.id);
     const asking = async <T>(fn: () => Promise<T>) => { askingUser = true; try { return await fn(); } finally { askingUser = false; } };
 
     try {
       await asking(async () => {
         await this.checkTalk(caller, call, signal);
-        await this.checkTalk(callee, call, signal);
+        await this.checkTalk(head, call, signal);
+        if (this.clones().listGroup(head.id).length > 1) {
+          this.store.updateCall(call.id, { status: 'queued' });
+          this.app.changed();
+        }
+        const claim = await this.claimClone(head.id, signal);
+        callee = claim.clone;
+        release = claim.release;
       });
-      const runs = [await this.reach(call, caller, callee, signal, asking)];
+      const runs = [await this.reach(call, caller, callee, signal, asking, release)];
       if (call.kind === 'task') await this.followUp(call, callee, runs, signal);
       const run = runs.at(-1)!;
       const tokens = runs.reduce((n, r) => n + this.store.runTokens(r.id), 0);
       this.store.updateCall(call.id, { tokens });
-      if (timeout.signal.aborted) throw new Error(`${callee.name} did not finish within ${callTimeoutMin} minutes, so it was stopped.`);
-      if (run.status === 'cancelled') throw new StoppedByUser(`${callee.name} was stopped.`);
-      if (run.status !== 'succeeded') throw new Error(`${callee.name} failed${run.error ? `: ${run.error}` : '.'}`);
+      const who = this.displayName(callee.id);
+      if (timeout.signal.aborted) throw new Error(`${who} did not finish within ${callTimeoutMin} minutes, so it was stopped.`);
+      if (run.status === 'cancelled') throw new StoppedByUser(`${who} was stopped.`);
+      if (run.status !== 'succeeded') throw new Error(`${who} failed${run.error ? `: ${run.error}` : '.'}`);
       const reply = [run.output?.trim() || '(no reply)', await this.workNote(callee)].filter(Boolean).join('\n\n');
       if (call.kind === 'ask' && this.store.getReport(call.id) !== null) {
         // The real answer was already passed up while the work note was read; the early one must not overwrite it.
@@ -213,7 +304,7 @@ export class Calls {
       return reply;
     } catch (e) {
       const rewound = this.cancelled.get(call.id);
-      const error = rewound ? new StoppedByUser(rewound) : timeout.signal.aborted ? new Error(`Timed out: ${callee.name} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
+      const error = rewound ? new StoppedByUser(rewound) : timeout.signal.aborted ? new Error(`Timed out: ${this.displayName(callee.id)} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
       this.fail(call, error);
       if (call.kind === 'task') this.store.setReport(call.id, rewound || e instanceof StoppedByUser ? 'later' : 'due');
       throw error;
@@ -221,7 +312,8 @@ export class Calls {
       this.controllers.delete(call.id);
       this.cancelled.delete(call.id);
       clearInterval(clock);
-      if (call.kind === 'ask') this.wait(caller.id, callee.id, false); else this.held.delete(call.id);
+      release();
+      if (call.kind === 'ask') this.wait(callerGroup, head.id, false); else this.held.delete(call.id);
       this.app.changed();
       void this.reportBack(caller.id);
       void this.reportBack(callee.id); // anything it handed on that its own reply did not wait for
@@ -239,13 +331,15 @@ export class Calls {
     }
   }
 
-  private nextChange(signal: AbortSignal): Promise<void> {
+  private nextChange(signal: AbortSignal, maxMs?: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const done = () => { this.app.off('changed', onChange); signal.removeEventListener('abort', onAbort); };
+      const timer = maxMs ? setTimeout(() => onChange(), maxMs) : undefined;
+      const done = () => { clearTimeout(timer); this.app.off('changed', onChange); this.app.off('free', onChange); signal.removeEventListener('abort', onAbort); };
       const onChange = () => { done(); resolve(); };
       const onAbort = () => { done(); reject(new Error('The call was cancelled.')); };
       if (signal.aborted) return onAbort();
       this.app.on('changed', onChange);
+      if (maxMs) this.app.on('free', onChange);
       signal.addEventListener('abort', onAbort);
     });
   }
@@ -293,7 +387,7 @@ export class Calls {
   /** Continues the conversation the work was given out in. */
   private tell(agentId: string, calls: Call[], signal: AbortSignal, answering: string | null): Promise<Run> {
     const { callerRunId } = calls.at(-1)!;
-    const boss = answering ? this.store.instanceName(this.store.getCall(answering)!.callerId) : 'the user';
+    const boss = answering ? this.displayName(this.store.getCall(answering)!.callerId) : 'the user';
     return this.app.runForCall(agentId, `${this.describe(calls)}\n\n` +
       `Check the result and carry on with what you were asked to do. Finish with a short report for ${boss}, which is delivered automatically.`, {
       interrupt: false, signal, sessionId: (callerRunId && this.store.getRun(callerRunId).sessionId) || undefined,
@@ -306,9 +400,9 @@ export class Calls {
   }
 
   private describe(calls: Call[]): string {
-    const names = [...new Set(calls.map((c) => this.store.instanceName(c.calleeId)))].join(' and ');
+    const names = [...new Set(calls.map((c) => this.calleeName(c)))].join(' and ');
     return `${REPORT_PREFIX}${names} ${calls.every((c) => c.status === 'done') ? 'finished' : 'ended'} the work you gave out.\n\n` + calls.map((c) =>
-      `**${this.store.instanceName(c.calleeId)}** was asked: ${c.message.slice(0, 500)}\n\n${c.status === 'done' ? `Its reply:\n\n${c.reply}` : `It did not finish: ${c.error}`}`).join('\n\n---\n\n');
+      `**${this.calleeName(c)}** was asked: ${c.message.slice(0, 500)}\n\n${c.status === 'done' ? `Its reply:\n\n${c.reply}` : `It did not finish: ${c.error}`}`).join('\n\n---\n\n');
   }
 
   /** Results an agent has missed, to go with the user's next message. Call given() once it has them. */
@@ -319,13 +413,15 @@ export class Calls {
   }
 
   /** Gets the callee working on it: at once if free, otherwise however the user decides. */
-  private async reach(call: Call, caller: AgentInstance, callee: AgentInstance, signal: AbortSignal, asking: <T>(fn: () => Promise<T>) => Promise<T>): Promise<Run> {
+  private async reach(call: Call, callerAgent: AgentInstance, calleeAgent: AgentInstance, signal: AbortSignal, asking: <T>(fn: () => Promise<T>) => Promise<T>, release: () => void = () => {}): Promise<Run> {
+    const caller = { ...callerAgent, name: this.displayName(callerAgent.id) };
+    const callee = { ...calleeAgent, name: this.displayName(calleeAgent.id) };
     const prompt = `${call.kind === 'ask' ? 'A question' : 'A task'} from ${caller.name}, another agent on this project (not the user):\n\n${call.message}\n\n` +
       `Why: ${call.reason}\n\nWork only in your own worktree. Finish with a short reply for ${caller.name}: what you did or found, and whether you changed code. ` +
       `That reply is delivered automatically, so do not message ${caller.name} to report.`;
     const start = (interrupt: boolean) => this.app.runForCall(callee.id, prompt, {
       interrupt, signal,
-      onRun: (runId) => { this.store.updateCall(call.id, { status: 'running', runId }); this.app.changed(); },
+      onRun: (runId) => { release(); this.store.updateCall(call.id, { status: 'running', runId }); this.app.changed(); },
     });
     let queued = false;
     for (;;) {
@@ -357,7 +453,7 @@ export class Calls {
     if (messages <= maxMessages && tokens <= maxTokens) return;
     const decision = await this.approvals.request({
       kind: 'communication', projectId: call.projectId, instanceId: call.callerId, runId: call.kind === 'ask' ? call.callerRunId : null,
-      summary: `${agent.name} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
+      summary: `${this.displayName(agent.id)} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
       reason: call.reason, payload: { agent: agent.name, messages, tokens, message: call.message },
     }, signal);
     if (!decision.approved) throw new StoppedByUser(`The user stopped this conversation.${decision.message ? ` ${decision.message}` : ''}`);
@@ -370,7 +466,7 @@ export class Calls {
     const { ahead, dirty } = await this.app.workspaces.progress(project, callee).catch(() => ({ ahead: 0, dirty: false }));
     if (!ahead && !dirty) return '';
     const parts = [ahead && `${ahead} commit${ahead === 1 ? '' : 's'} not yet in ${project.defaultBranch}`, dirty && 'uncommitted changes'].filter(Boolean);
-    return `[${callee.name}'s branch ${callee.branch} has ${parts.join(' and ')}. read_agent_work shows what is committed.]`;
+    return `[${this.displayName(callee.id)}'s branch ${callee.branch} has ${parts.join(' and ')}. read_agent_work shows what is committed.]`;
   }
 
   private fail(call: Call, error: Error): void {
@@ -392,6 +488,7 @@ export class Calls {
   private waitingOnUser(id: string, seen = new Set<string>()): boolean {
     if (seen.has(id)) return false;
     seen.add(id);
-    return this.approvals.list().some((a) => a.instanceId === id) || [...(this.waitingOn.get(id) ?? [])].some((n) => this.waitingOnUser(n, seen));
+    const group = new Set(this.clones().listGroup(this.head(id).id).map((a) => a.id)); // its clones too
+    return this.approvals.list().some((a) => group.has(a.instanceId ?? '') || a.instanceId === id) || [...(this.waitingOn.get(id) ?? [])].some((n) => this.waitingOnUser(n, seen));
   }
 }
