@@ -193,6 +193,9 @@ export function createHandlers(app: Orchestrator, opts: {
       await setCloneCount(id, n);
       thenChanged(undefined);
     },
+    cloneInfo: (...a) => app.cloneInfo(z.tuple([str.max(200)]).parse(a)[0]),
+    cloneAgent: (...a) => app.cloneAgent(z.tuple([str.max(200)]).parse(a)[0]),
+    deleteClone: (...a) => app.deleteClone(z.tuple([str.max(200)]).parse(a)[0]),
     saveTeam: (id, name, members) => thenChanged(app.teams.save({ id, name, members })),
     deleteTeam: (id) => thenChanged(app.teams.delete(str.parse(id))),
     duplicateTeam: (id) => thenChanged(app.teams.duplicate(str.parse(id))),

@@ -284,7 +284,9 @@ export class Store {
       const paths = this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', headId);
       ids.slice(1).forEach((id, n) => {
         if (JSON.stringify(this.getInstance(id).templateConfig) !== JSON.stringify(config)) this.writeConfig(id, structuredClone(config));
-        this.exec('UPDATE agent_instances SET overrides = ?, name = ? WHERE id = ?', head.overrides, cloneName({ name: head.name }, n + 2, ids.length), id);
+        // The stored index, so deleting one clone renames nobody (it equals the position when there is no gap).
+        this.exec('UPDATE agent_instances SET overrides = ?, name = ? WHERE id = ?', head.overrides,
+          cloneName({ name: head.name }, this.getInstance(id).cloneIndex ?? n + 2, ids.length), id);
         this.exec('DELETE FROM agent_read_paths WHERE instance_id = ?', id);
         for (const p of paths) this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,?,?)',
           id, p.path, p.kind, p.added_at, p.approved, p.writable);
@@ -389,6 +391,22 @@ export class Store {
     this.exec('DELETE FROM agent_read_paths WHERE instance_id = ? AND path = ?', head, p);
     this.syncGroup(head);
     return had;
+  }
+  /**
+   * Removes the head (soft delete) and makes clone `newHeadId` the head: it takes the head's name and index 1, the other clones follow it.
+   * Its settings, overrides and read access are already the head's copies (syncGroup), and are synced once more here.
+   */
+  promoteClone(oldHeadId: string, newHeadId: string): void {
+    this.db.transaction(() => {
+      const name = this.getInstance(oldHeadId).name;
+      this.syncGroup(oldHeadId);
+      // The group keeps the old head's place in the agent list (deleteInstance below closes the gap the old head leaves).
+      this.exec('UPDATE agent_instances SET position = (SELECT position FROM agent_instances WHERE id = ?) WHERE id = ?', oldHeadId, newHeadId);
+      this.deleteInstance(oldHeadId);
+      this.exec('UPDATE agent_instances SET clone_of = NULL, clone_index = 1, name = ? WHERE id = ?', name, newHeadId);
+      this.exec('UPDATE agent_instances SET clone_of = ? WHERE clone_of = ? AND deleted_at IS NULL', newHeadId, oldHeadId);
+      this.syncGroup(newHeadId);
+    })();
   }
   /** Soft delete, so past runs and the audit log stay readable. */
   deleteInstance(id: string): void {

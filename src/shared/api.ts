@@ -48,6 +48,13 @@ export interface Api {
   addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere, clones?: number): AgentInstance;
   /** Makes the group of a project agent n agents big (1..8). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
   setCloneCount(agentId: string, n: number): void;
+  /** What the right-click menu may offer for an agent (head or clone). deleteOneBlockers: plain reasons "Delete this clone only" is refused; groupBlockers: clones that would lose work on "Delete group". */
+  cloneInfo(agentId: string): { standalone: boolean; groupSize: number; isGroup: boolean; isHead: boolean; canClone: boolean; cloneDisabledReason?: string;
+    canDeleteOne: boolean; deleteOneBlockers: string[]; groupBlockers: string[]; groupCloneCount: number };
+  /** Clone one more (works from the head or any clone; a single agent becomes a group of 2). Refusals come back as ok: false with the reason. */
+  cloneAgent(agentId: string): { ok: true; cloneId: string } | { ok: false; reason: string };
+  /** Deletes only this agent of a group (its branch stays; no renumbering). A head is replaced by the lowest-numbered remaining clone. */
+  deleteClone(agentId: string): { ok: true } | { ok: false; reasons: string[] };
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
   saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
   deleteTeam(id: string): void;
