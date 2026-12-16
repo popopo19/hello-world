@@ -119,10 +119,19 @@ export interface AgentInstance {
   /** The organization team the agent belongs to; null = floating (then repoPath is its own repository folder). Absent for standalone agents. */
   teamId?: string | null;
   repoPath?: string;
-  /** Clone groups: null = the group head, else the head's id. cloneIndex: head = 1. */
+  /** Clones: set on a clone (the head's id) and on a head leave it out/null. A clone is a real agent with its own worktree, branch and memory. */
   cloneOf?: string | null;
+  /** 1 for the head, 2.. for clones. */
   cloneIndex?: number;
+  /** Heads only: how many agents are in the group (1 = a normal agent). */
+  cloneCount?: number;
+  /** Heads only: the group's status counts. */
+  groupStatus?: GroupStatus;
+  /** Heads only: every member including the head, in index order. */
+  clones?: CloneInfo[];
 }
+export interface GroupStatus { total: number; working: number; waiting: number; idle: number }
+export interface CloneInfo { id: string; name: string; status: InstanceStatus; index: number }
 
 /** private = a folder the app made for the agent. existing = one the user picked. */
 export type FolderKind = 'private' | 'existing';

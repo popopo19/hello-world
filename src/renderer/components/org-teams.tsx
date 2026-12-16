@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../shared/api';
+import { groupCount } from '../../shared/groups';
 import type { AgentInstance, FolderPick, OrgTeam, OrgTeamDeletePreview, Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
@@ -287,7 +288,7 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, m
         {hint && <p className="hint" role="status">{hint}</p>}
         {agents.length === 0 ? <p className="hint">No agents in this team.</p> : agents.map((a) => (
           <div key={a.id} className="row team-agent">
-            <button className="item" onClick={() => onSelectAgent(a.id)}><b className="clip">{a.name}</b> <small>{a.templateConfig.name}</small></button>
+            <button className="item" onClick={() => onSelectAgent(a.id)}><b className="clip">{a.name}{groupCount(a) && ` ${groupCount(a)}`}</b> <small>{a.templateConfig.name}</small></button>
             <button aria-label={`Move ${a.name} to another team`} disabled={a.status !== 'idle'} title={a.status === 'idle' ? undefined : 'Stop this agent before moving it'} onClick={() => setMoving(a)}>Move…</button>
           </div>
         ))}

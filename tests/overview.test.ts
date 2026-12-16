@@ -12,9 +12,16 @@ const solo = (id: string, status: InstanceStatus): StandaloneAgent =>
   ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0, overrides: { modes: {}, commands: [] }, templatePermissions: { modes: {}, commands: [] } });
 const row = (projectId: string, day: string, costUsd: number, standalone?: true): UsageRow =>
   ({ projectId, agentId: 'a', agent: 'a', day, model: 'm', inputTokens: 1, outputTokens: 1, cachedTokens: 0, costUsd, ...(standalone ? { standalone } : {}) });
-const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, agents, approvals: [], overdue: [] });
+const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, agents, clones: [], approvals: [], overdue: [] });
 
 describe('home overview', () => {
+  it('shows a group of clones as one row with its count, and counts every member in the project', () => {
+    const head: AgentInstance = { ...agent('e', 'p', 'running'), name: 'Engineer', cloneCount: 4, groupStatus: { total: 4, working: 1, waiting: 1, idle: 2 } };
+    const o = overview(state([project('p')], [head]), [], [], '2026-12-10');
+    expect(o.agentsUp.map((a) => [a.name, a.state, a.words])).toEqual([['Engineer (1/4)', 'working', 'Working, 1 needs you']]);
+    expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 1, waiting: 1 }]);
+  });
+
   it('is empty when nothing runs and nothing was used', () => {
     const o = overview(state([project('p')], [agent('a', 'p', 'idle')]), [solo('s', 'idle')], [], '2026-12-10');
     expect(o.agentsUp).toEqual([]);

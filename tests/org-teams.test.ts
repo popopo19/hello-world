@@ -346,7 +346,7 @@ describe('migration', () => {
   it('creates one root team per real project, assigns agents, leaves standalone alone, and is safe twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
-    expect(at).toBe(MIGRATIONS.length - 6); // Phase 2's two migrations and the usage-snapshot, independent-copies and task-subcategory migrations follow it
+    expect(at).toBe(MIGRATIONS.length - 7); // Phase 2's two migrations and the usage-snapshot, independent-copies and task-subcategory migrations follow it
     migrate(db, MIGRATIONS.slice(0, at));
     db.prepare(`INSERT INTO agent_templates (id, current_version, hidden) VALUES ('t',1,0)`).run();
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at) VALUES ('p1','One','one','/r1','main',1)`).run();
