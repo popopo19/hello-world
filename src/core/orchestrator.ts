@@ -502,13 +502,29 @@ export class Orchestrator extends EventEmitter<Events> {
       const loss = await this.cloneLoss(clones);
       if (loss.ahead || loss.dirty) throw new MoveNeedsConfirmation(`${inst.name}'s clones`, loss);
     }
+    // Checked before anything moves: every clone is still a member of this project, and (below) the head's own move validates the target first.
+    for (const c of clones) this.projectAgent(c.id);
+    const oldView = this.store.repoFor(inst);
+    const back = inst.teamId ? { teamId: inst.teamId, repoPath: null, defaultBranch: null } : { teamId: null, repoPath: oldView.repoPath, defaultBranch: oldView.defaultBranch };
+    const moved: AgentInstance[] = [];
     try {
       await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath, { confirmLoss: req.confirmLoss === true });
       const head = this.store.getInstance(req.instanceId);
       if (clones.length && head.worktreePath !== inst.worktreePath) {
         const view = this.store.repoFor(head);
         const to = head.teamId ? { teamId: head.teamId, repoPath: null, defaultBranch: null } : { teamId: null, repoPath: view.repoPath, defaultBranch: view.defaultBranch };
-        for (const c of clones) await this.relocateAgent(c.id, to, { ahead: 0, dirty: false });
+        try {
+          for (const c of clones) { await this.relocateAgent(c.id, to, { ahead: 0, dirty: false }); moved.push(c); }
+        } catch (e) {
+          // A clone failed: put the clones already moved back, the head last, so the group is never split across repositories.
+          const stuck: string[] = [];
+          for (const c of [...moved].reverse()) await this.relocateAgent(c.id, back, { ahead: 0, dirty: false }).catch(() => stuck.push(c.name));
+          await this.relocateAgent(req.instanceId, back, { ahead: 0, dirty: false }).catch(() => stuck.push(inst.name));
+          this.store.syncGroup(req.instanceId);
+          const reason = (e as Error).message;
+          if (stuck.length) throw new Error(`Moving ${inst.name}'s group failed (${reason}) and ${stuck.join(', ')} could not be moved back: ${stuck.length === 1 ? 'it is' : 'they are'} left in the new repository. Nothing was deleted.`);
+          throw new Error(`Moving ${inst.name}'s group failed, so nothing moved: ${reason}`);
+        }
         this.store.syncGroup(req.instanceId);
       }
     } finally { this.changed(); }
