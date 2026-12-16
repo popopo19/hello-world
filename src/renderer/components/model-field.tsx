@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../client';
-import { MODELS } from './runtime';
+import { MODELS, MODEL_NOTES } from './runtime';
 
 export { LOCAL_OLLAMA, isLocalOllama } from '../../shared/local-ollama';
 
@@ -27,8 +27,8 @@ export function useToolSupport(local: boolean, model: string): ToolSupport {
 }
 
 /** Model input with suggestions: installed Ollama models for the local server, else the known list. Free text always works. */
-export function ModelField({ provider, local, value, onChange, builtin, supportsTools }: {
-  provider: string; local: boolean; value: string; onChange: (v: string) => void; builtin: boolean; supportsTools: ToolSupport;
+export function ModelField({ provider, local, value, onChange, builtin, codex = false, supportsTools }: {
+  provider: string; local: boolean; value: string; onChange: (v: string) => void; builtin: boolean; codex?: boolean; supportsTools: ToolSupport;
 }) {
   const [installed, setInstalled] = useState<string[]>([]);
   useEffect(() => {
@@ -42,7 +42,8 @@ export function ModelField({ provider, local, value, onChange, builtin, supports
   return (
     <label className="field"><span>Model</span>
       <input required list="models" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={builtin && supportsTools === false} />
-      <datalist id="models">{suggestions.map((m) => <option key={m} value={m} />)}</datalist>
+      <datalist id="models">{suggestions.map((m) => <option key={m} value={m} label={!local && MODEL_NOTES[m] ? `${m}: ${MODEL_NOTES[m]}` : undefined} />)}</datalist>
+      {codex && <small>A model needs a recent enough Codex CLI (run <code>codex --version</code>); gpt-6.3-astra needs 0.177.0 or newer.</small>}
       {builtin && supportsTools === false && (
         <small role="alert">This model does not support tools, and the Built-in runtime needs them to work on files. Choose another model, or another runtime.</small>
       )}
