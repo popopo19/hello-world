@@ -4,7 +4,7 @@ import { api } from '../client';
 import { Dialog, useLive } from '../hooks';
 
 /** "modelProvider" -> "model provider": the field names come from the core as they are stored. */
-export const readableField = (f: string) => f.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+export const readableField = (f: string) => f.split('.').map((p) => p.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase()).join(': ');
 
 const headline = (p: MergeProposal) =>
   p.widens && p.narrows ? 'This gives some clones more permissions and takes others away'
@@ -29,7 +29,7 @@ function MergeDialog({ proposal, onClose, onDone }: { proposal: MergeProposal; o
   return (
     <Dialog title={`Merge ${proposal.base} into a group?`} onClose={() => { if (!busy) onClose(); }}>
       <p><b data-testid="merge-headline">{headline(proposal)}</b></p>
-      <p>The first clone's permissions and settings replace all the others'. Branches, worktrees, memory and history are kept.</p>
+      <p>The first clone's permissions replace all the others'. Branches, worktrees, memory and history are kept.</p>
       <ul>
         {proposal.members.map((m) => (
           <li key={m.id}>
@@ -51,9 +51,9 @@ function MergeDialog({ proposal, onClose, onDone }: { proposal: MergeProposal; o
 
 const skipText = (s: MergeSkip) => {
   const names = s.agents.map((a) => a.name).join(', ');
-  if (s.reason === 'settings-differ') return `${names} were not merged: they differ in ${s.differing.map(readableField).join(', ') || 'their settings'}`;
-  if (s.reason === 'running') return `${names} will be merged when idle. ${s.detail}`;
-  return `${names} were not merged. ${s.detail}`;
+  if (s.reason === 'settings-differ') return `Not merged: ${s.base} agents differ in ${s.differing.map(readableField).join(', ') || 'their settings'}.`;
+  if (s.reason === 'running') return `${names} ${s.agents.length === 1 ? 'is' : 'are'} working; the merge can be offered once idle.`;
+  return `Not merged: ${s.detail}`;
 };
 
 /** Notice at the top of the project's agent list about numbered agents that could (or could not) become a clone group. */

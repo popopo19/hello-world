@@ -428,6 +428,7 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .home { display: flex; flex-direction: column; gap: 16px; }
 .home > h1 { margin-bottom: 0; }
 .home-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; }
+.clone-merge .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; margin-bottom: 8px; }
 .home-card[data-waiting=true] { border-color: var(--wait-line); border-left: 4px solid var(--wait); }
 .home-card h3 { margin: 16px 0 6px; font-size: var(--fs-small); font-weight: 500; color: var(--soft); }
 .home-card .request { margin: 12px 0 0; }
