@@ -64,7 +64,15 @@ export class AgentIdentities {
     const before = this.get(agentId).config;
     const changes = describeChanges(before, config);
     if (JSON.stringify(before) === JSON.stringify(config)) throw new Error('Nothing has changed.');
+    // The name is shared by a clone group (saving on any member changes all), so a renamed clone renames the group: the head gets the
+    // name, clones "<name> <n>". The displayed name is the instance's own column, so it is written here as well as in the settings.
+    const renamed = config.name !== before.name;
+    if (renamed) {
+      const clash = this.store.nameClash(agentId, config.name);
+      if (clash) throw new Error(`Another agent in this project is already called ${clash}.`);
+    }
     this.store.setInstanceConfig(agentId, config);
+    if (renamed) this.store.renameGroup(this.store.headIdOf(agentId), config.name);
     this.store.audit({ instanceId: agentId, runId: null, action: 'identity edited', outcome: 'allowed',
       detail: `By the user, in the window. ${summary(changes) || 'Allowed commands or minor settings changed.'}${this.isBusy(agentId) ? ' The agent was running; permission changes apply at once, other settings from its next run.' : ''}` });
     return this.get(agentId);

@@ -589,3 +589,8 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - A clone's own name (`ask_agent`, `assign_task`) goes to that clone with the existing busy rules (interrupt question, no group queue). The group name still goes to the first idle clone, else waits. A clone calling its own group name or its own name is still "cannot call yourself"; calling a sibling by name is allowed (loop and deadlock checks run per agent inside one group, per group between groups).
 - Reach is decided by the group head on both sides, so no clone is reachable when its group is not, and clones never escalate.
 - A name that fits more than one reachable agent (e.g. clone "Engineer 2" and a separate agent called "Engineer 2") is refused, never guessed; "Team/Name" selects one. Applies to every name lookup (`read_agent_work`, `update_branch`, calls); two same-named agents that used to resolve to the first now give this refusal.
+
+## Renaming an agent (2026-12-16, Engineer)
+- The Identity tab Name was saved only in the agent's settings copy; the displayed name (agent_instances.name) was never updated, hence the stale name everywhere. Save now also writes it (Store.renameGroup).
+- A clone group shares one identity, so saving a new name on the head OR any clone renames the group: head = Name, clones "Name N" (stored index kept). Renaming only one clone was not done: the shared settings would disagree and syncGroup would overwrite it (a per-clone name needs a migration).
+- A name used by another agent in the same project (standalone: standalone list), ignoring case, also for derived clone names, is refused: "Another agent in this project is already called X." Nothing changes. Branches, worktrees and audit history keep old names.
