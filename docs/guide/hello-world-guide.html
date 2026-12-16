@@ -613,6 +613,30 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Each clone gets the agent's task budget (it is not split between them).</li>
 <li>Project and team roll-ups are unchanged: they add up the spending of all clones.</li>
 </ul>
+<h3>Old numbered agents: automatic and offered merges</h3>
+<p>Older projects may have agents named like <b>Engineer 1</b> to <b>Engineer 4</b> or <b>Researcher 1</b> to <b>Researcher 6</b>. They are turned into one clone group in two ways:</p>
+<ul>
+<li><b>Identical settings: automatic.</b> At startup, numbered agents in the same project and team with identical settings are merged into a group. Nothing is lost.</li>
+<li><b>Only permissions differ: offered, never silent.</b> If the agents differ <i>only</i> in permissions (for example each has collected different <b>Always allow</b> commands, or has a different permission mode), the project page shows a <b>notice</b> for each proposed group. Startup never rewrites permissions by itself.</li>
+</ul>
+<h3>The merge notice and its preview</h3>
+<ul>
+<li>The notice lists every clone and exactly what it would lose or gain, in plain words: a change <b>widens</b> what the clone may do, <b>narrows</b> it, or is neither.</li>
+<li><b>The lowest-numbered clone (the head) wins.</b> The other clones are overwritten with the head's permissions. Because of this, a merge can widen some clones and narrow others; read the preview before you confirm.</li>
+<li>Press <b>Merge into a group</b> to confirm. Until you do, nothing changes.</li>
+<li><b>Kept:</b> every clone's memory, branch, worktree, history and all other settings. Only permissions are replaced.</li>
+<li><b>Recoverable by hand:</b> each clone's old permissions are written to the audit log as before-values.</li>
+<li><b>Refused while running:</b> the merge is refused while any clone of the group is running or waiting for you. Finish or stop it, then try again.</li>
+<li>The notice is worked out fresh from your data, so it is still there after a restart. It is a window action only: agents cannot do it, and YOLO mode has no effect on it.</li>
+</ul>
+<h3>Why a group is "not merged"</h3>
+<p>The window lists these as <b>not merged: differ in …</b>. A difference in any setting other than permissions never merges, however small:</p>
+<ul>
+<li>model, provider or runtime; instructions; overrides; extra read access; repository or team; task budget.</li>
+<li>A clone is running or waiting.</li>
+<li>The group's name is already taken by another agent.</li>
+</ul>
+<p>To merge such agents, first make those settings the same by hand.</p>
 </section>
 
 <section id="ha-header">

@@ -24,13 +24,24 @@ const db = openDb(copy);
 try {
   const plan = planCloneMerge(db);
   console.log(`Database copy of ${src}\n`);
-  console.log(`Merges (${plan.merges.length}):`);
+  console.log(`Would merge automatically (identical settings) (${plan.merges.length}):`);
   for (const g of plan.merges) {
     console.log(`  "${g.base}" (project ${g.projectId}, team ${g.teamId ?? 'none'}): ${g.members.map((m) => `${m.cloneIndex}=${m.name}`).join(', ')}`);
   }
-  console.log(`\nSkipped (${plan.skipped.length}):`);
-  for (const s of plan.skipped) {
-    console.log(`  "${s.base}" [${s.reason}] ${s.agents.map((a) => a.name).join(', ')}${s.differing.length ? ` | differ: ${s.differing.join(', ')}` : ''}\n    ${s.detail}`);
+  console.log(`\nWould be offered for merge (permissions differ; head wins) (${plan.proposals.length}):`);
+  for (const p of plan.proposals) {
+    const kinds = [p.widens ? 'widens' : '', p.narrows ? 'narrows' : ''].filter(Boolean).join(' and ') || 'no net change in what is allowed';
+    console.log(`  "${p.base}" (project ${p.projectId}, team ${p.teamId ?? 'none'}), head = agent ${p.headId}: ${kinds}`);
+    console.log(`    ${p.summary}`);
+    for (const m of p.members) {
+      console.log(`    clone ${m.cloneIndex}: ${m.name} -> ${m.newName}${m.id === p.headId ? ' (head, unchanged)' : ''}`);
+      for (const c of m.changes) console.log(`      [${c.kind}] ${c.text}`);
+    }
+  }
+  const blocked = plan.skipped;
+  console.log(`\nWill NOT merge (${blocked.length}):`);
+  for (const s of blocked) {
+    console.log(`  "${s.base}" [${s.reason}] ${s.agents.map((a) => a.name).join(', ')}${s.differing.length ? ` | not merged: differ in ${s.differing.join(', ')}` : ''}\n    ${s.detail}`);
   }
 } finally {
   db.close();
