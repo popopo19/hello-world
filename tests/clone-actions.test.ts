@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cloneInfo, cloneOne, deleteClone } from '../src/core/clone-actions';
 import { initClones, listGroup, setCloneCount } from '../src/core/clones';
+import { createHandlers } from '../src/main/handlers';
 import { editAgent, setup, sh } from './helpers';
 
 async function world() {
@@ -49,6 +50,31 @@ describe('clone one more', () => {
     await setCloneCount(s.agent.id, 3);
     const [, c2] = listGroup(s.agent.id);
     expect(await cloneInfo(c2!.id)).toMatchObject({ isGroup: true, isHead: false, canDeleteOne: true, deleteOneBlockers: [], groupCloneCount: 2 });
+  });
+});
+
+describe('clone handlers', () => {
+  it('validate the id argument and use the orchestrator guard', async () => {
+    const s = await world();
+    const h = createHandlers(s.app, { keys: {} as never, pickFolder: async () => null, changed: () => {} }) as any;
+    for (const m of ['cloneInfo', 'cloneAgent', 'deleteClone']) {
+      expect(() => h[m](42)).toThrow();
+      expect(() => h[m]('x'.repeat(201))).toThrow();
+      expect(() => h[m]()).toThrow();
+      expect(() => h[m]('a', 'b')).toThrow();
+    }
+    expect(listGroup(s.agent.id)).toHaveLength(1);
+    expect(await h.cloneAgent(s.agent.id)).toMatchObject({ ok: true });
+    expect(await h.cloneInfo(s.agent.id)).toMatchObject({ isGroup: true });
+  });
+
+  it('cloneGuard refuses clone and info while the project is being deleted', async () => {
+    const s = await world();
+    (s.app as any).deletingProjects.add(s.project.id);
+    expect(await s.app.cloneAgent(s.agent.id)).toMatchObject({ ok: false, reason: expect.stringMatching(/being deleted/) });
+    expect(await s.app.cloneInfo(s.agent.id)).toMatchObject({ canClone: false });
+    expect(await s.app.deleteClone(s.agent.id)).toMatchObject({ ok: false });
+    expect(listGroup(s.agent.id)).toHaveLength(1);
   });
 });
 
@@ -137,7 +163,53 @@ describe('delete one clone', () => {
     expect(names(c2!.id)).toEqual(['Worker']);
   });
 
-  it('refuses to delete a head that has unmerged work', async () => {
+  it('the promoted head keeps the old head\'s place in the agent list', async () => {
+    const s = await world();
+    const other = await s.app.addAgent(s.project.id, s.t.id, 'Other');
+    await setCloneCount(s.agent.id, 2);
+    const [h, c2] = listGroup(s.agent.id);
+    const pos = (id: string) => s.app.store.listInstances().filter((a) => a.projectId === s.project.id).findIndex((a) => a.id === id);
+    const before = pos(h!.id);
+    expect(await deleteClone(h!.id)).toEqual({ ok: true });
+    expect(pos(c2!.id)).toBe(before);
+    expect(pos(other.id)).toBeGreaterThan(before);
+  });
+
+  it('promotes first: if promotion throws, the head keeps its worktree', async () => {
+    const s = await world();
+    await setCloneCount(s.agent.id, 2);
+    const [h] = listGroup(s.agent.id);
+    s.app.store.promoteClone = () => { throw new Error('db broke'); };
+    expect(await deleteClone(h!.id)).toEqual({ ok: false, reasons: ['db broke'] });
+    expect(fs.existsSync(h!.worktreePath)).toBe(true);
+  });
+
+  it('refusing a group delete from the head: nothing removed if any clone has work, even with discard', async () => {
+    const s = await world();
+    await setCloneCount(s.agent.id, 3);
+    const [, c2, c3] = listGroup(s.agent.id);
+    fs.writeFileSync(path.join(c3!.worktreePath, 'w.txt'), 'precious');
+    await expect(s.app.deleteAgent(s.agent.id, { discardUncommitted: true })).rejects.toThrow(/Worker 3 has uncommitted changes/);
+    expect(listGroup(s.agent.id)).toHaveLength(3);
+    expect(fs.existsSync(c2!.worktreePath)).toBe(true);
+    expect(fs.readFileSync(path.join(c3!.worktreePath, 'w.txt'), 'utf8')).toBe('precious');
+    // The head's own work also blocks.
+    fs.rmSync(path.join(c3!.worktreePath, 'w.txt'));
+    fs.writeFileSync(path.join(s.agent.worktreePath, 'h.txt'), 'x');
+    await expect(s.app.deleteAgent(s.agent.id, { discardUncommitted: true })).rejects.toThrow(/Worker has uncommitted changes/);
+    expect(listGroup(s.agent.id)).toHaveLength(3);
+  });
+
+  it('deleting a clean group from the head works; deleting a clone through deleteAgent points to Delete clone', async () => {
+    const s = await world();
+    await setCloneCount(s.agent.id, 2);
+    const [, c2] = listGroup(s.agent.id);
+    await expect(s.app.deleteAgent(c2!.id, { discardUncommitted: false })).rejects.toThrow(/Delete clone/);
+    await s.app.deleteAgent(s.agent.id, { discardUncommitted: false });
+    expect(listGroup(s.agent.id)).toHaveLength(0);
+  });
+
+  it('refuses a head that has unmerged work', async () => {
     const s = await world();
     await setCloneCount(s.agent.id, 2);
     fs.writeFileSync(path.join(s.agent.worktreePath, 'h.txt'), 'x');

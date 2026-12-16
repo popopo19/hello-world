@@ -99,19 +99,30 @@ export async function deleteClone(agentId: string, guard?: CloneGuard): Promise<
 
   const view = store.repoFor(head);
   if (busy(store.getInstance(agentId))) return { ok: false, reasons: [`${a.name} started running; stop it first`] };
-  try {
-    await workspaces.remove(view, a, { discardUncommitted: false });
-  } catch (e) {
-    return { ok: false, reasons: [(e as Error).message] };
-  }
   if (a.cloneOf) {
+    try {
+      await workspaces.remove(view, a, { discardUncommitted: false });
+    } catch (e) {
+      return { ok: false, reasons: [(e as Error).message] };
+    }
     store.deleteInstance(a.id);
     store.syncGroup(head.id);
     store.audit({ instanceId: head.id, runId: null, action: `clone deleted: ${a.name}`, outcome: 'allowed',
       detail: `By the user. Its branch ${a.branch} was kept; the group now has ${group.length - 1} agent${group.length === 2 ? '' : 's'}.` });
   } else {
     const next = group[1]!; // lowest index among the remaining clones
-    store.promoteClone(a.id, next.id);
+    // Promote first: if the database change fails, the head still has its worktree. Then remove the old worktree.
+    try {
+      store.promoteClone(a.id, next.id);
+    } catch (e) {
+      return { ok: false, reasons: [(e as Error).message] };
+    }
+    try {
+      await workspaces.remove(view, a, { discardUncommitted: false });
+    } catch (e) {
+      store.audit({ instanceId: next.id, runId: null, action: 'group head deleted: old worktree left behind', outcome: 'allowed',
+        detail: `${a.name}'s worktree ${a.worktreePath} could not be removed (${(e as Error).message}); remove it by hand.` });
+    }
     store.audit({ instanceId: next.id, runId: null, action: `group head deleted, ${next.name} is the new head`, outcome: 'allowed',
       detail: `By the user. ${a.name} (branch ${a.branch} kept) was removed; ${next.name} took its name and the group's shared settings.` });
   }

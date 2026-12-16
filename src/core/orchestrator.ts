@@ -7,7 +7,7 @@ import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls, type CloneApi } from './calls';
-import { cloneInfo, cloneOne, deleteClone, type CloneInfo } from './clone-actions';
+import { cloneInfo, cloneOne, deleteClone, removalBlockers, type CloneInfo } from './clone-actions';
 import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount } from './clones';
 import { mergeNumberedAgents, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
@@ -613,20 +613,15 @@ export class Orchestrator extends EventEmitter<Events> {
    */
   async deleteAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
     const instance = this.projectAgent(instanceId);
-    if (instance.cloneOf) throw new Error(`${instance.name} is a clone: shrink the group instead (set the number of agents on its head).`);
+    if (instance.cloneOf) throw new Error(`${instance.name} is a clone: use "Delete clone" (right-click it, then Delete) to remove it, or delete the group from its head.`);
     const clones = listGroup(instanceId).slice(1);
     if (clones.length) {
       if (this.active.has(instanceId)) throw new Error('Stop this agent before deleting it.');
       this.refuseIfRunning(clones.map((c) => c.id), 'deleting the group');
-      if (opts.discardUncommitted) {
-        const view = this.store.repoFor(instance);
-        for (const c of [...clones].reverse()) {
-          await this.workspaces.remove(view, c, { discardUncommitted: true });
-          this.store.deleteInstance(c.id);
-          this.attachments.discardAgent(c.id);
-          this.emit('free', c.id);
-        }
-      } else await setCloneCount(instanceId, 1); // refuses, removing nothing, if a clone has unmerged work
+      // Never discards: any clone (head included) that is busy or holds work refuses the whole delete, whatever the flag.
+      const reasons = (await Promise.all([instance, ...clones].map(removalBlockers))).flat();
+      if (reasons.length) throw new Error(`The group was not deleted:\n- ${reasons.join('\n- ')}`);
+      await setCloneCount(instanceId, 1); // also refuses, removing nothing, if a clone has unmerged work
     }
     await this.removeSingleAgent(instanceId, opts);
   }

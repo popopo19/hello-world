@@ -400,6 +400,8 @@ export class Store {
     this.db.transaction(() => {
       const name = this.getInstance(oldHeadId).name;
       this.syncGroup(oldHeadId);
+      // The group keeps the old head's place in the agent list (deleteInstance below closes the gap the old head leaves).
+      this.exec('UPDATE agent_instances SET position = (SELECT position FROM agent_instances WHERE id = ?) WHERE id = ?', oldHeadId, newHeadId);
       this.deleteInstance(oldHeadId);
       this.exec('UPDATE agent_instances SET clone_of = NULL, clone_index = 1, name = ? WHERE id = ?', name, newHeadId);
       this.exec('UPDATE agent_instances SET clone_of = ? WHERE clone_of = ? AND deleted_at IS NULL', newHeadId, oldHeadId);

@@ -46,7 +46,7 @@ describe('clone wiring', () => {
     const s = await setup();
     const head = await s.app.addAgent(s.project.id, s.t.id, 'Engineer', undefined, 3);
     const [, c2, c3] = s.app.clones.listGroup(head.id);
-    await expect(s.app.deleteAgent(c2!.id, { discardUncommitted: false })).rejects.toThrow(/shrink the group/);
+    await expect(s.app.deleteAgent(c2!.id, { discardUncommitted: false })).rejects.toThrow(/Delete clone/);
     await s.app.deleteAgent(head.id, { discardUncommitted: false });
     const left = s.app.store.listInstances().map((i) => i.id);
     expect(left).not.toContain(head.id);
