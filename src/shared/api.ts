@@ -48,7 +48,7 @@ export interface Api {
   createProjectFromPlainFolder(name: string, folder: string, confirm: true, rootTeamName?: string): StartedProject;
   /** where: a team of the project, or floating with its own folder (repoPath from pickTeamFolder). Absent = the first top-level team; a project with no teams then refuses ("no teams yet"). */
   addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere, clones?: number): AgentInstance;
-  /** Makes the group of a project agent n agents big (1..8). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
+  /** Makes the group of a project agent n agents big (1 or more). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
   setCloneCount(agentId: string, n: number): void;
   /** What the right-click menu may offer for an agent (head or clone). deleteOneBlockers: plain reasons "Delete this clone only" is refused; groupBlockers: clones that would lose work on "Delete group". */
   cloneInfo(agentId: string): { standalone: boolean; groupSize: number; isGroup: boolean; isHead: boolean; canClone: boolean; cloneDisabledReason?: string;
@@ -62,7 +62,7 @@ export interface Api {
   /** Merges a proposal from cloneMergePlan (the head's permissions replace the other clones'). confirm must be true. Refused if any member is working or the group changed. */
   mergeCloneGroup(req: { headId: string; confirm: true }): void;
   /** Starter pack: id null = a new one; a member with id null is a new member. Each member is a full copy of an agent's config. */
-  saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null })[]): Team;
+  saveTeam(id: string | null, name: string, members: (TemplateConfig & { id: string | null; clones?: number })[]): Team;
   deleteTeam(id: string): void;
   /** Starter pack: saves a copy named "<name> copy" with independent members and returns it. */
   duplicateTeam(id: string): Team;
@@ -270,6 +270,8 @@ export interface ProjectDeleteResult {
 export interface ImportItemPreview {
   name: string; description: string; runtime: string; provider: string; model: string;
   systemPromptLength: number; permissions: PermissionSet; budget: TemplateConfig['budget'];
+  /** Starter pack members only, and only when more than 1. */
+  clones?: number;
 }
 export interface ImportPreview {
   /** Single use; held in the main process. */

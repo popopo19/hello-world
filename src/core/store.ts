@@ -246,6 +246,24 @@ export class Store {
       this.syncGroup(head);
     })();
   }
+  /** Renames a group (or a single agent): the head gets `name`, every clone "<name> <index>". Stored names only; branches and worktrees keep theirs. */
+  renameGroup(headId: string, name: string): void {
+    this.db.transaction(() => {
+      this.exec('UPDATE agent_instances SET name = ? WHERE id = ? AND deleted_at IS NULL', name, headId);
+      this.syncGroup(headId);
+    })();
+  }
+  /** The name another agent (outside the group of `agentId`) already uses in the same project or the standalone list, compared ignoring case; else null.
+   *  `base` is the proposed head name; clone names ("<base> N") are checked too. */
+  nameClash(agentId: string, base: string): string | null {
+    const head = this.headIdOf(agentId);
+    const group = this.groupIds(head);
+    const me = this.getInstance(head);
+    const mine = new Set(group);
+    const wanted = new Set(group.map((id, n) => (id === head ? base : cloneName({ name: base }, this.getInstance(id).cloneIndex ?? n + 1, group.length)).toLowerCase()));
+    const pool = me.folderKind ? this.listStandalone() : this.listInstances().filter((i) => i.projectId === me.projectId);
+    return pool.find((i) => !mine.has(i.id) && wanted.has(i.name.toLowerCase()))?.name ?? null;
+  }
   private writeConfig(instanceId: string, parsed: TemplateConfig): void {
     const r = this.one('SELECT template_id FROM agent_instances WHERE id = ? AND deleted_at IS NULL', instanceId);
     if (!r) throw new Error(`No such agent: ${instanceId}`);

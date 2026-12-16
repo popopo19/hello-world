@@ -5,7 +5,12 @@ import type { Workspaces } from './workspace/git';
 /** An agent as the rest of the app knows it. */
 export type Agent = AgentInstance;
 
-export const MAX_CLONES = 8;
+/** No user-facing limit (user decision 2026-12-16). Only a safety ceiling: every clone makes a worktree and a branch. */
+const SAFETY_MAX_CLONES = 1000;
+
+export function isValidCloneCount(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= SAFETY_MAX_CLONES;
+}
 
 /**
  * A project agent can be a group of clones: real agents with their own worktree, branch, memory and history, but one shared identity,
@@ -74,10 +79,10 @@ export function syncSharedSettings(headId: string): void {
   need().store.syncGroup(headId);
 }
 
-/** Sets the group to `n` agents (1 to 8). Growing adds clones; shrinking removes the highest-index clones, and refuses (throws) if one is running or holds work. */
+/** Sets the group to `n` agents (1 or more). Growing adds clones; shrinking removes the highest-index clones, and refuses (throws) if one is running or holds work. */
 export async function setCloneCount(headId: string, n: number): Promise<void> {
   const { store, workspaces, onRemoved } = need();
-  if (!Number.isInteger(n) || n < 1 || n > MAX_CLONES) throw new Error(`A group has 1 to ${MAX_CLONES} agents.`);
+  if (!isValidCloneCount(n)) throw new Error('The number of clones must be a whole number, 1 or more (and at most 1000).');
   const head = store.getInstance(headId);
   if (head.folderKind) throw new Error(`${head.name} is a standalone agent: it cannot have clones.`);
   if (head.cloneOf) throw new Error(`${head.name} is a clone: change the group from its head.`);

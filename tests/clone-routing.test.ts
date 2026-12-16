@@ -23,6 +23,7 @@ async function group(extra: Record<string, (s: FakeRuntime, c: RuntimeContext) =
   const s = await setup({ permissions: talk, loop: (c, self) => agents[path.basename(c.worktree) as keyof typeof agents]!(self, c) });
   const ids: Record<string, string> = {};
   for (const name of Object.keys(agents)) ids[name] = (await s.app.addAgent(s.project.id, s.t.id, name)).id;
+  s.app.store.db.prepare('UPDATE agent_instances SET clone_index = 2 WHERE id = ?').run(ids.eng2); // the mocked group's second member
   const members = () => [s.app.store.getInstance(ids.eng!), s.app.store.getInstance(ids.eng2!)];
   const api: CloneApi = {
     headOf: (id) => (id === ids.eng2 ? s.app.store.getInstance(ids.eng!) : s.app.store.getInstance(id)),

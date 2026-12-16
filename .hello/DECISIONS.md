@@ -475,6 +475,13 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 - **Choice.** Every agent (all four runtimes, standalone agents too) has a tool `ask_user`: 1 to 5 questions, each up to 300 characters with 2 to 6 different options of up to 80 characters. The window shows each question with its options as buttons, an always-present "Other" text box (up to 2000 characters), "Decline to answer" and "Send answers" (questions left empty go back as skipped). The run waits like any other prompt. The answers come back as the tool result, marked as the user's words: data, not instructions.
 - **No permission.** It only asks the user, so it needs no permission and has no switch. It is recorded in the audit log (answered, declined or blocked), the user can decline, and stopping the run cancels the waiting question.
+
+## Starter packs support clones (2026-12-16, Lead task)
+
+- **Choice.** Each starter pack member has an optional `clones` count (whole number 1 to 1000, checked with `isValidCloneCount`; absent = 1, and a saved 1 is not stored). Adding the pack creates each agent as before, then grows it with `setCloneCount` (the existing clone path), so clones share the head's settings like any group.
+- **File.** Export writes `clones` for every member (1 when not set). Import keeps it; a file without it (an older export) imports as 1. A bad value (0, negative, fraction, text, null, over 1000) is refused at preview with "the number of clones for <name> must be a whole number from 1 to 1000". The file format version stays 1 because the field is optional.
+- **Window.** The starter pack editor shows "Number of clones" on each member card; an invalid entry blocks saving. The window repeats the 1 to 1000 rule locally because it cannot import core code.
+- **Not checked.** Not seen in a real window; if growing the group fails while adding a pack, the head stays (same as the Add dialog).
 - **YOLO never answers.** The request kind is `question`; YOLO release and `recheckPending` only touch `permission` requests, and `Approvals.resolve` refuses a question that has no valid answers or is marked `auto`. Only the window's `answerQuestion` call (strict schema, window only) can answer it; `resolveApproval` can only decline it.
 - **Limits.** At most 2 questions waiting per agent and 20 asked per run; beyond that the agent gets a plain error and nothing is shown. Invalid questions return an error and show nothing.
 - **Untrusted text.** Question and option text is shown as plain text (not Markdown, no HTML, no images).
@@ -556,7 +563,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - No other working dot used `--accent` in `src/renderer`. Test: `tests/status-dot-css.test.ts`. Not seen in a real window.
 
 ## Agent clones (2026-12-16)
-- **Group.** A project agent can be a group of up to 8 clones, shown as one row. Each clone is a real agent row (`agent_instances.clone_of` / `clone_index`; the head has `clone_index` 1) with its own worktree, branch, memory, history and usage.
+- **Group.** A project agent can be a group of any number of clones (no limit by user decision 2026-12-16; only a safety ceiling of 1000 in code), shown as one row. Each clone is a real agent row (`agent_instances.clone_of` / `clone_index`; the head has `clone_index` 1) with its own worktree, branch, memory, history and usage.
 - **Shared vs own.** Identity, settings, permissions, commands, reach and extra read access are shared (synced from the head; editing the group applies to all). Clones are named "<name> <n>". Each clone has the agent's budget; roll-ups are unchanged.
 - **Routing.** A task sent to the group goes to the first idle clone; if all are busy it waits in a FIFO in-memory queue per group. Waiting does not count against the caller's timeout. The queue is lost on restart. Direct chat with a clone goes to that clone.
 - **List.** Shows "Name (working/total) Status".
@@ -577,9 +584,20 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Right-click Clone and delete one clone (2026-12-16, user)
 Supersedes the earlier rule that deleting a single clone is refused (shrink instead).
-- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). Max 8; at 8 the item is off with "Group is full (8)". Not for standalone agents.
+- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). No limit by user decision 2026-12-16 (only a safety ceiling of 1000 in code); the item is never off for fullness. Not for standalone agents.
 - Right-click a non-head clone: **Delete** removes only that clone. Refused with a plain reason if it is running, waiting for approval, or has unmerged commits or uncommitted changes. Worktree removed, branch kept, memory and history stay readable, count drops, no renumbering.
 - On the head: **Delete group** and **Delete this clone only**. The latter removes the head; the lowest-numbered remaining clone becomes head, takes the head's name and the group's shared settings, permissions, reach and extra read access. Offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its own; the old head's remain readable under the deleted agent; its branch is kept.
 - **Delete group** is refused (nothing deleted) if any clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them and says how many worktrees go (the whole group including the head). Deleting a non-head clone is refused with reasons in the same cases; there is no "discard changes" option.
 - The last remaining clone becomes a normal single agent.
 - Window only, no agent tool, audit-logged.
+
+## Agents call clones as separate agents (2026-12-16, Lead task 4)
+- `list_agents` and the name list in an agent's prompt show every clone as its own entry ("Engineer 2") with its own busy state, plus a `group` field naming the group. A clone sees its sibling clones, not itself.
+- A clone's own name (`ask_agent`, `assign_task`) goes to that clone with the existing busy rules (interrupt question, no group queue). The group name still goes to the first idle clone, else waits. A clone calling its own group name or its own name is still "cannot call yourself"; calling a sibling by name is allowed (loop and deadlock checks run per agent inside one group, per group between groups).
+- Reach is decided by the group head on both sides, so no clone is reachable when its group is not, and clones never escalate.
+- A name that fits more than one reachable agent (e.g. clone "Engineer 2" and a separate agent called "Engineer 2") is refused, never guessed; "Team/Name" selects one. Applies to every name lookup (`read_agent_work`, `update_branch`, calls); two same-named agents that used to resolve to the first now give this refusal.
+
+## Renaming an agent (2026-12-16, Engineer)
+- The Identity tab Name was saved only in the agent's settings copy; the displayed name (agent_instances.name) was never updated, hence the stale name everywhere. Save now also writes it (Store.renameGroup).
+- A clone group shares one identity, so saving a new name on the head OR any clone renames the group: head = Name, clones "Name N" (stored index kept). Renaming only one clone was not done: the shared settings would disagree and syncGroup would overwrite it (a per-clone name needs a migration).
+- A name used by another agent in the same project (standalone: standalone list), ignoring case, also for derived clone names, is refused: "Another agent in this project is already called X." Nothing changes. Branches, worktrees and audit history keep old names.

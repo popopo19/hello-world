@@ -61,6 +61,10 @@ export class Calls {
   /** Tasks whose reply is being worked on, including what the callee handed on to others. */
   private held = new Set<string>();
   private reporting = new Set<string>();
+  /** Calls made to one clone by its own name: they skip the group queue. Not kept across a restart, like the calls themselves. */
+  private direct = new Set<string>();
+  /** Who is waiting on whom inside one group (by agent id), kept apart from the group-level graph. */
+  private siblingWaits = new Map<string, Set<string>>();
   /** Calls being delivered, so a rewind can cancel them, and why one was cancelled. */
   private controllers = new Map<string, AbortController>();
   private cancelled = new Map<string, string>();
@@ -81,7 +85,7 @@ export class Calls {
       const head = this.head(id);
       const group = this.clones().listGroup(head.id);
       const at = group.findIndex((a) => a.id === id);
-      if (group.length > 1 && at >= 0) return this.clones().cloneName(head, at + 1, group.length);
+      if (group.length > 1 && at >= 0) return this.clones().cloneName(head, group[at]!.cloneIndex ?? at + 1, group.length);
     } catch { /* removed agent: fall back to the name kept for it */ }
     return this.store.instanceName(id);
   }
@@ -91,14 +95,54 @@ export class Calls {
     return this.displayName(c.calleeId);
   }
 
-  /** The agents `caller` may call or read, by its reach. Nobody else is ever shown to it. Clones are reached through their head. */
+  /**
+   * The agents `caller` may call or read, by its reach. Nobody else is ever shown to it. Every clone is its own entry; reach is
+   * decided by the group head on both sides (clones share the head's reach and team), so a clone is never reachable when its group is not.
+   * A clone sees its sibling clones (not itself).
+   */
   reachable(caller: AgentInstance): AgentInstance[] {
     if (caller.folderKind) return [];
     const fresh = this.store.getInstance(caller.id);
-    const reach = reachOf(effectivePermissions(fresh.templatePermissions, fresh.overrides));
+    const from = this.head(fresh.id);
+    const reach = reachOf(effectivePermissions(from.templatePermissions, from.overrides));
     const teams = this.app.orgTeams.list(fresh.projectId);
-    const mine = this.head(fresh.id).id;
-    return this.store.listInstances().filter((i) => i.projectId === fresh.projectId && i.id !== fresh.id && !i.folderKind && this.head(i.id).id === i.id && i.id !== mine && inReach(teams, fresh, i, reach));
+    const out: AgentInstance[] = [];
+    for (const h of this.store.listInstances()) {
+      if (h.projectId !== fresh.projectId || h.folderKind || this.head(h.id).id !== h.id || !inReach(teams, from, h, reach)) continue;
+      for (const m of this.clones().listGroup(h.id)) if (m.id !== fresh.id) out.push(m);
+    }
+    return out;
+  }
+
+  /** Every name `caller` can use, and who it reaches: a group name goes to the group's first idle clone, a clone's own name to that clone. */
+  private callables(caller: AgentInstance): { target: AgentInstance; group: boolean; names: string[] }[] {
+    const teams = new Map(this.app.orgTeams.list(caller.projectId).map((t) => [t.id, t.name]));
+    const own = this.head(caller.id).id;
+    const names = (m: AgentInstance, n: string) => { const t = m.teamId && teams.get(m.teamId); return t ? [n, `${t}/${n}`] : [n]; };
+    const out: { target: AgentInstance; group: boolean; names: string[] }[] = [];
+    const seen = new Set<string>();
+    for (const m of this.reachable(caller)) {
+      const h = this.head(m.id);
+      if (this.clones().listGroup(h.id).length < 2) { out.push({ target: m, group: true, names: names(m, m.name) }); continue; }
+      out.push({ target: m, group: false, names: names(m, this.displayName(m.id)) });
+      if (h.id !== own && !seen.has(h.id)) { seen.add(h.id); out.push({ target: h, group: true, names: names(h, h.name) }); }
+    }
+    return out;
+  }
+
+  /**
+   * Who a name means. Exact names (and "Team/Name") first, then the same name with spaces and case ignored. A name that fits more than one
+   * agent (say a clone "Engineer 2" and a separate agent called "Engineer 2") is refused, never guessed; "Team/Name" tells them apart.
+   */
+  resolve(caller: AgentInstance, name: string): { agent: AgentInstance; group: boolean } | undefined {
+    const wanted = name.trim().toLowerCase();
+    const slug = slugify(name.trim().split('/').at(-1)!);
+    const all = this.callables(caller);
+    for (const hits of [all.filter((c) => c.names.some((n) => n.toLowerCase() === wanted)), all.filter((c) => c.names.some((n) => slugify(n) === slug))]) {
+      if (hits.length > 1) throw new Error(`"${name}" fits more than one agent you can reach (${hits.map((h) => `${h.names.at(-1)}`).join(', ')}). Use the Team/Name form from list_agents to say which.`);
+      if (hits.length === 1) return { agent: hits[0]!.target, group: hits[0]!.group };
+    }
+    return undefined;
   }
 
   /**
@@ -141,17 +185,22 @@ export class Calls {
   /** An agent by name, only if `caller` can reach it (or it is the caller itself and `self` is set). Out of reach looks the same as missing. */
   findReachable(caller: AgentInstance, name: string, self = false): AgentInstance | undefined {
     const wanted = name.trim();
-    const match = (i: AgentInstance) => i.name.toLowerCase() === wanted.toLowerCase() || slugify(i.name) === slugify(wanted.split('/').at(-1)!);
-    if (self && match(caller)) return caller;
-    return this.reachable(caller).find(match);
+    if (self && (caller.name.toLowerCase() === wanted.toLowerCase() || slugify(caller.name) === slugify(wanted.split('/').at(-1)!))) return caller;
+    return this.resolve(caller, name)?.agent;
   }
 
-  listAgents(projectId: string, exceptId: string): { name: string; description: string; status: string; team: string | null }[] {
+  /** Each reachable clone is its own entry with its own name and status; `group` is the name that reaches the whole group. */
+  listAgents(projectId: string, exceptId: string): { name: string; group: string | null; description: string; status: string; team: string | null }[] {
     const caller = this.store.getInstance(exceptId);
     const teams = new Map(this.app.orgTeams.list(projectId).map((t) => [t.id, t.name]));
-    return this.reachable(caller).map((i) => ({
-      name: i.name, description: this.store.getTemplate(i.templateId).description, status: i.status, team: (i.teamId && teams.get(i.teamId)) || null,
-    }));
+    return this.reachable(caller).map((i) => {
+      const head = this.head(i.id);
+      const grouped = head.id !== i.id || this.clones().listGroup(head.id).length > 1;
+      return {
+        name: this.displayName(i.id), group: grouped ? head.name : null, description: this.store.getTemplate(i.templateId).description,
+        status: i.status === 'idle' && this.app.isBusy(i.id) ? 'running' : i.status, team: (i.teamId && teams.get(i.teamId)) || null,
+      };
+    });
   }
 
   /** Waits for the reply. Aborting the signal (the caller stopped) stops the work too. */
@@ -213,12 +262,16 @@ export class Calls {
     const caller = this.store.getInstance(callerRun.instanceId);
     // Standalone agents neither call nor can be called, whatever the permissions say.
     if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    // A clone calling its own group is calling itself.
+    // A clone calling its own group name (or its own name) is calling itself; a sibling clone by its own name is fine.
     const own = this.head(caller.id);
-    if (own.name.toLowerCase() === name.trim().toLowerCase() || slugify(own.name) === slugify(name)) throw new Error('You cannot call yourself.');
-    const callee = this.findReachable(caller, name);
+    const wanted = name.trim().toLowerCase();
+    if (own.name.toLowerCase() === wanted || slugify(own.name) === slugify(name) || this.displayName(caller.id).toLowerCase() === wanted) throw new Error('You cannot call yourself.');
+    const found = this.resolve(caller, name);
     // The same message whether the agent does not exist or is out of reach, so a name never leaks.
-    if (!callee) throw new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
+    if (!found) throw new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
+    const callee = found.agent;
+    const calleeGroup = this.head(callee.id).id;
+    const sibling = calleeGroup === own.id; // a clone of the caller's own group, called by its own name
 
     const parent = this.store.callForRun(callerRunId);
     const depth = (parent?.depth ?? 0) + 1;
@@ -226,14 +279,17 @@ export class Calls {
       projectId: caller.projectId, callerId: caller.id, calleeId: callee.id, kind, message, reason, depth,
       parentCallId: parent?.id ?? null, callerRunId,
     });
+    if (!found.group) this.direct.add(call.id);
+    const who = this.displayName(callee.id);
     const { maxCallDepth } = this.settings.get();
     try {
       for (let c = parent; c; c = c.parentCallId ? this.store.getCall(c.parentCallId) : undefined) {
-        if (this.head(c.callerId).id === callee.id) throw new Error(`Refused: ${callee.name} is already waiting on work that led to you, so calling it back would loop.`);
+        if (sibling ? c.callerId === callee.id : this.head(c.callerId).id === calleeGroup) throw new Error(`Refused: ${who} is already waiting on work that led to you, so calling it back would loop.`);
       }
-      if (this.reaches(callee.id, own.id)) throw new Error(`Refused: ${callee.name} is waiting on you, so this would deadlock.`);
+      if (sibling ? this.reaches(callee.id, caller.id, new Set(), this.siblingWaits) : this.reaches(calleeGroup, own.id)) throw new Error(`Refused: ${who} is waiting on you, so this would deadlock.`);
       if (depth > maxCallDepth) throw new Error(`Refused: calls can only be ${maxCallDepth} deep. Do this part yourself, or finish and report what is left.`);
     } catch (e) {
+      this.direct.delete(call.id);
       this.fail(call, e as Error);
       throw e;
     }
@@ -252,8 +308,11 @@ export class Calls {
 
   private async deliver(call: Call, callerSignal: AbortSignal): Promise<string> {
     const caller = this.store.getInstance(call.callerId);
-    const head = this.store.getInstance(call.calleeId); // the group's head; the clone that takes the work is picked below
-    let callee = head;
+    const target = this.store.getInstance(call.calleeId); // the group's head, or the clone itself when it was called by its own name
+    const direct = this.direct.has(call.id);
+    const head = direct ? this.head(target.id) : target; // the group; the clone that takes the work is picked below unless direct
+    const sibling = direct && head.id === this.head(caller.id).id;
+    let callee = target;
     const timeout = new AbortController();
     const cancel = new AbortController();
     this.controllers.set(call.id, cancel);
@@ -269,13 +328,15 @@ export class Calls {
       elapsed += 1;
       if (elapsed >= callTimeoutMin * 60) timeout.abort();
     }, 1000) : undefined;
-    if (call.kind === 'ask') this.wait(callerGroup, head.id, true); else this.held.add(call.id);
+    const setWait = (on: boolean) => sibling ? this.wait(caller.id, target.id, on, this.siblingWaits) : this.wait(callerGroup, head.id, on);
+    if (call.kind === 'ask') setWait(true); else this.held.add(call.id);
     const asking = async <T>(fn: () => Promise<T>) => { askingUser = true; try { return await fn(); } finally { askingUser = false; } };
 
     try {
       await asking(async () => {
         await this.checkTalk(caller, call, signal);
-        await this.checkTalk(head, call, signal);
+        await this.checkTalk(target, call, signal);
+        if (direct) return; // that clone, with the usual busy rules in reach()
         if (this.clones().listGroup(head.id).length > 1) {
           this.store.updateCall(call.id, { status: 'queued' });
           this.app.changed();
@@ -311,9 +372,10 @@ export class Calls {
     } finally {
       this.controllers.delete(call.id);
       this.cancelled.delete(call.id);
+      this.direct.delete(call.id);
       clearInterval(clock);
       release();
-      if (call.kind === 'ask') this.wait(callerGroup, head.id, false); else this.held.delete(call.id);
+      if (call.kind === 'ask') setWait(false); else this.held.delete(call.id);
       this.app.changed();
       void this.reportBack(caller.id);
       void this.reportBack(callee.id); // anything it handed on that its own reply did not wait for
@@ -474,16 +536,16 @@ export class Calls {
     this.app.changed();
   }
 
-  private wait(from: string, to: string, on: boolean): void {
-    const set = this.waitingOn.get(from) ?? new Set();
+  private wait(from: string, to: string, on: boolean, graph = this.waitingOn): void {
+    const set = graph.get(from) ?? new Set();
     if (on) set.add(to); else set.delete(to);
-    this.waitingOn.set(from, set);
+    graph.set(from, set);
   }
-  private reaches(from: string, target: string, seen = new Set<string>()): boolean {
+  private reaches(from: string, target: string, seen = new Set<string>(), graph = this.waitingOn): boolean {
     if (from === target) return true;
     if (seen.has(from)) return false;
     seen.add(from);
-    return [...(this.waitingOn.get(from) ?? [])].some((n) => this.reaches(n, target, seen));
+    return [...(graph.get(from) ?? [])].some((n) => this.reaches(n, target, seen, graph));
   }
   private waitingOnUser(id: string, seen = new Set<string>()): boolean {
     if (seen.has(id)) return false;

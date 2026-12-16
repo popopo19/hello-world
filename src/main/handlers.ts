@@ -115,7 +115,7 @@ export function createHandlers(app: Orchestrator, opts: {
     fs.writeFileSync(target, file.json, { encoding: 'utf8', mode: 0o600 });
     return { saved: true, path: target };
   };
-  const cloneCount = z.number().int().min(1).max(8);
+  const cloneCount = z.number().int().min(1).max(1000);
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
   return {

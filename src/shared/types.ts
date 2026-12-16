@@ -58,7 +58,7 @@ export interface AgentIdentity {
 export interface IdentityChange { field: string; before: string; after: string }
 
 /** A team member is its own full copy of an agent's config (`name` is the member name). Not linked to the library. */
-export interface TeamMember extends TemplateConfig { id: string }
+export interface TeamMember extends TemplateConfig { id: string; /** How many clones (1..1000) the agent gets when the pack is added. Absent = 1. */ clones?: number }
 /** Agents to add to a project together. */
 export interface Team { id: string; name: string; members: TeamMember[] }
 

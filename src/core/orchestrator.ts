@@ -445,7 +445,11 @@ export class Orchestrator extends EventEmitter<Events> {
     const added: AgentInstance[] = [];
     for (const m of team.members) {
       const taken = this.store.listInstances().some((i) => i.projectId === projectId && i.name.toLowerCase() === m.name.toLowerCase());
-      if (!taken) added.push(await this.addAgentFromConfig(projectId, m, where));
+      if (taken) continue;
+      const { clones, ...member } = m;
+      const head = await this.addAgentFromConfig(projectId, member, where);
+      if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
+      added.push(this.store.getInstance(head.id));
     }
     if (!added.length) throw new Error(`This project already has every agent in the starter pack ${team.name}.`);
     return added;
