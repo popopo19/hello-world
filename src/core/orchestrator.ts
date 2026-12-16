@@ -523,6 +523,10 @@ export class Orchestrator extends EventEmitter<Events> {
     const oldView = this.store.repoFor(inst);
     const back = inst.teamId ? { teamId: inst.teamId, repoPath: null, defaultBranch: null } : { teamId: null, repoPath: oldView.repoPath, defaultBranch: oldView.defaultBranch };
     const moved: AgentInstance[] = [];
+    // With confirmed loss the forward move discards unmerged/uncommitted work for good; the rollback can only recreate fresh worktrees.
+    const lost = req.confirmLoss === true && clones.length ? await this.previewMoveAgent(req.instanceId) : { ahead: 0, dirty: false };
+    const discarded = lost.ahead > 0 || lost.dirty;
+    const note = discarded ? ' The clones were recreated fresh in the old repository, and unmerged or uncommitted work was already discarded when the loss was confirmed.' : ' Nothing was deleted.';
     try {
       await this.orgTeams.moveAgent(req.instanceId, req.teamId, req.repoPath, { confirmLoss: req.confirmLoss === true });
       const head = this.store.getInstance(req.instanceId);
@@ -538,8 +542,8 @@ export class Orchestrator extends EventEmitter<Events> {
           await this.relocateAgent(req.instanceId, back, { ahead: 0, dirty: false }).catch(() => stuck.push(inst.name));
           this.store.syncGroup(req.instanceId);
           const reason = (e as Error).message;
-          if (stuck.length) throw new Error(`Moving ${inst.name}'s group failed (${reason}) and ${stuck.join(', ')} could not be moved back: ${stuck.length === 1 ? 'it is' : 'they are'} left in the new repository. Nothing was deleted.`);
-          throw new Error(`Moving ${inst.name}'s group failed, so nothing moved: ${reason}`);
+          if (stuck.length) throw new Error(`Moving ${inst.name}'s group failed (${reason}) and ${stuck.join(', ')} could not be moved back: ${stuck.length === 1 ? 'it is' : 'they are'} left in the new repository.${note}`);
+          throw new Error(discarded ? `Moving ${inst.name}'s group failed (${reason}).${note}` : `Moving ${inst.name}'s group failed, so nothing moved: ${reason}`);
         }
         this.store.syncGroup(req.instanceId);
       }
