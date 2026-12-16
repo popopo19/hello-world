@@ -118,6 +118,15 @@ export class Attachments {
     fs.rmSync(this.stagingDir(id), { recursive: true, force: true });
   }
 
+  /** Hands waiting files (the given ids) from one agent to another, e.g. a group head to the clone that will run the message. */
+  reassign(fromId: string, toId: string, ids: string[]): void {
+    if (fromId === toId) return;
+    for (const id of ids) {
+      const s = this.staged.get(id);
+      if (s && s.agentId === fromId) this.staged.set(id, { ...s, agentId: toId });
+    }
+  }
+
   /** The agent was deleted: what was waiting for it goes too. */
   discardAgent(agentId: string): void {
     for (const [id] of this.forAgent(agentId)) { this.staged.delete(id); fs.rmSync(this.stagingDir(id), { recursive: true, force: true }); }
