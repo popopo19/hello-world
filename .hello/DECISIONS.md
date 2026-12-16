@@ -538,3 +538,6 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## OpenAI model suggestions in the Model box (2026-12-15)
 - **Choice (Lead).** `MODELS.openai` in `renderer/components/runtime.ts` suggests gpt-6.3-astra, gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6.1-terra, gpt-6-astra, gpt-6-luna (no "-codex", no gpt-5.x), with short notes (`MODEL_NOTES`) as the datalist label. Free text still works. The list is a **snapshot** (2026-12-15) that can go stale; there is no live fetch and no validation at save. The default on provider change is `DEFAULT_MODEL` (anthropic `sonnet`, openai `gpt-6.2-sol`), not "second in the list", so it never picks a model that needs a newer Codex CLI. The Codex runtime shows a one-line hint to check `codex --version` (gpt-6.3-astra needs 0.177.0+). Unconfirmed: that these ids work on the Built-in runtime's `/chat/completions`.
+
+## A late first answer never overwrites a passed-up reply (2026-12-15)
+- **Choice (Lead).** In `calls.ts` `deliver`, an ask call whose real answer was already passed up (`report` set) keeps that reply and status; the early answer is only returned to the asker.

@@ -203,7 +203,12 @@ export class Calls {
       if (run.status === 'cancelled') throw new StoppedByUser(`${callee.name} was stopped.`);
       if (run.status !== 'succeeded') throw new Error(`${callee.name} failed${run.error ? `: ${run.error}` : '.'}`);
       const reply = [run.output?.trim() || '(no reply)', await this.workNote(callee)].filter(Boolean).join('\n\n');
-      this.store.updateCall(call.id, { status: 'done', reply, endedAt: Date.now() });
+      if (call.kind === 'ask' && this.store.getReport(call.id) !== null) {
+        // The real answer was already passed up while the work note was read; the early one must not overwrite it.
+        if (this.store.getCall(call.id)?.endedAt == null) this.store.updateCall(call.id, { endedAt: Date.now() });
+      } else {
+        this.store.updateCall(call.id, { status: 'done', reply, endedAt: Date.now() });
+      }
       if (call.kind === 'task') this.store.setReport(call.id, 'due');
       return reply;
     } catch (e) {
