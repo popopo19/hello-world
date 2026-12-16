@@ -115,6 +115,27 @@ export async function folderState(folder: string): Promise<{ git: false } | { gi
   return { git: true, top, commits };
 }
 
+/**
+ * For a team's folder: `git init` in a folder that is not inside any git repository, plus an EMPTY first commit (the user's files are
+ * not committed, so nothing is staged or read). Refuses the home folder, system folders (including the root) and any path through a
+ * ".git" folder, and never nests a repository inside another. Returns the branch name.
+ */
+export async function initEmpty(folder: string, message: string, who?: Identity): Promise<string> {
+  let real: string;
+  try { real = fs.realpathSync(folder); } catch { throw new Error(`${folder} does not exist or cannot be read.`); }
+  const home = realLocation(os.homedir()) ?? os.homedir();
+  if (real === home) throw new Error(`Refused: git init is not run in your home folder (${real}). Choose a folder inside it.`);
+  if (isSystemFolder(real)) throw new Error(`Refused: git init is not run in ${real}, a system folder.`);
+  if (real.split(path.sep).includes('.git')) throw new Error(`Refused: ${real} is inside a .git folder.`);
+  const state = await runGit(real, 'Checking the folder', () => folderState(real));
+  if (state.git) throw new Error(`${real} is already inside the git repository ${state.top}; git init is not run again.`);
+  const identity = who ?? userIdentity(os.homedir());
+  await runGit(real, 'git init failed', () => git(['init', '--quiet', `--initial-branch=${MAIN}`], { cwd: real }));
+  const env = { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email };
+  await runGit(real, 'The first commit failed', () => git(['commit', '--quiet', '--no-verify', '--allow-empty', '-m', message], { cwd: real, env }));
+  return MAIN;
+}
+
 export interface InitResult { branch: string; skipped: string[]; committed: number }
 
 /**

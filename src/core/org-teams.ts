@@ -10,7 +10,7 @@ export interface OrgTeamsDeps {
   /** Removes one agent and its worktree the way deleting an agent does today (the orchestrator's deleteAgent). May throw. */
   removeAgent(instanceId: string): void | Promise<void>;
   /** Checks that a folder is a git repository with commits; returns its top folder and default branch. Default: no check, as given. */
-  inspectRepo?(repoPath: string, defaultBranch?: string): Promise<{ path: string; defaultBranch: string }>;
+  inspectRepo?(repoPath: string, defaultBranch?: string, opts?: { initIfPlain?: boolean }): Promise<{ path: string; defaultBranch: string }>;
   /** True while the agent has a live run or is paused (the orchestrator's isBusy). The stored status is checked too. */
   isBusy?(instanceId: string): boolean;
   /** Unmerged commits and uncommitted files of the agent's current worktree (the orchestrator's git check). Default: nothing to lose. */
@@ -167,8 +167,8 @@ export class OrgTeams {
     return { folder: mine, release: () => { this.reserved.delete(key); } };
   }
 
-  private async repo(repoPath: string, branch?: string): Promise<{ path: string; defaultBranch: string }> {
-    if (this.deps.inspectRepo) return this.deps.inspectRepo(repoPath, branch);
+  private async repo(repoPath: string, branch?: string, opts?: { initIfPlain?: boolean }): Promise<{ path: string; defaultBranch: string }> {
+    if (this.deps.inspectRepo) return this.deps.inspectRepo(repoPath, branch, opts);
     return { path: repoPath, defaultBranch: branch ?? 'main' };
   }
 
@@ -177,7 +177,7 @@ export class OrgTeams {
     const name = this.cleanName(i.name);
     if (i.parentTeamId !== null && this.get(i.parentTeamId).projectId !== i.projectId) throw new Error('The parent team belongs to a different project.');
     this.checkSiblingName(i.projectId, i.parentTeamId, name);
-    const repo = await this.repo(i.repoPath, i.defaultBranch);
+    const repo = await this.repo(i.repoPath, i.defaultBranch, { initIfPlain: true });
     // Checked again after the (asynchronous) repository check, so two quick creates cannot share a folder or a name.
     if (i.parentTeamId !== null) {
       this.get(i.parentTeamId);
