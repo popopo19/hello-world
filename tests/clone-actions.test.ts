@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cloneInfo, cloneOne, deleteClone } from '../src/core/clone-actions';
-import { initClones, listGroup, setCloneCount } from '../src/core/clones';
+import { initClones, isValidCloneCount, listGroup, setCloneCount } from '../src/core/clones';
 import { createHandlers } from '../src/main/handlers';
 import { editAgent, setup, sh } from './helpers';
 
@@ -26,13 +26,18 @@ describe('clone one more', () => {
     expect(names(s.agent.id)).toEqual(['Worker', 'Worker 2', 'Worker 3']);
   });
 
-  it('refuses a full group with the plain reason', async () => {
+  it('has no cap: cloning a group of 8 works; 0, -1, 1.5 and 1001 are refused', async () => {
     const s = await world();
     await setCloneCount(s.agent.id, 8);
-    expect(await cloneOne(s.agent.id)).toEqual({ ok: false, reason: 'Group is full (8)' });
-    const info = await cloneInfo(s.agent.id);
-    expect(info).toMatchObject({ canClone: false, cloneDisabledReason: 'Group is full (8)', groupSize: 8 });
-    expect(listGroup(s.agent.id)).toHaveLength(8);
+    expect((await cloneOne(s.agent.id)).ok).toBe(true);
+    expect(await cloneInfo(s.agent.id)).toMatchObject({ canClone: true, groupSize: 9 });
+    expect(listGroup(s.agent.id)).toHaveLength(9);
+    for (const n of [0, -1, 1.5, 1001, NaN]) {
+      await expect(setCloneCount(s.agent.id, n)).rejects.toThrow(/whole number/);
+      expect(isValidCloneCount(n)).toBe(false);
+    }
+    expect(isValidCloneCount(1000)).toBe(true);
+    expect(listGroup(s.agent.id)).toHaveLength(9);
   });
 
   it('refuses a standalone agent and a guarded one', async () => {

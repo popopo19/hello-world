@@ -453,7 +453,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
 <li>The agent is an <b>independent copy</b>: name, description, instructions, runtime, model, budget and permissions are copied at that moment and nothing is read from the library afterwards. Later library edits never change it, and editing it (see <a href="#ha-identity">Identity tab</a>) never touches the library.</li>
 <li>If your library is empty, the dialog says so and offers <b>Open agent library</b>.</li>
-<li><b>Number of clones</b>: 1 by default, up to 8. More than 1 adds the agent as a group of clones (see <a href="#ha-clones">Agent clones</a>).</li>
+<li><b>Number of clones</b>: 1 by default, no limit. More than 1 adds the agent as a group of clones (see <a href="#ha-clones">Agent clones</a>).</li>
 </ul>
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
@@ -534,7 +534,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>What it shows and edits</h3>
 <ul>
 <li><b>Instructions</b>, as saved, rendered as Markdown.</li>
-<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>, and <b>Clones</b> (how many clones the agent has, 1 to 8; see <a href="#ha-clones">Agent clones</a>).</li>
+<li>Editable fields: <b>Name</b>, <b>Description</b>, <b>Runtime</b>, <b>Provider</b>, <b>Model</b>, <b>Expected minutes</b>, <b>Task budget, in dollars</b>, <b>Instructions</b>, and <b>Clones</b> (how many clones the agent has, 1 or more; see <a href="#ha-clones">Agent clones</a>).</li>
 <li><b>Permissions</b> (see below) and the list of commands allowed without asking.</li>
 <li><b>Extra read access</b>: the folders and files you chose for this agent (see <a href="#ha-gate">the gate</a>).</li>
 <li>At the end, <b>Remove from project</b> (project agents): deletes the working copy; the branch is kept.</li>
@@ -574,7 +574,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <section id="ha-clones">
 <h2>Agent clones</h2>
-<p>A project agent can be a <b>group of clones</b>: up to 8 copies of the same agent that can work at the same time. The group shows as <b>one row</b> in the project's agent list, for example <b>Engineer (1/4) Working</b> (1 of 4 clones working).</p>
+<p>A project agent can be a <b>group of clones</b>: any number of copies of the same agent that can work at the same time. The group shows as <b>one row</b> in the project's agent list, for example <b>Engineer (1/4) Working</b> (1 of 4 clones working).</p>
 <h3>What is shared and what is separate</h3>
 <ul>
 <li><b>Separate</b>: each clone has its own memory, its own branch, its own worktree and its own history. Clones never share a worktree.</li>
@@ -585,7 +585,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Making clones</h3>
 <ul>
 <li>When adding an agent, set <b>Number of clones</b> in the Add agent dialog.</li>
-<li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 to 8).</li>
+<li>For an agent you already have, change the <b>Clones</b> field in its Identity tab (1 or more).</li>
 <li><b>Shrinking is refused</b> if a clone that would be removed is running or has unmerged work (commits not merged, or uncommitted files). Finish or merge that work first, then shrink.</li>
 <li>Existing agents named "&lt;base&gt; &lt;number&gt;" (for example <b>Engineer 1</b> to <b>Engineer 4</b>, or <b>Phase 2</b> and <b>Phase 3</b>) are <b>merged into one group automatically</b> when they are in the same project and team and their settings are identical. Nothing is lost (memory, branch, worktree and history stay).</li>
 <li>A merge is <b>skipped</b> when any member is running or waiting for approval (it is retried at a later start), when the plain base name is already taken by another agent, or when the repository or settings differ. Those agents stay separate.</li>
@@ -599,7 +599,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Right-click menu: Clone and Delete</h3>
 <p>Right-click a project agent (or press the <b>ContextMenu</b> key or <b>Shift+F10</b> on it) to open its menu. This is in the window only: agents have no tool for it. Each use is written to the audit log.</p>
 <ul>
-<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. At 8 clones the item is off with the reason <b>Group is full (8)</b>. Standalone agents (not in a project) do not have it.</li>
+<li><b>Clone</b> adds one clone to the agent's group, the same as raising <b>Clones</b> by one. A single agent becomes a group of 2 and the original is the head. The new clone gets a default name such as <b>Engineer 5</b>. The item is never off because a group is "full". Standalone agents (not in a project) do not have it.</li>
 <li><b>Delete</b> (on a clone that is not the head) deletes <b>only that clone</b>. It is <b>refused</b>, with a plain reason, if the clone is running, waiting for approval, or has unmerged commits or uncommitted changes (there is no "discard changes" option). Its worktree is removed and its branch is kept; its memory and history stay readable. The count drops (for example 1/4 becomes 1/3) and the other clones are <b>not renumbered</b>.</li>
 <li>On the head the menu shows <b>Delete group</b> and <b>Delete this clone only</b>. <b>Delete this clone only</b> removes the head: the lowest-numbered remaining clone becomes the head, takes the head's name and the group's shared settings, permissions, reach and extra read access. It is offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its <b>own</b> memory and history, the old head's remain readable under the deleted agent, and its branch is kept.</li>
 <li><b>Delete group</b> removes the whole group, head included, and the dialog says how many worktrees go. It is <b>refused</b> (nothing is deleted) if <b>any</b> clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them. There is no "discard changes" option.</li>

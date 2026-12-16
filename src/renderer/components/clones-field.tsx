@@ -11,7 +11,7 @@ export function CloneSettings({ agent, head }: { agent: AgentInstance; head: Age
   const [busy, setBusy] = useState(false);
   useEffect(() => { setValue(String(count)); }, [count]);
   const n = Number(value);
-  const valid = Number.isInteger(n) && n >= 1 && n <= 8;
+  const valid = Number.isInteger(n) && n >= 1;
   const apply = async () => {
     setBusy(true); setError('');
     try { await api.setCloneCount(head.id, n); } catch (e) { setError((e as Error).message); setValue(String(count)); } finally { setBusy(false); }
@@ -29,11 +29,11 @@ export function CloneSettings({ agent, head }: { agent: AgentInstance; head: Age
       <h3>Clones</h3>
       <div className="row">
         <label className="field"><span>Clones</span>
-          <input type="number" min={1} max={8} step={1} value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} />
+          <input type="number" min={1} step={1} value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} />
         </label>
         <button type="button" disabled={busy || !valid || n === count} onClick={() => void apply()}>Set clones</button>
       </div>
-      <p className="hint">1 to 8. Each clone has its own memory, branch and worktree; identity and permissions are shared by the whole group.{count > 1 && ` Saving changes here changes all ${count}.`}</p>
+      <p className="hint">1 or more. Each clone has its own memory, branch and worktree; identity and permissions are shared by the whole group.{count > 1 && ` Saving changes here changes all ${count}.`}</p>
       {error && <p className="warn" role="alert">{error}</p>}
     </section>
   );

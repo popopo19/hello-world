@@ -556,7 +556,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 - No other working dot used `--accent` in `src/renderer`. Test: `tests/status-dot-css.test.ts`. Not seen in a real window.
 
 ## Agent clones (2026-12-16)
-- **Group.** A project agent can be a group of up to 8 clones, shown as one row. Each clone is a real agent row (`agent_instances.clone_of` / `clone_index`; the head has `clone_index` 1) with its own worktree, branch, memory, history and usage.
+- **Group.** A project agent can be a group of any number of clones (no limit by user decision 2026-12-16; only a safety ceiling of 1000 in code), shown as one row. Each clone is a real agent row (`agent_instances.clone_of` / `clone_index`; the head has `clone_index` 1) with its own worktree, branch, memory, history and usage.
 - **Shared vs own.** Identity, settings, permissions, commands, reach and extra read access are shared (synced from the head; editing the group applies to all). Clones are named "<name> <n>". Each clone has the agent's budget; roll-ups are unchanged.
 - **Routing.** A task sent to the group goes to the first idle clone; if all are busy it waits in a FIFO in-memory queue per group. Waiting does not count against the caller's timeout. The queue is lost on restart. Direct chat with a clone goes to that clone.
 - **List.** Shows "Name (working/total) Status".
@@ -577,7 +577,7 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Right-click Clone and delete one clone (2026-12-16, user)
 Supersedes the earlier rule that deleting a single clone is refused (shrink instead).
-- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). Max 8; at 8 the item is off with "Group is full (8)". Not for standalone agents.
+- Right-click (also ContextMenu key, Shift+F10) any project agent: **Clone** adds one clone to its group, same as raising Clones by one (a single agent becomes a group of 2, the original is the head; default name e.g. "Engineer 5"). No limit by user decision 2026-12-16 (only a safety ceiling of 1000 in code); the item is never off for fullness. Not for standalone agents.
 - Right-click a non-head clone: **Delete** removes only that clone. Refused with a plain reason if it is running, waiting for approval, or has unmerged commits or uncommitted changes. Worktree removed, branch kept, memory and history stay readable, count drops, no renumbering.
 - On the head: **Delete group** and **Delete this clone only**. The latter removes the head; the lowest-numbered remaining clone becomes head, takes the head's name and the group's shared settings, permissions, reach and extra read access. Offered only when the head has no running, waiting, unmerged or uncommitted work. Memory and history stay with each clone: the new head keeps its own; the old head's remain readable under the deleted agent; its branch is kept.
 - **Delete group** is refused (nothing deleted) if any clone, head included, is running, waiting, or has unmerged commits or uncommitted changes; the dialog lists them and says how many worktrees go (the whole group including the head). Deleting a non-head clone is refused with reasons in the same cases; there is no "discard changes" option.
