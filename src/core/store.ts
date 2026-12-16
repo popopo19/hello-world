@@ -8,6 +8,7 @@ import type {
 import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
 import { distinctSubcategories } from './todos';
 import { slugify, type RepoView } from './workspace/git';
+import { cloneName } from './clones';
 
 type Row = Record<string, any>;
 
@@ -235,16 +236,76 @@ export class Store {
     const { id: _i, version: _v, ...config } = this.getTemplate(templateId);
     return this.createTemplate(structuredClone(config), true).id;
   }
-  /** Saves new settings on this agent's own copy, as a new version. Past runs keep the version they used. */
+  /** Saves new settings on this agent's own copy, as a new version. Past runs keep the version they used.
+   *  A clone's settings are the group's: the change goes to the group head and is copied to every clone. */
   setInstanceConfig(instanceId: string, config: TemplateConfig): void {
     const parsed = parseTemplate(config);
     this.db.transaction(() => {
-      const r = this.one('SELECT template_id FROM agent_instances WHERE id = ? AND deleted_at IS NULL', instanceId);
-      if (!r) throw new Error(`No such agent: ${instanceId}`);
-      const next = this.getTemplate(r.template_id).version + 1;
-      this.insertVersion(r.template_id, next, parsed);
-      this.exec('UPDATE agent_templates SET current_version = ? WHERE id = ?', next, r.template_id);
+      const head = this.headIdOf(instanceId);
+      this.writeConfig(head, parsed);
+      this.syncGroup(head);
     })();
+  }
+  private writeConfig(instanceId: string, parsed: TemplateConfig): void {
+    const r = this.one('SELECT template_id FROM agent_instances WHERE id = ? AND deleted_at IS NULL', instanceId);
+    if (!r) throw new Error(`No such agent: ${instanceId}`);
+    const next = this.getTemplate(r.template_id).version + 1;
+    this.insertVersion(r.template_id, next, parsed);
+    this.exec('UPDATE agent_templates SET current_version = ? WHERE id = ?', next, r.template_id);
+  }
+
+  // Clone groups: columns clone_of (NULL = head) and clone_index (head = 1) on agent_instances.
+  private clonesKnown?: boolean;
+  private hasCloneColumns(): boolean {
+    if (this.clonesKnown) return true;
+    return this.clonesKnown = (this.db.prepare('PRAGMA table_info(agent_instances)').all() as Row[]).some((c) => c.name === 'clone_of');
+  }
+  /** The group head's id: the agent itself unless it is a clone. */
+  headIdOf(id: string): string {
+    if (!this.hasCloneColumns()) return id;
+    return this.one('SELECT clone_of c FROM agent_instances WHERE id = ?', id)?.c ?? id;
+  }
+  /** Head first, then clones by index. Deleted agents are left out. */
+  groupIds(headId: string): string[] {
+    if (!this.hasCloneColumns()) return [headId];
+    return this.all(`SELECT id FROM agent_instances WHERE deleted_at IS NULL AND (id = ? OR clone_of = ?) ORDER BY (clone_of IS NOT NULL), clone_index, created_at`, headId, headId)
+      .map((r) => r.id as string);
+  }
+  /**
+   * Copies the head's shared settings to every clone: its own settings copy (identity, runtime, model, budget, permissions, commands, reach),
+   * the permission overrides and the extra read access. Never memory, branch, worktree, history or usage. Also refreshes the clones' names.
+   */
+  syncGroup(headId: string): void {
+    const ids = this.groupIds(headId);
+    if (ids.length < 2) return;
+    this.db.transaction(() => {
+      const { id: _i, version: _v, ...config } = this.getTemplate(this.getInstance(headId).templateId);
+      const head = this.one('SELECT name, overrides FROM agent_instances WHERE id = ?', headId)!;
+      const paths = this.all('SELECT path, kind, added_at, approved, writable FROM agent_read_paths WHERE instance_id = ? ORDER BY id', headId);
+      ids.slice(1).forEach((id, n) => {
+        if (JSON.stringify(this.getInstance(id).templateConfig) !== JSON.stringify(config)) this.writeConfig(id, structuredClone(config));
+        this.exec('UPDATE agent_instances SET overrides = ?, name = ? WHERE id = ?', head.overrides, cloneName({ name: head.name }, n + 2, ids.length), id);
+        this.exec('DELETE FROM agent_read_paths WHERE instance_id = ?', id);
+        for (const p of paths) this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,?,?)',
+          id, p.path, p.kind, p.added_at, p.approved, p.writable);
+      });
+    })();
+  }
+  /** A new clone of `headId` with the given worktree: its own settings copy, same place (team or repo) and overrides as the head. */
+  createClone(headId: string, index: number, tree: { worktreePath: string; gitDir: string; branch: string }): AgentInstance {
+    return this.transaction(() => {
+      const head = this.getInstance(headId);
+      const hr = this.one('SELECT overrides, team_id, repo_path, repo_default_branch FROM agent_instances WHERE id = ?', headId)!;
+      const total = this.groupIds(headId).length + 1;
+      const id = randomUUID();
+      this.exec(
+        `INSERT INTO agent_instances (id, project_id, template_id, name, worktree_path, git_dir, branch, overrides, created_at, position, team_id, repo_path, repo_default_branch, clone_of, clone_index)
+         VALUES (?,?,?,?,?,?,?,?,?, (SELECT COALESCE(MAX(position), -1) + 1 FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL), ?,?,?,?,?)`,
+        id, head.projectId, this.ownCopy(head.templateId), cloneName(head, index, total), tree.worktreePath, tree.gitDir, tree.branch, hr.overrides, Date.now(),
+        head.projectId, hr.team_id, hr.repo_path, hr.repo_default_branch, headId, index);
+      this.syncGroup(headId);
+      return this.getInstance(id);
+    });
   }
   /** Sets a project's display order. `ids` must be exactly its current agents, each once. Throws otherwise, changing nothing. */
   reorderInstances(projectId: string, ids: string[]): void {
@@ -267,6 +328,7 @@ export class Store {
       templateConfig, templatePermissions: templateConfig.permissions,
       ...(r.folder_kind ? { folderKind: r.folder_kind } : { teamId: r.team_id ?? null }),
       ...(r.repo_path ? { repoPath: r.repo_path } : {}),
+      ...(r.clone_index != null ? { cloneOf: r.clone_of ?? null, cloneIndex: r.clone_index } : {}),
     };
   }
   /** Works for deleted agents too. */
@@ -290,11 +352,14 @@ export class Store {
     this.exec('UPDATE agent_instances SET status = ? WHERE id = ?', status, id);
   }
   setOverrides(id: string, overrides: PermissionSet): void {
-    this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), id);
+    const head = this.headIdOf(id);
+    this.exec('UPDATE agent_instances SET overrides = ? WHERE id = ?', JSON.stringify(parsePermissions(overrides)), head);
+    this.syncGroup(head);
   }
   /** Changes the permissions saved on this agent itself (an approval's "Always allow" lands here, the same place as the Identity tab).
    *  Takes `fn`'s copy of them. */
   updateOwnPermissions(id: string, fn: (p: PermissionSet) => void): void {
+    id = this.headIdOf(id);
     const { id: _t, version: _v, ...config } = this.getTemplate(this.getInstance(id).templateId);
     const permissions = structuredClone(config.permissions);
     fn(permissions);
@@ -306,17 +371,23 @@ export class Store {
       .map((r) => ({ path: r.path, kind: r.kind, addedAt: r.added_at, approved: !!r.approved, write: !!r.writable }));
   }
   addReadPath(instanceId: string, p: string, kind: 'folder' | 'file'): void {
-    this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', instanceId, p, kind, Date.now());
+    const head = this.headIdOf(instanceId);
+    this.exec('INSERT INTO agent_read_paths (instance_id, path, kind, added_at) VALUES (?,?,?,?)', head, p, kind, Date.now());
+    this.syncGroup(head);
   }
   /** Access the user approved when the agent asked. Never narrows what is already there. */
   approveReadPath(instanceId: string, p: string, kind: 'folder' | 'file', write: boolean): void {
+    const head = this.headIdOf(instanceId);
     this.exec(`INSERT INTO agent_read_paths (instance_id, path, kind, added_at, approved, writable) VALUES (?,?,?,?,1,?)
-      ON CONFLICT (instance_id, path) DO UPDATE SET approved = 1, writable = MAX(writable, excluded.writable)`, instanceId, p, kind, Date.now(), write ? 1 : 0);
+      ON CONFLICT (instance_id, path) DO UPDATE SET approved = 1, writable = MAX(writable, excluded.writable)`, head, p, kind, Date.now(), write ? 1 : 0);
+    this.syncGroup(head);
   }
   /** True if it was there. */
   removeReadPath(instanceId: string, p: string): boolean {
-    const had = !!this.one('SELECT 1 x FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
-    this.exec('DELETE FROM agent_read_paths WHERE instance_id = ? AND path = ?', instanceId, p);
+    const head = this.headIdOf(instanceId);
+    const had = !!this.one('SELECT 1 x FROM agent_read_paths WHERE instance_id = ? AND path = ?', head, p);
+    this.exec('DELETE FROM agent_read_paths WHERE instance_id = ? AND path = ?', head, p);
+    this.syncGroup(head);
     return had;
   }
   /** Soft delete, so past runs and the audit log stay readable. */
@@ -452,6 +523,10 @@ export class Store {
     return this.all(`SELECT * FROM calls WHERE parent_call_id = ? AND kind = 'task' AND (ended_at IS NULL OR report = 'due') ORDER BY ended_at, rowid`, parentCallId).map(this.toCall);
   }
   /** Or ended, without the agent having been told. */
+  /** True while a call or task addressed to this agent is running. */
+  hasRunningCallTo(calleeId: string): boolean {
+    return !!this.one(`SELECT 1 x FROM calls WHERE callee_id = ? AND status = 'running'`, calleeId);
+  }
   hasRunningTasks(callerRunId: string): boolean {
     return !!this.one(`SELECT 1 FROM calls WHERE caller_run_id = ? AND kind = 'task' AND (ended_at IS NULL OR report = 'due')`, callerRunId);
   }
