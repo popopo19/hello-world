@@ -10,6 +10,9 @@ import type { RuntimeAdapter, RuntimeCapabilities, RuntimeContext, RuntimeEvent 
 /** Codex's own ways of acting, all off: it works only through our tools, which check permissions. */
 const DISABLED = ['shell_tool', 'unified_exec', 'hooks', 'plugins', 'apps', 'multi_agent', 'browser_use', 'computer_use', 'image_generation'];
 
+/** Codex's error when a saved conversation is gone. */
+export const NO_ROLLOUT = /no rollout found for thread id/i;
+
 export function codexArgs(c: RuntimeContext, sessionId?: string): string[] {
   const config: Record<string, unknown> = {
     approval_policy: 'never', sandbox_mode: 'read-only', web_search: 'disabled', developer_instructions: c.systemPrompt,
@@ -32,7 +35,13 @@ export function codexArgs(c: RuntimeContext, sessionId?: string): string[] {
 }
 
 export class CodexRuntime implements RuntimeAdapter {
-  private cli = new SandboxedCli();
+  private cli: Pick<SandboxedCli, 'lines' | 'cancel' | 'cancelled'>;
+  private binary?: string;
+
+  constructor(opts: { cli?: Pick<SandboxedCli, 'lines' | 'cancel' | 'cancelled'>; binary?: string } = {}) {
+    this.cli = opts.cli ?? new SandboxedCli();
+    this.binary = opts.binary;
+  }
 
   capabilities(): RuntimeCapabilities {
     return {
@@ -44,8 +53,20 @@ export class CodexRuntime implements RuntimeAdapter {
   resume(sessionId: string, message: string, c: RuntimeContext) { return this.start(message, c, sessionId); }
   cancel(): void { this.cli.cancel(); }
 
+  /** Resumes; if Codex no longer has the conversation, starts a new one instead of failing forever. */
   private async *start(input: string, c: RuntimeContext, sessionId?: string): AsyncGenerator<RuntimeEvent> {
-    const binary = findBinary('codex');
+    for await (const e of this.attempt(input, c, sessionId)) {
+      if (sessionId && e.type === 'done' && !e.ok && e.error && NO_ROLLOUT.test(e.error)) {
+        yield { type: 'text', text: 'The earlier Codex conversation could not be resumed, so this message started a new one.' };
+        yield* this.attempt(input, c);
+        return;
+      }
+      yield e;
+    }
+  }
+
+  private async *attempt(input: string, c: RuntimeContext, sessionId?: string): AsyncGenerator<RuntimeEvent> {
+    const binary = this.binary ?? findBinary('codex');
     if (!binary) throw new Error('Codex is not installed. Install it with "npm install -g @openai/codex".');
     const home = path.join(os.homedir(), '.codex');
     const sessions = path.join(c.stateDir, 'codex-sessions');
@@ -61,17 +82,21 @@ export class CodexRuntime implements RuntimeAdapter {
     }, [...(binary.endsWith('.js') ? ['/usr/bin/node'] : []), binary, ...codexArgs(c, sessionId)], input);
 
     let output = '', error = '', thread = sessionId ?? '', finished = false;
+    // Held back until the run shows life, so a run that fails with no output never records a session id.
+    let pending: RuntimeEvent | undefined;
     for (;;) {
       const { value, done } = await lines.next();
       if (done) {
         const ok = finished && !error;
+        if (ok && pending) yield pending;
         yield ok ? { type: 'done', ok, output }
           : { type: 'done', ok, output, error: this.cli.cancelled ? 'Cancelled.' : error || value.stderr || `Codex exited (${value.code}).` };
         return;
       }
       const line = parseCodexLine(value, c.model);
       for (const e of line.events) {
-        if (e.type === 'session') thread = e.sessionId;
+        if (e.type === 'session') { thread = e.sessionId; pending = e; continue; }
+        if (pending) { yield pending; pending = undefined; }
         if (e.type === 'text') output = e.text;
         yield e.type === 'usage' ? { type: 'usage', usage: sinceLast(c.stateDir, thread, e.usage) } : e;
       }

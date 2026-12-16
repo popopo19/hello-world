@@ -532,3 +532,6 @@ Settled with the user. Where this differs from milestone 12 and earlier, this is
 
 ## Subcategory suggestions (2026-12-15)
 - **Choice (lead).** The Subcategory field suggests subcategories already used in the same project, through a native `<input list>` + `<datalist>` (plain-text options). Window-only call `todoSubcategories(projectId)` (strict zod argument), derived from the project's tasks: distinct non-empty, case-insensitive de-dupe (first spelling kept), sorted alphabetically (`distinctSubcategories` in `core/todos.ts`). No new table or migration, not in MCP/agent tools. Typing a new value still works; the list reloads when the project changes and after any task is saved.
+
+## Codex: a missing conversation never sticks (2026-12-15)
+- **Choice (Lead).** Codex's `thread.started` session id is held back and only recorded once the run shows output (or ends ok), so a first run that fails with nothing never saves a dead id. If a resume fails with `no rollout found for thread id` (`NO_ROLLOUT` in `runtime/codex.ts`), the adapter does not report the error: it says "The earlier Codex conversation could not be resumed, so this message started a new one." and runs the same message again without `resume` (memory/context is prepended by the orchestrator, so it is kept; the old chat history is not). Any other error is reported unchanged.

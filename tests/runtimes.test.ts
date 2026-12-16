@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { aiderArgs, aiderModel, parseAiderUsage } from '../src/core/runtime/aider';
 import { BuiltinRuntime } from '../src/core/runtime/builtin';
-import { codexArgs, parseCodexLine } from '../src/core/runtime/codex';
+import { CodexRuntime, codexArgs, parseCodexLine } from '../src/core/runtime/codex';
 import { createChat } from '../src/core/runtime/models';
 import { sinceLast } from '../src/core/runtime/running-total';
 import type { RuntimeContext } from '../src/core/runtime/types';
@@ -217,6 +217,52 @@ describe('codex', () => {
       .toEqual({ finished: true, events: [{ type: 'usage', usage: { model: 'gpt-x', inputTokens: 120, cachedTokens: 80, outputTokens: 14, costUsd: null } }] });
     expect(p({ type: 'turn.failed', error: { message: 'nope' } }).error).toBe('nope');
     expect(parseCodexLine('junk', 'm').events).toEqual([]);
+  });
+
+  /** A fake sandboxed CLI: each call plays the next script of JSON lines, then exits. */
+  function fake(...scripts: { lines: object[]; code?: number; stderr?: string }[]) {
+    const argvs: string[][] = [];
+    const cli = {
+      cancelled: false,
+      cancel() {},
+      async *lines(_s: unknown, argv: string[]) {
+        argvs.push(argv);
+        const s = scripts[argvs.length - 1]!;
+        for (const l of s.lines) yield JSON.stringify(l);
+        return { code: s.code ?? 0, stderr: s.stderr ?? '' };
+      },
+    };
+    vi.stubEnv('HOME', tempDir());
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    return { argvs, rt: new CodexRuntime({ cli: cli as any, binary: '/usr/bin/codex' }), ctx: { ...context, stateDir: tempDir(), worktree: tempDir() } };
+  }
+  const collect = async (g: AsyncGenerator<any>) => { const out: any[] = []; for await (const e of g) out.push(e); return out; };
+  const ok = [{ type: 'thread.started', thread_id: 'new' }, { type: 'item.completed', item: { type: 'agent_message', text: 'hi' } }, { type: 'turn.completed', usage: {} }];
+
+  it('starts a new conversation when the old one is gone', async () => {
+    const { argvs, rt, ctx } = fake(
+      { lines: [{ type: 'thread.started', thread_id: 'x' }, { type: 'turn.failed', error: { message: 'thread/resume failed: no rollout found for thread id x (code -32600)' } }], code: 1 },
+      { lines: ok },
+    );
+    const events = await collect(rt.resume('x', 'go', ctx));
+    expect(argvs).toHaveLength(2);
+    expect(argvs[0]).toContain('resume');
+    expect(argvs[1]).not.toContain('resume');
+    expect(events.find((e) => e.type === 'session')).toEqual({ type: 'session', sessionId: 'new' });
+    expect(events.some((e) => e.type === 'text' && /could not be resumed/.test(e.text))).toBe(true);
+    expect(events.at(-1)).toMatchObject({ type: 'done', ok: true, output: 'hi' });
+  });
+  it('reports any other resume failure as it is', async () => {
+    const { argvs, rt, ctx } = fake({ lines: [{ type: 'turn.failed', error: { message: 'model not found' } }], code: 1 });
+    const events = await collect(rt.resume('x', 'go', ctx));
+    expect(argvs).toHaveLength(1);
+    expect(events.at(-1)).toMatchObject({ type: 'done', ok: false, error: 'model not found' });
+  });
+  it('records no session for a run that fails with no output', async () => {
+    const { rt, ctx } = fake({ lines: [{ type: 'thread.started', thread_id: 'dead' }, { type: 'turn.failed', error: { message: 'boom' } }], code: 1 });
+    const events = await collect(rt.run('go', ctx));
+    expect(events.some((e) => e.type === 'session')).toBe(false);
+    expect(events.at(-1)).toMatchObject({ ok: false, error: 'boom' });
   });
 });
 
