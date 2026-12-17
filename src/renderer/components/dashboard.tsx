@@ -5,7 +5,8 @@ import type { AgentWhere, AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
-import { STATUS } from '../labels';
+import { groupStatusText, groupStatusTitle, statusText, statusTitle } from '../labels';
+import { StatusLabel } from './status-label';
 import { Activity } from './activity';
 import { AgentIdentityTab } from './agent-identity';
 import { AgentUsageBar } from './agent-usage';
@@ -59,6 +60,10 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
     };
   };
   const isGroup = (a: AgentInstance) => (a.cloneCount ?? 1) > 1;
+  // A clone's list entry (CloneInfo) has no reason; the full agent does.
+  const full = (c: { id: string; status: AgentInstance['status'] }): Pick<AgentInstance, 'status' | 'waiting'> =>
+    state.agents.find((x) => x.id === c.id) ?? state.clones.find((x) => x.id === c.id) ?? c;
+  const membersOf = (a: AgentInstance) => (a.clones ?? [a]).map(full);
   const row = (a: AgentInstance, group: Reorder<AgentInstance> = reorder) => (
     <Fragment key={a.id}>
     <ReorderRow r={group} agent={a}>
@@ -68,7 +73,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         aria-haspopup="menu"
         onKeyDown={(e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(a.id); } }}
         onContextMenu={(e) => { e.preventDefault(); setMenuFor(a.id); }}>
-        <span className="row"><b className="clip agent-name">{a.name}{groupCount(a) && <span className="count"> {groupCount(a)}</span>}</b><Status agent={a} /></span>
+        <span className="row"><b className="clip agent-name">{a.name}{groupCount(a) && <span className="count"> {groupCount(a)}</span>}</b><Status agent={a} members={membersOf(a)} /></span>
       </button>
       <AgentMenu agent={a} open={menuFor === a.id} setOpen={(o) => setMenuFor(o ? a.id : null)} onDelete={() => { setMenuFor(null); setRemoving(a); }}
         onDeleteOne={() => { setMenuFor(null); setRemovingOne({ id: a.id, name: a.name }); }} onMove={() => { setMenuFor(null); setMovingAgent(a); }} />
@@ -80,7 +85,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
             {...(c.id !== a.id ? { 'aria-haspopup': 'menu' as const,
               onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); setMenuFor(c.id); } },
               onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setMenuFor(c.id); } } : {})}>
-            <span className="row"><b className="clip agent-name">{c.index === 1 ? a.name : c.name}</b><span className="status" data-status={c.status}>{STATUS[c.status]}</span></span>
+            <span className="row"><b className="clip agent-name">{c.index === 1 ? a.name : c.name}</b><StatusLabel status={c.status} text={statusText(full(c))} title={statusTitle(full(c))} /></span>
           </button>
           {c.id !== a.id && <AgentMenu isClone agent={c} open={menuFor === c.id} setOpen={(o) => setMenuFor(o ? c.id : null)} onDelete={() => undefined}
             onDeleteOne={() => { setMenuFor(null); setRemovingOne({ id: c.id, name: c.name }); }} />}</li>
@@ -210,10 +215,10 @@ function AgentMenu({ agent, open, setOpen, onDelete, onDeleteOne, onMove, isClon
 }
 
 /** A group's status ("Working", "Working, 1 needs you") with the dot of its busiest member; a normal agent shows its own status. */
-function Status({ agent }: { agent: AgentInstance }) {
-  if (!agent.groupStatus || agent.groupStatus.total < 2) return <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span>;
+function Status({ agent, members, full }: { agent: AgentInstance; members: Pick<AgentInstance, 'status' | 'waiting'>[]; full?: boolean }) {
+  if (!agent.groupStatus || agent.groupStatus.total < 2) return <StatusLabel status={agent.status} text={statusText(agent)} title={statusTitle(agent)} full={full} />;
   const s = groupState(agent);
-  return <span className="status" data-status={s === 'working' ? 'running' : s === 'waiting' ? 'waiting-for-approval' : 'idle'}>{groupWords(agent)}</span>;
+  return <StatusLabel status={s === 'working' ? 'running' : s === 'waiting' ? 'waiting-for-approval' : 'idle'} text={groupStatusText(agent, members)} title={groupStatusTitle(agent, members)} full={full} />;
 }
 
 type AddTab = 'agent' | 'team' | 'new';
@@ -343,7 +348,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       <header>
         <div className="agent-head">
           <div className="row"><h2 className="clip">{agent.name}{!isClone && groupCount(agent) && <span className="count"> {groupCount(agent)}</span>}</h2>
-            {isClone ? <span className="status" data-status={agent.status}>{STATUS[agent.status]}</span> : <Status agent={agent} />}</div>
+            {isClone ? <StatusLabel status={agent.status} text={statusText(agent)} title={statusTitle(agent)} full /> : <Status agent={agent} full members={(agent.clones ?? [agent]).map((c) => state.agents.find((x) => x.id === c.id) ?? state.clones.find((x) => x.id === c.id) ?? c)} />}</div>
           {isClone && <small className="clip">clone {agent.cloneIndex} of {head.cloneCount} · {head.name}</small>}
           <AgentUsageBar agentId={agent.id} status={agent.status} />
         </div>

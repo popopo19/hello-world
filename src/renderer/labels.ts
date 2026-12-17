@@ -1,3 +1,4 @@
+import { groupWords } from '../shared/groups';
 import type { AccessMode, AgentInstance, CallStatus, Capability, InstanceStatus, RunStatus } from '../shared/types';
 
 export const AVAILABLE: { group: string; id: Capability; label: string; help: string }[] = [
@@ -27,6 +28,26 @@ export const MODE: Record<AccessMode, string> = { allow: 'Allow', ask: 'Ask me',
 export const STATUS: Record<InstanceStatus, string> = {
   idle: 'Idle', running: 'Working', 'waiting-for-approval': 'Needs you', paused: 'Paused',
 };
+type Waitable = Pick<AgentInstance, 'status' | 'waiting'>;
+/** What a waiting agent is waiting for (short, for lists); a waiting agent with no reason says "Needs you". Other statuses keep their word. */
+export const statusText = (a: Waitable): string => (a.status === 'waiting-for-approval' ? a.waiting?.short ?? STATUS[a.status] : STATUS[a.status]);
+/** The full reason for a hover or header; undefined when not waiting or no reason is known. */
+export const statusTitle = (a: Waitable): string | undefined => (a.status === 'waiting-for-approval' ? a.waiting?.text : undefined);
+
+/** A group head's status words. `members` = the head and its clones. Exactly one waiting: its reason ("Working, " in front if others work). Otherwise the counts. */
+export function groupStatusText(head: Pick<AgentInstance, 'status' | 'waiting' | 'groupStatus'>, members: Waitable[]): string {
+  const g = head.groupStatus;
+  if (!g || g.total < 2) return statusText(head);
+  const one = g.waiting === 1 ? members.filter((m) => m.status === 'waiting-for-approval') : [];
+  if (one.length === 1) return g.working > 0 ? `Working, ${statusText(one[0]!)}` : statusText(one[0]!);
+  return groupWords(head);
+}
+export function groupStatusTitle(head: Pick<AgentInstance, 'groupStatus' | 'status' | 'waiting'>, members: Waitable[]): string | undefined {
+  const g = head.groupStatus;
+  if (!g || g.total < 2) return statusTitle(head);
+  const one = members.filter((m) => m.status === 'waiting-for-approval');
+  return g.waiting === 1 && one.length === 1 ? statusTitle(one[0]!) : undefined;
+}
 export const RUN: Record<RunStatus, string> = { running: 'Working', succeeded: 'Done', failed: 'Failed', cancelled: 'Stopped' };
 export const CALL: Record<CallStatus, string> = { waiting: 'Waiting', queued: 'Queued until free', running: 'Working', done: 'Answered', failed: 'Failed' };
 
