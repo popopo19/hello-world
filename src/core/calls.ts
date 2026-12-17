@@ -536,6 +536,21 @@ export class Calls {
     this.app.changed();
   }
 
+  /** Read-only, live: the ask_agent calls this agent is blocked on right now (in memory; gone once the call ends, fails or is cancelled). */
+  asksOf(agentId: string): { calleeName: string; queued: boolean; group: boolean }[] {
+    const out: { calleeName: string; queued: boolean; group: boolean }[] = [];
+    for (const id of this.controllers.keys()) {
+      const c = this.store.getCall(id);
+      if (!c || c.kind !== 'ask' || c.callerId !== agentId || c.endedAt !== null) continue;
+      // A stopped caller is no longer waiting, even if the call it made is still being delivered.
+      try { if (!c.callerRunId || this.store.getRun(c.callerRunId).status !== 'running') continue; } catch { continue; }
+      let group = false;
+      try { group = this.clones().listGroup(this.head(c.calleeId).id).length > 1 && !this.direct.has(c.id); } catch { /* removed agent */ }
+      out.push({ calleeName: this.calleeName(c), queued: c.status === 'queued', group });
+    }
+    return out;
+  }
+
   private wait(from: string, to: string, on: boolean, graph = this.waitingOn): void {
     const set = graph.get(from) ?? new Set();
     if (on) set.add(to); else set.delete(to);
