@@ -129,7 +129,12 @@ export interface AgentInstance {
   groupStatus?: GroupStatus;
   /** Heads only: every member including the head, in index order. */
   clones?: CloneInfo[];
+  /** Why the agent is waiting. Absent = not waiting. */
+  waiting?: WaitReason;
 }
+export type WaitCause = 'approval' | 'question' | 'call_reply' | 'access' | 'paused' | 'interrupt' | 'queued' | 'budget' | 'communication' | 'merge';
+/** Why an agent is waiting. Built only from app data; any agent-written text is shortened, plain text. Absent = not waiting. */
+export interface WaitReason { cause: WaitCause; /** list text, max 40 chars */ short: string; /** hover/header text, max 140 chars */ text: string }
 export interface GroupStatus { total: number; working: number; waiting: number; idle: number }
 export interface CloneInfo { id: string; name: string; status: InstanceStatus; index: number }
 
@@ -147,6 +152,8 @@ export interface StandaloneAgent {
   /** What the user changed for this agent, and what its template (or the blank agent) allows: the window edits the first. */
   overrides: PermissionSet;
   templatePermissions: PermissionSet;
+  /** Why the agent is waiting. Absent = not waiting. */
+  waiting?: WaitReason;
 }
 /**
  * What one agent has spent, for the agent page header. From the usage records the runtimes reported; null = the runtime reported

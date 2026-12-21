@@ -14,6 +14,8 @@ import { answersSchema } from '../core/questions';
 import { identitySchemas } from '../core/identity';
 import { PREVIEW_BYTES, projectFileSchemas } from '../core/project-files';
 import { ATTACH_MAX_FILES, PROVIDERS } from '../shared/types';
+import type { AgentInstance } from '../shared/types';
+import { waitingFor } from '../core/waiting';
 import { groupInstances } from '../shared/groups';
 import { setCloneCount } from '../core/clones';
 import type { ApiKeys } from './keys';
@@ -121,9 +123,10 @@ export function createHandlers(app: Orchestrator, opts: {
   return {
     getState: () => {
       const { heads, clones } = groupInstances(store.listInstances());
+      const withWaiting = (a: AgentInstance): AgentInstance => { const waiting = waitingFor(app, a.id); return waiting ? { ...a, waiting } : a; };
       return {
         templates: store.listTemplates(), teams: app.teams.list(), projects: store.listProjects(),
-        agents: heads, clones, approvals: app.approvals.list(), overdue: app.overdueRuns(),
+        agents: heads.map(withWaiting), clones: clones.map(withWaiting), approvals: app.approvals.list(), overdue: app.overdueRuns(),
       };
     },
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),
@@ -368,7 +371,7 @@ export function createHandlers(app: Orchestrator, opts: {
       store.getRealProject(id); // must exist, and be a project
       return app.setYolo(id, turnOn);
     },
-    standaloneList: () => app.listStandalone(),
+    standaloneList: () => app.listStandalone().map((a) => { const waiting = waitingFor(app, a.id); return waiting ? { ...a, waiting } : a; }),
     standaloneAdd: async (req) => {
       const r = z.strictObject({ templateId: str.nullable(), name: z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]*$/, 'A name has no control characters.'), folderMode: z.enum(['private', 'existing']) }).parse(req);
       return thenChanged(await app.addStandalone(r.templateId, r.name, r.folderMode, () => opts.pickFolder('Choose a folder for the agent to work in')));
