@@ -73,6 +73,11 @@ export class AgentIdentities {
     }
     this.store.setInstanceConfig(agentId, config);
     if (renamed) this.store.renameGroup(this.store.headIdOf(agentId), config.name);
+    // Its own entry: the summary below is cut when long, and this permission opens other agents' files.
+    const was = before.permissions.modes.read_worktrees ?? 'ask', now = config.permissions.modes.read_worktrees ?? 'ask';
+    if (was !== now) {
+      this.store.audit({ instanceId: agentId, runId: null, action: `read other agents' worktrees: ${was} → ${now}`, outcome: 'allowed', detail: 'By the user, in the window.' });
+    }
     this.store.audit({ instanceId: agentId, runId: null, action: 'identity edited', outcome: 'allowed',
       detail: `By the user, in the window. ${summary(changes) || 'Allowed commands or minor settings changed.'}${this.isBusy(agentId) ? ' The agent was running; permission changes apply at once, other settings from its next run.' : ''}` });
     return this.get(agentId);
