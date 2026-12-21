@@ -5,7 +5,7 @@ import { useOnce } from '../hooks';
 import { ConfigFields, useConfigFields } from './config-fields';
 import { loadSetup, type Setup } from './library';
 import { Markdown } from './markdown';
-import { ReadAccess } from './read-access';
+import { ReadAccess, WorktreeReadScope } from './read-access';
 
 /**
  * The Identity tab: everything that defines one agent, edited on that agent only (never the library template).
@@ -60,6 +60,7 @@ function IdentityForm({ view, setup, onView, result, setResult, footer }: { view
     </form>
     {/* Outside the form: its buttons must not submit it. Shows the permissions as edited, saved or not. */}
     <ReadAccess agent={{ id: view.agentId, name: view.agentName }} mode={form.permissions.modes.read_extra ?? 'ask'} network={form.permissions.modes.network ?? 'ask'} />
+    <WorktreeReadScope agent={{ id: view.agentId, name: view.agentName }} mode={form.permissions.modes.read_worktrees ?? 'ask'} />
     {footer}
     </div>
   );

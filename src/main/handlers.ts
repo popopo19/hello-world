@@ -352,6 +352,7 @@ export function createHandlers(app: Orchestrator, opts: {
     commitAgent: async (id, message) => thenChanged(await app.commitAsUser(str.parse(id), str.parse(message.trim()))),
     mergeAgent: async (id) => thenChanged(await app.mergeAsUser(str.parse(id))),
     rebaseAgent: async (id) => thenChanged(await app.rebaseAsUser(str.parse(id))),
+    worktreeReadScope: (id) => app.worktreeReadScope(store.getInstance(str.parse(id)).id),
     readGrantList: (id) => app.listReadGrants(store.getInstance(str.parse(id)).id),
     readGrantAdd: async (req) => {
       const r = z.strictObject({ agentId: str, kind: z.enum(['folder', 'file']) }).parse(req);

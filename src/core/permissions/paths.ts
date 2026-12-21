@@ -165,14 +165,17 @@ export function writeRefusal(real: string): string | null {
 }
 
 /** shared = it is in the user's project folder, not the agent's worktree. extra = inside a read-only grant of this agent. */
-export type PathCheck = { ok: true; path: string; shared: boolean; extra?: boolean; approved?: boolean } | { ok: false; message: string };
+export type PathCheck = { ok: true; path: string; shared: boolean; extra?: boolean; approved?: boolean; /** name of the agent whose worktree this is */ peer?: string } | { ok: false; message: string };
+
+/** Another agent's worktree (real location, from the app's own records, never from the agent) that this agent may read. */
+export interface PeerRoot { path: string; owner: string }
 
 /**
  * Hard rule, not grantable: file tools stay inside the agent's own worktree, symlinks included.
  * The exceptions are reading the project folder, if given, and reading the read-only grants (`extra`), which the caller must check
  * are allowed (for grants: checked fresh with checkReadGrant, then passed as real locations).
  */
-export function checkPath(worktree: string, requested: string, op: 'read' | 'write', project?: string | null, extra: ReadRoot[] = []): PathCheck {
+export function checkPath(worktree: string, requested: string, op: 'read' | 'write', project?: string | null, extra: ReadRoot[] = [], peers: PeerRoot[] = []): PathCheck {
   if (requested.includes('\0')) return { ok: false, message: 'Blocked: invalid path.' };
   const root = fs.realpathSync(worktree);
   const real = realLocation(path.resolve(root, requested));
@@ -190,6 +193,15 @@ export function checkPath(worktree: string, requested: string, op: 'read' | 'wri
     if (op === 'write') return { ok: false, message: `Blocked: ${requested} is in the user's project folder, which you can only read. Write in your worktree (${root}).` };
     if (path.relative(project, real).split(path.sep).includes('.git')) return { ok: false, message: "Blocked: the project folder's git data cannot be read." };
     return { ok: true, path: real, shared: true };
+  }
+  // Another agent's worktree: read-only, only inside the worktree itself (real path, so a link out of it lands outside and is refused below).
+  if (real !== null && peers.length && !inside(root, real)) {
+    const peer = peers.find((p) => inside(p.path, real));
+    if (peer) {
+      if (op === 'write') return { ok: false, message: `Blocked: ${requested} is in ${peer.owner}'s worktree, which you can only read. Write in your worktree (${root}).` };
+      if (path.relative(peer.path, real).split(path.sep).some(hiddenName)) return { ok: false, message: `Blocked: git data and files that look like secrets cannot be read in ${peer.owner}'s worktree.` };
+      return { ok: true, path: real, shared: false, peer: peer.owner };
+    }
   }
   const rel = real === null ? null : path.relative(root, real);
   if (rel === null || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {

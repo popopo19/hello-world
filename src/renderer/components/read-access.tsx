@@ -65,6 +65,21 @@ export function ReadAccess({ agent, mode, network }: { agent: { id: string; name
   );
 }
 
+/** Who "Read other agents' worktrees" lets this agent read: the agents in its reach, read-only. `mode` is the setting as edited now. */
+export function WorktreeReadScope({ agent, mode }: { agent: { id: string; name: string }; mode: AccessMode }) {
+  const names = useLive(`worktree-scope:${agent.id}`, () => api.worktreeReadScope(agent.id).catch(() => [] as string[]));
+  return (
+    <section className="read-access" aria-label="Other agents' worktrees">
+      <h3>Other agents' worktrees it can read</h3>
+      <p className="hint">
+        {mode === 'deny' ? "Read other agents' worktrees is set to Never: none of these can be read."
+          : `${mode === 'ask' ? 'Asks you first, naming the agent. ' : ''}Read-only; never .git or secret-looking files. Based on who ${agent.name} can reach in the same repository. Reads while it works are text only; to let it open images and other files, start a new run.`}
+      </p>
+      {(names ?? []).length === 0 ? <p className="hint">None in reach.</p> : <ul className="paths" aria-label="Readable worktrees">{(names ?? []).map((n) => <li key={n}>{n}</li>)}</ul>}
+    </section>
+  );
+}
+
 /** Shown in the network approval prompt when the agent has paths it could read. */
 export function NetworkReadWarning({ agentId }: { agentId: string }) {
   const grants = useLive(`read-grants:${agentId}`, () => api.readGrantList(agentId).catch(() => [] as ReadGrant[]));

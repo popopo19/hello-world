@@ -5,6 +5,7 @@ export const AVAILABLE: { group: string; id: Capability; label: string; help: st
   { group: 'Files and commands', id: 'read_files', label: 'Read files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'read_project', label: 'Read your project folder', help: 'Read-only, including files not in git yet' },
   { group: 'Files and commands', id: 'read_extra', label: 'Extra read access', help: 'Folders and files outside its own that you pick or approve. Never also stops it asking for any' },
+  { group: 'Files and commands', id: 'read_worktrees', label: "Read other agents' worktrees", help: 'Read-only: the files in the worktrees of the agents it can reach in the same repository (not .git or secret-looking files). Never writes there' },
   { group: 'Files and commands', id: 'write_files', label: 'Write files', help: 'In its own worktree' },
   { group: 'Files and commands', id: 'run_commands', label: 'Run any command', help: 'Sandboxed to its worktree' },
   { group: 'Files and commands', id: 'network', label: 'Use the network', help: 'In commands it runs, and for web search and fetching pages' },
