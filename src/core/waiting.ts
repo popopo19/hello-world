@@ -8,7 +8,7 @@ const TEXT = 140;
 
 /** Agent-written or user-set text, made safe to show: no control characters, newlines or markup characters, and cut short. */
 export function plain(s: unknown, max: number): string {
-  const t = String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[<>`*_[\]()#|\\!&"]/g, '').replace(/\s+/g, ' ').trim();
+  const t = String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[<>`*[\]#|\\!"]/g, '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
 const reason = (cause: WaitReason['cause'], short: string, text: string): WaitReason => ({ cause, short: plain(short, SHORT), text: plain(text, TEXT) });

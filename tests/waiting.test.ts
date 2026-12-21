@@ -151,12 +151,16 @@ describe('why an agent is waiting', () => {
     expect(waitReason('clone2', [req('1', 'clone2', ['network'])], [])?.cause).toBe('approval');
   });
 
+  it('keeps underscores, parentheses and ampersands in names', () => {
+    expect(plain('code_reviewer (R&D)', 40)).toBe('code_reviewer (R&D)');
+  });
+
   it('agent-written text is shortened and has no newlines or markup characters', () => {
     const nasty = 'Eve\n\r**bold** <img src=x onerror=1> `code` [l](http://x) \u0007‮' + 'x'.repeat(100);
     const w = waitReason('a', [{ id: '1', kind: 'interrupt', projectId: 'p', instanceId: 'a', runId: 'r', summary: '', reason: '', payload: { callee: nasty }, status: 'pending', createdAt: 1, resolvedAt: null }], [])!;
     const r = waitReason('a', [], [{ calleeName: nasty, queued: false, group: false }])!;
     for (const x of [w, r]) {
-      for (const text of [x.short, x.text]) expect(text).not.toMatch(/[\n\r<>`*[\]()\u0007‮]/);
+      for (const text of [x.short, x.text]) expect(text).not.toMatch(/[\n\r<>`*[\]\u0007‮]/);
       expect(x.short.length).toBeLessThanOrEqual(40);
       expect(x.text.length).toBeLessThanOrEqual(140);
     }
