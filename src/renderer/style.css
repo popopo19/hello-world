@@ -125,6 +125,8 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .status[data-call=running]::before { background: var(--ok); animation: breathe 1.8s ease-in-out infinite; }
 .status[data-status=waiting-for-approval]::before, .status[data-status=paused]::before, .status[data-call=waiting]::before, .status[data-call=queued]::before { background: var(--wait); }
 .status[data-call=failed]::before { background: var(--bad); }
+.status.cut { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.status.full { white-space: normal; flex: 0 1 auto; min-width: 0; }
 .status[data-status=running], .status[data-call=running] { color: var(--ink); }
 .status[data-status=waiting-for-approval], .status[data-status=paused] { color: var(--wait); font-weight: 600; }
 
@@ -445,7 +447,7 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .home-row .clip { flex: 0 1 auto; }
 .home-row small { margin-left: auto; }
 .home-row .clip + small.clip { margin-left: 0; color: var(--soft); }
-.home-row .status-text { margin-left: auto; font-size: var(--fs-small); color: var(--soft); white-space: nowrap; }
+.home-row .status-text { margin-left: auto; font-size: var(--fs-small); color: var(--soft); white-space: nowrap; max-width: 55%; }
 .home-row .status-text[data-state=waiting] { color: var(--wait); font-weight: 600; }
 .home-totals { display: flex; gap: 40px; margin: 10px 0 8px; }
 .home-totals div { display: flex; flex-direction: column; gap: 2px; }
