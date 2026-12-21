@@ -173,7 +173,13 @@ export class PermissionGate {
     // Read-only grants chosen by the user for this agent, checked fresh on every action.
     // Other agents' worktrees in reach (read-only). Offered to the path check only when the permission is not Never.
     const peers = access(this.permissions(runId), 'read_worktrees') === 'deny' ? [] : this.grants.peers(instance.id);
-    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId), peers);
+    const c = checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId), peers);
+    // Claude Code's own searches read every file under their root without asking per file, so .git and secrets another agent
+    // creates during a run would be read. Read (one file, judged each time) stays.
+    if (c.ok && (a.tool === 'Grep' || a.tool === 'Glob') && this.grants.walksWorktrees(instance.id, c.path)) {
+      return { ok: false, message: "Blocked: Grep and Glob cannot search other agents' worktrees. Use list_files to find files there, then read_file or Read." };
+    }
+    return c;
   }
 
   private peerOf(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>, runId: string): string | undefined {

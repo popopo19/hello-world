@@ -825,9 +825,10 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Read other agents' worktrees</h3>
 <ul>
 <li>A per-agent permission, set in the Identity tab like the others (Allow, Ask me, Never). Not set means Ask me. Your own deliberate exception to "agents only see their own worktree".</li>
-<li>It lets the agent <b>read</b> (never write, delete or run) files of any type, images included, in the worktrees of the other agents it can reach: the same reach as messaging and <code>read_agent_work</code>. Agents out of reach, other projects and repositories are not covered. Sibling clones count as other agents.</li>
+<li>It lets the agent <b>read</b> (never write, delete or run) files of any type, images included, in the worktrees of the other agents it can reach: the same reach as messaging and <code>read_agent_work</code>. Only agents in the <b>same repository</b>: a team with its own folder is not covered, even with organization-wide reach. Agents out of reach and other projects are not covered either. Sibling clones count as other agents.</li>
 <li>Only the worktree files: <code>.git</code> and secret-looking names are refused (same rules as Extra read access), and a link that leads out of the worktree is refused. The Identity tab lists who the permission covers. The approval prompt names the agent whose worktree is being read.</li>
-<li>Never blocks it without asking. YOLO does not cover it. Each use and each approval is in the audit log with the agent's name.</li>
+<li>Never blocks it without asking. YOLO does not cover it. Each use and each approval is in the audit log with the agent's name, and so is each change of the setting in the Identity tab.</li>
+<li><b>No searching there.</b> Claude Code's <code>Grep</code> and <code>Glob</code> are refused in other agents' worktrees, because they read every file under a folder without asking about each one. The agent finds files with <code>list_files</code> and opens them with <code>read_file</code> or <code>Read</code>.</li>
 <li><b>Claude Code</b> locks its file tools when a run starts. With Allow, the worktrees in reach are made readable (read-only, <code>.git</code> and secrets hidden) from the <b>next run</b>, so start a new run for it to open images there. With Ask me, or mid-run, the app's own <code>read_file</code> and <code>list_files</code> work (text only, up to 1 MB). Codex, Aider and the built-in runtime use those two tools, so they read text only.</li>
 </ul>
 <h3>Files attached to a chat message</h3>
@@ -855,7 +856,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-text" x="585" y="102" text-anchor="middle">Blocked: this run has ended</text>
 <rect class="f-box" x="20" y="142" width="330" height="44" rx="6"/>
 <text class="f-text" x="185" y="161" text-anchor="middle">Does it break a hard rule?</text>
-<text class="f-small" x="185" y="177" text-anchor="middle">outside worktree, .git, project folder, secrets</text>
+<text class="f-small" x="185" y="177" text-anchor="middle">outside what it may use, .git, secrets</text>
 <path class="f-line" d="M185,186 V208" marker-end="url(#ha-m4)"/>
 <text class="f-small" x="193" y="201">no</text>
 <path class="f-line" d="M350,164 H430" marker-end="url(#ha-m4)"/>
@@ -884,7 +885,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-text" x="585" y="301" text-anchor="middle">Allowed</text>
 <rect class="f-box" x="20" y="340" width="330" height="44" rx="6"/>
 <text class="f-text" x="185" y="359" text-anchor="middle">Is YOLO on for this project?</text>
-<text class="f-small" x="185" y="375" text-anchor="middle">and no network or Extra read access involved</text>
+<text class="f-small" x="185" y="375" text-anchor="middle">not network, Extra read or others' worktrees</text>
 <path class="f-line" d="M185,384 V406" marker-end="url(#ha-m4)"/>
 <text class="f-small" x="193" y="399">no</text>
 <path class="f-line" d="M350,362 H430" marker-end="url(#ha-m4)"/>
@@ -937,6 +938,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>The hard rules: worktree boundary, symbolic links, git metadata, home folder and logins.</li>
 <li><b>The network</b> (commands with network, web search and page fetch): still asks every time.</li>
 <li><b>Extra read access</b>: always asks.</li>
+<li><b>Read other agents' worktrees</b>: still asks, unless you set it to Allow.</li>
 <li>Budget, interrupt and communication-limit prompts: still ask you.</li>
 <li>Other projects: each switch covers one project only.</li>
 </ul>
@@ -978,7 +980,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Write outside its own worktree. No permission changes this.</li>
 <li>Write <code>.git</code> metadata, or run <code>git commit</code>, <code>merge</code>, <code>rebase</code> or <code>reset</code> through <code>run_command</code>.</li>
 <li>Write in your project folder.</li>
-<li>Open another agent's worktree, or read another agent's memory.</li>
+<li>Open another agent's worktree (unless you grant <b>Read other agents' worktrees</b>, which is read-only; see <a href="#ha-gate">the gate</a>), or read another agent's memory.</li>
 <li>Read secret-looking files, or git data, inside a granted folder.</li>
 <li>Delete tasks (only you can), delete or rename project files.</li>
 <li>Change its own identity, instructions, permissions or YOLO state: no tool exists for it.</li>

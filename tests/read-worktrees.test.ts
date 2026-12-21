@@ -72,12 +72,68 @@ describe('read other agents\' worktrees', () => {
     expect(w.pending()).toHaveLength(0);
   });
 
-  it('refuses an agent out of reach, and the same worktree is readable once reach grows', async () => {
+  it('refuses an agent out of reach, and another repository even within reach', async () => {
+    for (const reach of ['team', 'org'] as const) {
+      const w = await world({ read_worktrees: 'allow' }, reach);
+      expect((await w.ask(read(w.farFile))).ok, reach).toBe(false);
+      expect(w.app.worktreeReadScope(w.agent.id)).toEqual(['Peer']);
+      expect(w.app.readGrants.peerMounts(w.agent.id, w.app.gate.permissions(w.run.id))).toHaveLength(1);
+    }
+  });
+
+  it('the same worktree is readable once reach grows, when the repository is the same', async () => {
+    for (const [reach, ok] of [['team', false], ['org', true]] as const) {
+      const w = await world({ read_worktrees: 'allow' }, reach);
+      // Put Far's team on the reader's repository: two teams, one repository.
+      w.app.store.db.prepare('UPDATE org_teams SET repo_path = ? WHERE id = ?').run(w.app.store.repoFor(w.agent.id).repoPath, w.far.teamId);
+      expect((await w.ask(read(w.farFile))).ok, reach).toBe(ok);
+    }
+  });
+
+  it('refuses Grep and Glob in or above another agent\'s worktree, but not Read or searches of its own', async () => {
     const w = await world({ read_worktrees: 'allow' });
-    expect((await w.ask(read(w.farFile))).ok).toBe(false);
-    expect(w.app.worktreeReadScope(w.agent.id)).not.toContain('Far');
-    const w2 = await world({ read_worktrees: 'allow' }, 'org');
-    expect(await w2.ask(read(w2.farFile))).toEqual({ ok: true });
+    const search = (tool: string, p: string): Action => ({ kind: 'file', op: 'read', path: p, tool });
+    for (const tool of ['Grep', 'Glob']) {
+      for (const p of [w.peer.worktreePath, path.join(w.peer.worktreePath, 'render'), path.dirname(w.peer.worktreePath), path.join(w.dir, 'data')]) {
+        expect((await w.ask(search(tool, p))).ok, `${tool} ${p}`).toBe(false);
+      }
+      expect(await w.ask(search(tool, '.'))).toEqual({ ok: true });
+    }
+    expect(await w.ask(read(w.png))).toEqual({ ok: true });
+  });
+
+  it('list_files skips a folder swapped for a link while it walks', async () => {
+    const s = await setup({
+      permissions: perms({ read_files: 'allow', read_worktrees: 'allow' }),
+      loop: (c) => withTools(c.mcpSocket, async (call) => (await call('list_files', { path: path.join(path.dirname(c.worktree), 'peer') })).text),
+    });
+    const peer = await s.app.addAgent(s.project.id, s.t.id, 'Peer');
+    const sub = path.join(fs.realpathSync(peer.worktreePath), 'sub');
+    fs.mkdirSync(sub);
+    fs.mkdirSync(path.join(s.dir, 'outside'));
+    fs.writeFileSync(path.join(s.dir, 'outside', 'leaked-name.txt'), 'x');
+    const open = fs.openSync;
+    const spy = vi.spyOn(fs, 'openSync').mockImplementation((p, ...rest) => {
+      if (p === sub) { fs.rmdirSync(sub); fs.symlinkSync(path.join(s.dir, 'outside'), sub); }
+      return open(p, ...(rest as [number]));
+    });
+    try {
+      const out = (await s.app.startRun(s.agent.id, 'x').finished).output!;
+      expect(fs.lstatSync(sub).isSymbolicLink()).toBe(true);
+      expect(out).not.toContain('leaked-name');
+    } finally { spy.mockRestore(); }
+  });
+
+  it('audits granting and removing the permission in the Identity tab', async () => {
+    const s = await setup({ permissions: perms({ read_files: 'allow' }) });
+    const set = (mode: 'allow' | 'deny') => {
+      const c = s.app.identities.get(s.agent.id).config;
+      s.app.identities.save(s.agent.id, { ...c, permissions: { ...c.permissions, modes: { ...c.permissions.modes, read_worktrees: mode } } });
+    };
+    set('allow');
+    set('deny');
+    const actions = s.app.store.db.prepare('SELECT action FROM audit_log').all().map((r) => (r as { action: string }).action);
+    expect(actions).toEqual(expect.arrayContaining(["read other agents' worktrees: ask → allow", "read other agents' worktrees: allow → deny"]));
   });
 
   it('refuses the agent\'s own-project data: the repo folder, the worktrees root, the data folder and other raw paths', async () => {

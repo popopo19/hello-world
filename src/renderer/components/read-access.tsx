@@ -73,7 +73,7 @@ export function WorktreeReadScope({ agent, mode }: { agent: { id: string; name: 
       <h3>Other agents' worktrees it can read</h3>
       <p className="hint">
         {mode === 'deny' ? "Read other agents' worktrees is set to Never: none of these can be read."
-          : `${mode === 'ask' ? 'Asks you first, naming the agent. ' : ''}Read-only; never .git or secret-looking files. Based on who ${agent.name} can reach. Reads while it works are text only; to let it open images and other files, start a new run.`}
+          : `${mode === 'ask' ? 'Asks you first, naming the agent. ' : ''}Read-only; never .git or secret-looking files. Based on who ${agent.name} can reach in the same repository. Reads while it works are text only; to let it open images and other files, start a new run.`}
       </p>
       {(names ?? []).length === 0 ? <p className="hint">None in reach.</p> : <ul className="paths" aria-label="Readable worktrees">{(names ?? []).map((n) => <li key={n}>{n}</li>)}</ul>}
     </section>

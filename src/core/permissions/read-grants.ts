@@ -98,6 +98,17 @@ export class ReadGrants {
     return out;
   }
 
+  /**
+   * Would a search rooted at `real` (a real location) read other agents' worktrees: rooted inside one, or above the folder that
+   * holds them all. Not limited to current peers, because a running sandbox keeps what was mounted at its start.
+   */
+  walksWorktrees(instanceId: string, real: string): boolean {
+    const base = realLocation(path.join(this.dataDir, 'worktrees'));
+    const own = realLocation(this.store.getInstance(instanceId).worktreePath);
+    if (!base || (own && inside(own, real))) return false;
+    return inside(base, real) || inside(real, base);
+  }
+
   /** What a sandbox may mount for Claude Code at run start: peers' worktrees, read-only, only when the permission is Allow (Ask must prompt on use). */
   peerMounts(instanceId: string, p: PermissionSet): ReadRoot[] {
     return access(p, 'read_worktrees') === 'allow' ? this.peers(instanceId).map((r) => ({ path: r.path, kind: 'folder' as const })) : [];

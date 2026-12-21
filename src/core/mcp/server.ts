@@ -537,11 +537,20 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         const shown = (full: string) => (full.startsWith(top + '/') ? path.relative(top, full) : full);
         const queue = [root];
         for (let dir = queue.shift(); dir !== undefined && found.length < 1000; dir = queue.shift()) {
-          for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-            if (e.name === '.git' || e.name === 'node_modules' || hidden(e.name)) continue;
-            const full = path.join(dir, e.name);
-            if (e.isDirectory()) queue.push(full); else found.push(shown(full));
+          // A folder can be swapped for a link while we walk: open it, check where it really is, and read through that descriptor.
+          let fd: number;
+          try { fd = fs.openSync(dir, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW); } catch (e) {
+            if (dir === root) throw e;
+            continue;
           }
+          try {
+            if (fs.realpathSync(`/proc/self/fd/${fd}`) !== dir) continue;
+            for (const e of fs.readdirSync(`/proc/self/fd/${fd}`, { withFileTypes: true })) {
+              if (e.name === '.git' || e.name === 'node_modules' || hidden(e.name)) continue;
+              const full = path.join(dir, e.name);
+              if (e.isDirectory()) queue.push(full); else found.push(shown(full));
+            }
+          } finally { fs.closeSync(fd); }
         }
         return found.slice(0, 1000).join('\n') + (found.length >= 1000 ? '\n[more files not shown]' : '') || 'No files.';
       }),
