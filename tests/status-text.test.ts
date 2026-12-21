@@ -18,9 +18,16 @@ describe('statusText / statusTitle', () => {
     expect(statusTitle(a)).toBeUndefined();
   });
   it('a running agent with a reason shows it (blocked on a reply, or queued)', () => {
-    const reply: WaitReason = { cause: 'agent-reply', short: 'Reply from Engineer 2', text: 'Waiting for a reply from Engineer 2' } as WaitReason;
+    const reply: WaitReason = { cause: 'call_reply', short: 'Reply from Engineer 2', text: 'Waiting for Engineer 2 to reply' };
     expect(statusText({ status: 'running', waiting: reply })).toBe('Reply from Engineer 2');
     expect(statusTitle({ status: 'running', waiting: reply })).toBe(reply.text);
+  });
+  it('a folder-access wait and a paused-only agent', () => {
+    const access: WaitReason = { cause: 'access', short: 'Approval: folder access', text: 'Waiting for your approval to open a folder or file outside its own' };
+    expect(statusText({ status: 'waiting-for-approval', waiting: access })).toBe('Approval: folder access');
+    const paused: WaitReason = { cause: 'paused', short: 'Paused', text: 'Paused: waiting for you to continue it' };
+    expect(statusText({ status: 'paused', waiting: paused })).toBe('Paused');
+    expect(waitWordsFor([{ name: 'A', status: 'paused', waiting: paused }])).toBe('Waiting for you');
   });
   it('idle, paused and reasonless running agents keep their plain word', () => {
     expect(statusText({ status: 'running' })).toBe('Working');
