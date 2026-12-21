@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../src/shared/api';
 import type { AgentInstance, WaitReason } from '../src/shared/types';
-import { groupStatusText, groupStatusTitle, headerText, projectRailStatus, statusText, statusTitle, waitWordsFor } from '../src/renderer/labels';
+import { groupStatusText, groupStatusTitle, headerText, projectRailStatus, soloRailStatus, statusText, statusTitle, waitWordsFor } from '../src/renderer/labels';
 import { overview } from '../src/renderer/overview';
 
 const why: WaitReason = { cause: 'approval', short: 'Approval: run commands', text: 'Waiting for your approval: run commands' };
@@ -62,6 +62,20 @@ describe('projectRailStatus', () => {
   it('falls back to the count, or Idle', () => {
     expect(projectRailStatus([busy, busy], 2, false)).toBe('2 agents working');
     expect(projectRailStatus([], 0, false)).toBe('Idle');
+  });
+});
+
+describe('soloRailStatus (standalone rail tooltip)', () => {
+  it('says why a running agent is blocked on a reply or queued', () => {
+    const reply: WaitReason = { cause: 'call_reply', short: 'Reply from Engineer 2', text: 'Waiting for Engineer 2 to reply' };
+    const queued: WaitReason = { cause: 'queued', short: 'Queued', text: 'Queued until a clone is free' };
+    expect(soloRailStatus({ status: 'running', waiting: reply })).toBe(reply.text);
+    expect(soloRailStatus({ status: 'running', waiting: queued })).toBe(queued.text);
+  });
+  it('falls back to the status word', () => {
+    expect(soloRailStatus({ status: 'running' })).toBe('Working');
+    expect(soloRailStatus({ status: 'waiting-for-approval' })).toBe('Waiting for you');
+    expect(soloRailStatus({ status: 'idle', waiting: why })).toBe('Idle');
   });
 });
 

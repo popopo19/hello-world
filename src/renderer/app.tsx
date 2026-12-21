@@ -14,7 +14,7 @@ import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
 import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
-import { projectRailStatus, statusTitle } from './labels';
+import { projectRailStatus, soloRailStatus } from './labels';
 import { applyTheme } from './theme';
 
 /** The first letter shown in the rail for a project or standalone agent. */
@@ -113,7 +113,7 @@ export function App() {
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
             return (
-              <button key={a.id} className="nav" {...rail(a.name, a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? statusTitle(a) ?? 'Waiting for you' : 'Idle')} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+              <button key={a.id} className="nav" {...rail(a.name, soloRailStatus(a))} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
                 <span className="letter" data-letter={initial(a.name)} aria-hidden />
                 <span className="dot" data-state={a.status === 'running' ? 'working' : a.status === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{a.name}</span>

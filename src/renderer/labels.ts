@@ -53,6 +53,9 @@ export function projectRailStatus(agents: (Waitable & { name: string })[], worki
   return [busy, words].filter(Boolean).join(', ') || 'Idle';
 }
 
+/** Rail tooltip for one standalone agent: the full reason when it has one, else its status word. */
+export const soloRailStatus = (a: Waitable): string => statusTitle(a) ?? (a.status === 'waiting-for-approval' ? 'Waiting for you' : statusText(a));
+
 /** A header's words: the full sentence where there is one (keeping a group's "Working, " in front), else the short words. */
 export const headerText = (text: string, title?: string): string => (title ? `${text.startsWith('Working, ') ? 'Working, ' : ''}${title}` : text);
 
