@@ -30,23 +30,45 @@ export const STATUS: Record<InstanceStatus, string> = {
 };
 type Waitable = Pick<AgentInstance, 'status' | 'waiting'>;
 /** What a waiting agent is waiting for (short, for lists); a waiting agent with no reason says "Needs you". Other statuses keep their word. */
-export const statusText = (a: Waitable): string => (a.status === 'waiting-for-approval' ? a.waiting?.short ?? STATUS[a.status] : STATUS[a.status]);
+/** The reason counts for a working agent (blocked on a reply, or queued) as well as one waiting for approval; never for idle or paused. */
+const reasonOf = (a: Waitable) => (a.status === 'running' || a.status === 'waiting-for-approval' ? a.waiting : undefined);
+export const statusText = (a: Waitable): string => reasonOf(a)?.short ?? STATUS[a.status];
 /** The full reason for a hover or header; undefined when not waiting or no reason is known. */
-export const statusTitle = (a: Waitable): string | undefined => (a.status === 'waiting-for-approval' ? a.waiting?.text : undefined);
+export const statusTitle = (a: Waitable): string | undefined => reasonOf(a)?.text;
 
-/** A group head's status words. `members` = the head and its clones. Exactly one waiting: its reason ("Working, " in front if others work). Otherwise the counts. */
+/** Rail tooltip for a project that has waiting agents: one with a reason says it; several count; none waiting for approval (for example only paused) says "Waiting for you". */
+export function waitWordsFor(agents: (Waitable & { name: string })[]): string {
+  const w = agents.filter((a) => a.status === 'waiting-for-approval');
+  if (w.length === 0) return 'Waiting for you';
+  if (w.length > 1) return `${w.length} agents waiting`;
+  return w[0]!.waiting ? `${w[0]!.name}: ${w[0]!.waiting.text}` : 'Waiting for you';
+}
+
+/** The one member with a reason, when exactly one has one and no other member waits for approval without one. */
+function onlyReason(head: Pick<AgentInstance, 'groupStatus'>, members: Waitable[]): Waitable | undefined {
+  const g = head.groupStatus;
+  const withReason = members.filter((m) => reasonOf(m));
+  const one = withReason[0];
+  if (withReason.length !== 1 || !g || !one) return undefined;
+  return g.waiting <= (one.status === 'waiting-for-approval' ? 1 : 0) ? one : undefined;
+}
+
+/** A group head's status words. `members` = the head and its clones. Exactly one clone has a reason: that reason ("Working, " in front if others work). Otherwise the counts. */
 export function groupStatusText(head: Pick<AgentInstance, 'status' | 'waiting' | 'groupStatus'>, members: Waitable[]): string {
   const g = head.groupStatus;
   if (!g || g.total < 2) return statusText(head);
-  const one = g.waiting === 1 ? members.filter((m) => m.status === 'waiting-for-approval') : [];
-  if (one.length === 1) return g.working > 0 ? `Working, ${statusText(one[0]!)}` : statusText(one[0]!);
+  const one = onlyReason(head, members);
+  if (one) {
+    const others = g.working - (one.status === 'running' ? 1 : 0);
+    return others > 0 ? `Working, ${statusText(one)}` : statusText(one);
+  }
   return groupWords(head);
 }
 export function groupStatusTitle(head: Pick<AgentInstance, 'groupStatus' | 'status' | 'waiting'>, members: Waitable[]): string | undefined {
   const g = head.groupStatus;
   if (!g || g.total < 2) return statusTitle(head);
-  const one = members.filter((m) => m.status === 'waiting-for-approval');
-  return g.waiting === 1 && one.length === 1 ? statusTitle(one[0]!) : undefined;
+  const one = onlyReason(head, members);
+  return one ? statusTitle(one) : undefined;
 }
 export const RUN: Record<RunStatus, string> = { running: 'Working', succeeded: 'Done', failed: 'Failed', cancelled: 'Stopped' };
 export const CALL: Record<CallStatus, string> = { waiting: 'Waiting', queued: 'Queued until free', running: 'Working', done: 'Answered', failed: 'Failed' };

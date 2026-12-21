@@ -14,7 +14,7 @@ import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
 import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
-import { statusTitle } from './labels';
+import { statusTitle, waitWordsFor } from './labels';
 import { applyTheme } from './theme';
 
 /** The first letter shown in the rail for a project or standalone agent. */
@@ -95,10 +95,8 @@ export function App() {
             // Every member of every group counts (a group of 4 with 2 working is 2 working agents).
             const working = agents.reduce((n, a) => n + statusCounts(a.clones ?? [a]).working, 0);
             const waiting = agents.some((a) => statusCounts(a.clones ?? [a]).waiting > 0);
-            // One waiting agent: say what for ("Engineer: Approval: run command"); several: "N agents waiting".
-            const waitingAgents = [...agents, ...state.clones.filter((c) => c.projectId === p.id)].filter((a) => a.status === 'waiting-for-approval');
-            const waitWords = waitingAgents.length === 1 ? (waitingAgents[0]!.waiting ? `${waitingAgents[0]!.name}: ${waitingAgents[0]!.waiting!.text}` : 'Waiting for you')
-              : `${waitingAgents.length} agents waiting`;
+            // One waiting agent: say what for ("Engineer: Approval: run commands"); several: "N agents waiting".
+            const waitWords = waitWordsFor([...agents, ...state.clones.filter((c) => c.projectId === p.id)]);
             return (
               <Fragment key={p.id}>
                 <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? waitWords : 'Idle')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>

@@ -606,3 +606,8 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 ## Team folder that is not a git repository (2026-12-16, Engineer 2)
 - Creating a team on a folder with no git repository runs `git init --initial-branch=main` plus an EMPTY first commit (`initEmpty` in workspace/new-project.ts, hooks and user git settings off like all app git). The user files are NOT committed (unlike a new project from a plain folder). The window shows a note under the folder field before Create team. Only team creation does this; floating agents, moves and standalone agents still need a repository.
 - Refused with a plain error: the home folder, system folders (incl. the root), a path through a .git folder, a folder already inside another repository (no nested init; a subfolder of a repo with commits still resolves to that repo as before), and a folder another team already has (checked before git init).
+
+## What an agent is waiting for, in the window (2026-12-16, Engineer 2)
+- A working or approval-waiting agent shows its reason's `waiting.short` in every status label (lists, header, rail, Dashboard "Agents up"); the full `waiting.text` is on hover or in the header. Idle and paused agents never show a reason. Without a reason: "Working" / "Needs you".
+- The dot colour and `data-status` are unchanged: a working agent blocked on a reply or queued keeps the working dot.
+- A group row shows a reason only when exactly one clone has one (with "Working, " in front if other clones work); otherwise the "(n/N)" counts as before. The project rail tooltip says "Waiting for you" when nothing waits for approval but the project is paused (`waitWordsFor` in `labels.ts`).

@@ -41,7 +41,7 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
     const project = state.projects.find((p) => p.id === a.projectId);
     const count = groupCount(a);
     const members = (a.clones ?? [a]).map((c) => state.agents.find((x) => x.id === c.id) ?? state.clones.find((x) => x.id === c.id) ?? a);
-    const words = count ? groupStatusText(a, members) : a.waiting && s === 'waiting' ? statusText(a) : undefined;
+    const words = count ? groupStatusText(a, members) : a.waiting ? statusText(a) : undefined;
     const title = count ? groupStatusTitle(a, members) : statusTitle(a);
     agentsUp.push({ id: a.id, name: count ? `${a.name} ${count}` : a.name, state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
     if (project) {
@@ -53,7 +53,7 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
   }
   for (const a of standalone) {
     const s = upState(a.status);
-    if (s) agentsUp.push({ id: a.id, name: a.name, state: s, standalone: true, projectId: '', place: STANDALONE_PLACE, ...(a.waiting && s === 'waiting' ? { words: statusText(a), title: statusTitle(a) } : {}) });
+    if (s) agentsUp.push({ id: a.id, name: a.name, state: s, standalone: true, projectId: '', place: STANDALONE_PLACE, ...(a.waiting ? { words: statusText(a), title: statusTitle(a) } : {}) });
   }
   // Waiting first: those need the user.
   agentsUp.sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting') || a.name.localeCompare(b.name));
