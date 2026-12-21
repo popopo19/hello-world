@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppState } from '../src/shared/api';
 import type { AgentInstance, WaitReason } from '../src/shared/types';
-import { groupStatusText, groupStatusTitle, statusText, statusTitle, waitWordsFor } from '../src/renderer/labels';
+import { groupStatusText, groupStatusTitle, headerText, projectRailStatus, statusText, statusTitle, waitWordsFor } from '../src/renderer/labels';
 import { overview } from '../src/renderer/overview';
 
 const why: WaitReason = { cause: 'approval', short: 'Approval: run commands', text: 'Waiting for your approval: run commands' };
@@ -45,6 +45,31 @@ describe('waitWordsFor (project rail tooltip)', () => {
     const w = { status: 'waiting-for-approval' as const, waiting: why };
     expect(waitWordsFor([{ name: 'A', ...w }])).toBe(`A: ${why.text}`);
     expect(waitWordsFor([{ name: 'A', ...w }, { name: 'B', ...w }])).toBe('2 agents waiting');
+  });
+});
+
+describe('projectRailStatus', () => {
+  const blocked = { name: 'A', status: 'waiting-for-approval' as const, waiting: why };
+  const busy = { name: 'B', status: 'running' as const };
+  it('keeps the reason when others are working', () => {
+    expect(projectRailStatus([blocked, busy], 1, true)).toBe(`1 agent working, A: ${why.text}`);
+    expect(projectRailStatus([blocked], 0, true)).toBe(`A: ${why.text}`);
+  });
+  it('says why a lone running agent is blocked or queued', () => {
+    const queued: WaitReason = { cause: 'queued', short: 'Queued', text: 'Queued until a clone is free' };
+    expect(projectRailStatus([{ ...busy, waiting: queued }], 1, false)).toBe(`1 agent working, B: ${queued.text}`);
+  });
+  it('falls back to the count, or Idle', () => {
+    expect(projectRailStatus([busy, busy], 2, false)).toBe('2 agents working');
+    expect(projectRailStatus([], 0, false)).toBe('Idle');
+  });
+});
+
+describe('headerText', () => {
+  it('shows the full sentence, keeping "Working, " for a group', () => {
+    expect(headerText(why.short, why.text)).toBe(why.text);
+    expect(headerText(`Working, ${why.short}`, why.text)).toBe(`Working, ${why.text}`);
+    expect(headerText('Idle')).toBe('Idle');
   });
 });
 

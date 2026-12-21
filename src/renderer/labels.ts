@@ -44,6 +44,18 @@ export function waitWordsFor(agents: (Waitable & { name: string })[]): string {
   return w[0]!.waiting ? `${w[0]!.name}: ${w[0]!.waiting.text}` : 'Waiting for you';
 }
 
+/** Rail tooltip for a project: how many work, then what is waited for. `waiting` = some agent waits for the user; without it, a single agent blocked on a reply or queued still says why. */
+export function projectRailStatus(agents: (Waitable & { name: string })[], working: number, waiting: boolean): string {
+  const blocked = agents.filter((a) => reasonOf(a));
+  const one = blocked.length === 1 ? blocked[0]! : undefined;
+  const words = waiting ? waitWordsFor(agents) : one ? `${one.name}: ${statusTitle(one)}` : undefined;
+  const busy = working ? `${working} agent${working === 1 ? '' : 's'} working` : undefined;
+  return [busy, words].filter(Boolean).join(', ') || 'Idle';
+}
+
+/** A header's words: the full sentence where there is one (keeping a group's "Working, " in front), else the short words. */
+export const headerText = (text: string, title?: string): string => (title ? `${text.startsWith('Working, ') ? 'Working, ' : ''}${title}` : text);
+
 /** The one member with a reason, when exactly one has one and no other member waits for approval without one. */
 function onlyReason(head: Pick<AgentInstance, 'groupStatus'>, members: Waitable[]): Waitable | undefined {
   const g = head.groupStatus;

@@ -141,7 +141,7 @@ try {
   await step('an ungranted commit asks in the window, then goes through', async () => {
     await send('commit');
     await page.getByText('Implementer is asking to commit').waitFor();
-    await page.locator('.status', { hasText: /Approval/ }).first().waitFor();
+    await page.locator('.status', { hasText: /approval/i }).first().waitFor(); // a header says "Waiting for your approval: …", a list "Approval: …"
     await page.locator('.dot[data-state=waiting]').waitFor();
     assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the Dashboard, and the project
     await shot('approval');
