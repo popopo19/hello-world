@@ -462,18 +462,33 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   });
 
   // A runtime with file tools of its own still needs these: access approved in the middle of a run is not in its sandbox.
-  if (s.fileTools || access(permissions, 'read_extra') !== 'deny') {
+  if (s.fileTools || access(permissions, 'read_extra') !== 'deny' || access(permissions, 'read_worktrees') !== 'deny') {
     const only = s.fileTools ? '' : ' Only for places outside your own folder that the user gave you access to; use your own tools otherwise.';
     const file = (op: 'read' | 'write', name: string, p: string): Action => ({ kind: 'file', op, path: p, tool: name });
     // Checked again at the last moment, in turn with commands, so a link cannot be swapped in between.
     const checked = (p: string, op: 'read' | 'write') => {
-      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null, app.readGrants.active(instance.id, s.runId));
+      const peers = access(app.gate.permissions(s.runId), 'read_worktrees') === 'deny' ? [] : app.readGrants.peers(instance.id);
+      const c = checkPath(instance.worktreePath, p, op, sharedFolder() ?? null, app.readGrants.active(instance.id, s.runId), peers);
       if (!c.ok) throw new Error(c.message);
       return c;
     };
     const at = (p: string, op: 'read' | 'write') => checked(p, op).path;
     const readText = (p: string) => {
-      const full = at(p, 'read');
+      const c = checked(p, 'read');
+      const full = c.path;
+      if (c.peer) {
+        // Another agent's worktree is untrusted and may change under us: open without following a final link, then check where the
+        // open file really is (and that it is a plain file) before reading from that same descriptor.
+        const fd = fs.openSync(full, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+        try {
+          const again = checkPath(instance.worktreePath, fs.realpathSync(`/proc/self/fd/${fd}`), 'read', null, [], app.readGrants.peers(instance.id));
+          if (!again.ok || again.peer !== c.peer) throw new Error(`Blocked: ${p} changed while it was being read.`);
+          const st = fs.fstatSync(fd);
+          if (!st.isFile()) throw new Error(`${p} is not a file.`);
+          if (st.size > 1_000_000) throw new Error(`${p} is over 1 MB. Use run_command to look at part of it.`);
+          return fs.readFileSync(fd, 'utf8');
+        } finally { fs.closeSync(fd); }
+      }
       if (!fs.statSync(full).isFile()) throw new Error(`${p} is not a file.`);
       if (fs.statSync(full).size > 1_000_000) throw new Error(`${p} is over 1 MB. Use run_command to look at part of it.`);
       return fs.readFileSync(full, 'utf8');
@@ -516,7 +531,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
         const c = checked(a.path, 'read');
         const root = c.path;
         // Inside a read-only grant, git data and secret-looking names are not even listed.
-        const hidden = (name: string) => !!c.extra && (name === '.git' || isGrantSecretName(name));
+        const hidden = (name: string) => (!!c.extra || !!c.peer) && (name === '.git' || isGrantSecretName(name));
         const found: string[] = [];
         const top = fs.realpathSync(instance.worktreePath);
         const shown = (full: string) => (full.startsWith(top + '/') ? path.relative(top, full) : full);

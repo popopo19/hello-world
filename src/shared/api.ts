@@ -192,6 +192,8 @@ export interface Api {
   readGrantAdd(req: { agentId: string; kind: 'folder' | 'file' }): ReadGrant | null;
   /** Takes effect at once, even in the middle of a run. `path` is one shown by readGrantList. */
   readGrantRemove(req: { agentId: string; path: string }): void;
+  /** Names of the agents whose worktrees this agent's "Read other agents' worktrees" permission covers (its reach, itself excluded). Window-only, read-only. */
+  worktreeReadScope(agentId: string): string[];
   /** Ids of the projects with YOLO mode on. */
   yoloList(): string[];
   /** Turning on needs confirm === true. Returns the projects with YOLO on. */

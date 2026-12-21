@@ -6,7 +6,7 @@ export const CAPABILITIES = [
   'list_agents', 'ask_agent', 'assign_task', 'get_task_status',
   'remember', 'recall', 'edit_memory',
   'update_project_doc', 'read_todos', 'read_project_files', 'write_project_files',
-  'edit_todos',
+  'edit_todos', 'read_worktrees',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 

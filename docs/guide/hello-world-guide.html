@@ -822,6 +822,14 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Mounted read-only in the sandbox. The tab warns if the agent also has network.</li>
 <li><b>Never</b> on Extra read access blocks it outright. Write access to a granted path is possible only when it was approved with write.</li>
 </ul>
+<h3>Read other agents' worktrees</h3>
+<ul>
+<li>A per-agent permission, set in the Identity tab like the others (Allow, Ask me, Never). Not set means Ask me. Your own deliberate exception to "agents only see their own worktree".</li>
+<li>It lets the agent <b>read</b> (never write, delete or run) files of any type, images included, in the worktrees of the other agents it can reach: the same reach as messaging and <code>read_agent_work</code>. Agents out of reach, other projects and repositories are not covered. Sibling clones count as other agents.</li>
+<li>Only the worktree files: <code>.git</code> and secret-looking names are refused (same rules as Extra read access), and a link that leads out of the worktree is refused. The Identity tab lists who the permission covers. The approval prompt names the agent whose worktree is being read.</li>
+<li>Never blocks it without asking. YOLO does not cover it. Each use and each approval is in the audit log with the agent's name.</li>
+<li><b>Claude Code</b> locks its file tools when a run starts. With Allow, the worktrees in reach are made readable (read-only, <code>.git</code> and secrets hidden) from the <b>next run</b>, so start a new run for it to open images there. With Ask me, or mid-run, the app's own <code>read_file</code> and <code>list_files</code> work (text only, up to 1 MB). Codex, Aider and the built-in runtime use those two tools, so they read text only.</li>
+</ul>
 <h3>Files attached to a chat message</h3>
 <ul>
 <li>In an agent's chat box, <b>Attach files</b> (or drag and drop) adds up to 5 files, each up to 20 MB. Sources: the project's Files tab (not for standalone agents), the native picker, or a drop. Each file is a chip you can remove before sending, and the sent message shows the names.</li>

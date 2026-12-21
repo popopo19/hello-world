@@ -41,7 +41,9 @@ export class PermissionGate {
       const v = this.grants.vet(instance.id, action.path.startsWith('~') ? action.path : path.resolve(instance.worktreePath, action.path), action.write);
       if (v.ok) action = { ...action, path: v.path }; else refusal = v.reason;
     }
-    const summary = describe(action);
+    // Reading in another agent's worktree: the prompt and the audit log name whose it is.
+    const peer = action.kind === 'file' ? this.peerOf(instance, action, runId) : undefined;
+    const summary = action.kind === 'file' && peer ? `${action.tool} ${action.path} (in ${peer}'s worktree, read-only)` : describe(action);
     const log = (outcome: AuditEntry['outcome'], detail = '', autoAllowed = false) =>
       this.store.audit({ instanceId: instance.id, runId, action: summary, outcome, detail, ...(autoAllowed ? { autoAllowed } : {}) });
 
@@ -169,7 +171,13 @@ export class PermissionGate {
     // A standalone agent has no project folder to read: only its own folder.
     const shared = instance.folderKind ? null : projectFolder(this.store.repoFor(instance).repoPath, instance.worktreePath);
     // Read-only grants chosen by the user for this agent, checked fresh on every action.
-    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId));
+    // Other agents' worktrees in reach (read-only). Offered to the path check only when the permission is not Never.
+    const peers = access(this.permissions(runId), 'read_worktrees') === 'deny' ? [] : this.grants.peers(instance.id);
+    return checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId), peers);
+  }
+
+  private peerOf(instance: AgentInstance, a: Extract<Action, { kind: 'file' }>, runId: string): string | undefined {
+    try { const c = this.checkFile(instance, a, runId); return c.ok ? c.peer : undefined; } catch { return undefined; }
   }
 
   private missing(runId: string, action: Action): { capability: Capability; access: AccessMode }[] {
@@ -186,6 +194,7 @@ export class PermissionGate {
         const settled = (c: Capability): AccessMode => (where.ok && where.approved && access(p, c) === 'ask' ? 'allow' : access(p, c));
         needs.push({ capability, access: settled(capability) });
         if (where.ok && where.shared) needs.push({ capability: 'read_project', access: access(p, 'read_project') });
+        if (where.ok && where.peer) needs.push({ capability: 'read_worktrees', access: access(p, 'read_worktrees') });
         if (where.ok && where.extra && !lent) needs.push({ capability: 'read_extra', access: settled('read_extra') });
         break;
       }
@@ -232,7 +241,7 @@ export class PermissionGate {
 
 /** YOLO allows what would only have asked. Never what is turned off, never network, and never extra read access. */
 function yoloCovers(needs: { capability: Capability; access: AccessMode }[]): boolean {
-  return needs.every((n) => n.access === 'ask' && n.capability !== 'network' && n.capability !== 'read_extra');
+  return needs.every((n) => n.access === 'ask' && n.capability !== 'network' && n.capability !== 'read_extra' && n.capability !== 'read_worktrees');
 }
 
 function describe(a: Action): string {

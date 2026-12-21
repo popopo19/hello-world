@@ -5,7 +5,7 @@ import type { Store } from '../store';
 import { MAX_READ_PATHS, type PermissionSet, type ReadGrant } from '../../shared/types';
 import { access } from './capabilities';
 import { scanGrant } from '../sandbox/bwrap';
-import { checkReadGrant, realLocation, type ReadRoot, writeRefusal } from './paths';
+import { checkReadGrant, type PeerRoot, realLocation, type ReadRoot, writeRefusal } from './paths';
 
 const inside = (root: string, p: string) => {
   const rel = path.relative(root, p);
@@ -72,6 +72,35 @@ export class ReadGrants {
       }
     }
     return roots;
+  }
+
+  /** Set by the orchestrator: the agents `instance` can reach, with their worktrees (calls.reachable, the same reach as read_agent_work). */
+  private reachOf?: (instanceId: string) => { path: string; owner: string }[];
+  setPeerSource(fn: (instanceId: string) => { path: string; owner: string }[]): void { this.reachOf = fn; }
+
+  /**
+   * The worktrees of OTHER agents in reach, as real locations, checked now. Taken from the app's records, never from the agent.
+   * Each must be a real folder inside the app's worktrees folder (a worktree swapped for a link elsewhere is dropped) and not the agent's own.
+   * Does not look at the permission: the gate does.
+   */
+  peers(instanceId: string): PeerRoot[] {
+    if (!this.reachOf) return [];
+    const base = realLocation(path.join(this.dataDir, 'worktrees'));
+    const own = realLocation(this.store.getInstance(instanceId).worktreePath);
+    if (!base) return [];
+    const out: PeerRoot[] = [];
+    for (const c of this.reachOf(instanceId)) {
+      const real = realLocation(c.path);
+      if (!real || real === own || !inside(base, real) || real === base) continue;
+      try { if (!fs.statSync(real).isDirectory()) continue; } catch { continue; }
+      out.push({ path: real, owner: c.owner });
+    }
+    return out;
+  }
+
+  /** What a sandbox may mount for Claude Code at run start: peers' worktrees, read-only, only when the permission is Allow (Ask must prompt on use). */
+  peerMounts(instanceId: string, p: PermissionSet): ReadRoot[] {
+    return access(p, 'read_worktrees') === 'allow' ? this.peers(instanceId).map((r) => ({ path: r.path, kind: 'folder' as const })) : [];
   }
 
   /** What a sandbox may mount. `asked` = leave out what still asks on each read (a command cannot be asked about file by file). */
