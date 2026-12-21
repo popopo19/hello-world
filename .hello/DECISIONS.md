@@ -615,3 +615,8 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 
 ## Waiting reason: causes aligned with the shared interface (2026-12-21, Engineer)
 - `agent-reply` is renamed `call_reply`. New causes: `access` (a permission request whose missing capability is `read_extra`, i.e. request_access or an outside path) and `paused` (instance status `paused`, shown only when nothing else explains the wait). Existing `interrupt`, `budget`, `communication`, `merge` stay as extra causes.
+
+## What an agent is waiting for, in the window (2026-12-16, Engineer 2)
+- A working or approval-waiting agent shows its reason's `waiting.short` in every status label (lists, header, rail, Dashboard "Agents up"); the full `waiting.text` is on hover or in the header. Idle and paused agents never show a reason. Without a reason: "Working" / "Needs you".
+- The dot colour and `data-status` are unchanged: a working agent blocked on a reply or queued keeps the working dot.
+- A group row shows a reason only when exactly one clone has one (with "Working, " in front if other clones work); otherwise the "(n/N)" counts as before. The project rail tooltip says "Waiting for you" when nothing waits for approval but the project is paused (`waitWordsFor` in `labels.ts`).

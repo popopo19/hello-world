@@ -141,7 +141,7 @@ try {
   await step('an ungranted commit asks in the window, then goes through', async () => {
     await send('commit');
     await page.getByText('Implementer is asking to commit').waitFor();
-    await page.locator('.status', { hasText: 'Needs you' }).first().waitFor();
+    await page.locator('.status', { hasText: /approval/i }).first().waitFor(); // a header says "Waiting for your approval: …", a list "Approval: …"
     await page.locator('.dot[data-state=waiting]').waitFor();
     assert.deepEqual(await page.locator('.badge').allInnerTexts(), ['1', '1']); // the Dashboard, and the project
     await shot('approval');
@@ -838,8 +838,8 @@ try {
     await approvals.getByText(/^Standalone agent, /).waitFor();
     await approvals.getByRole('button', { name: 'Always allow echo' }).waitFor(); // the same card
     assert.deepEqual(await side('Dashboard').locator('.badge').allInnerTexts(), ['2']);
-    await up.getByRole('button', { name: /Implementer.*sample.*Needs you/ }).waitFor();
-    await up.getByRole('button', { name: /Dash.*Standalone.*Needs you/ }).waitFor();
+    await up.getByRole('button', { name: /Implementer.*sample.*Approval/ }).waitFor();
+    await up.getByRole('button', { name: /Dash.*Standalone.*Approval/ }).waitFor();
     await running.getByRole('button', { name: /sample.*waiting for you/ }).waitFor();
     await shot('dashboard-waiting');
     // Resolve both there: deny one, allow the other once.

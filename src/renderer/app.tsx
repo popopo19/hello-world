@@ -14,6 +14,7 @@ import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
 import { YoloBar, type YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
+import { projectRailStatus, soloRailStatus } from './labels';
 import { applyTheme } from './theme';
 
 /** The first letter shown in the rail for a project or standalone agent. */
@@ -94,9 +95,11 @@ export function App() {
             // Every member of every group counts (a group of 4 with 2 working is 2 working agents).
             const working = agents.reduce((n, a) => n + statusCounts(a.clones ?? [a]).working, 0);
             const waiting = agents.some((a) => statusCounts(a.clones ?? [a]).waiting > 0);
+            // One waiting agent: say what for ("Engineer: Waiting for your approval: run commands"); several: "N agents waiting".
+            const railWords = projectRailStatus([...agents, ...state.clones.filter((c) => c.projectId === p.id)], working, waiting);
             return (
               <Fragment key={p.id}>
-                <button className="nav" {...rail(p.name, working ? `${working} agent${working === 1 ? '' : 's'} working` : waiting ? 'Waiting for you' : 'Idle')} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                <button className="nav" {...rail(p.name, railWords)} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
                   <span className="letter" data-letter={initial(p.name)} aria-hidden />
                   <span className="dot" data-state={working ? 'working' : waiting ? 'waiting' : 'idle'} aria-hidden />
                   <span className="clip project">{p.name}</span>
@@ -110,7 +113,7 @@ export function App() {
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
             return (
-              <button key={a.id} className="nav" {...rail(a.name, a.status === 'running' ? 'Working' : a.status === 'waiting-for-approval' ? 'Waiting for you' : 'Idle')} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+              <button key={a.id} className="nav" {...rail(a.name, soloRailStatus(a))} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
                 <span className="letter" data-letter={initial(a.name)} aria-hidden />
                 <span className="dot" data-state={a.status === 'running' ? 'working' : a.status === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{a.name}</span>

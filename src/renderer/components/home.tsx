@@ -111,7 +111,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
                   <span className="dot" data-state={a.state} aria-hidden />
                   <span className="clip">{a.name}</span>
                   <small className="clip">{a.place}</small>
-                  <span className="status-text" data-state={a.state}>{a.words ?? (a.state === 'working' ? 'Working' : 'Needs you')}</span>
+                  <span className="status-text clip" data-state={a.state} title={a.title}>{a.words ?? (a.state === 'working' ? 'Working' : 'Needs you')}</span>
                 </button>
               </li>
             ))}
