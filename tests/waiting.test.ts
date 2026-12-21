@@ -103,25 +103,25 @@ describe('why an agent is waiting', () => {
     const queued = { calleeName: 'Bob', queued: true, group: false };
     expect(waitReason('a', [perm, question], [reply])?.cause).toBe('question');
     expect(waitReason('a', [perm], [reply, queued])?.cause).toBe('approval');
-    expect(waitReason('a', [], [queued, reply])?.cause).toBe('agent-reply');
+    expect(waitReason('a', [], [queued, reply])?.cause).toBe('call_reply');
     expect(waitReason('a', [], [queued])).toEqual({ cause: 'queued', short: 'Queued: agent busy', text: expect.stringContaining('busy') });
     expect(waitReason('a', [], [{ ...queued, group: true }])?.short).toBe('Queued: all clones busy');
   });
 
-  it('agent-reply while the callee works, cleared when the reply arrives', async () => {
+  it('call_reply while the callee works, cleared when the reply arrives', async () => {
     const t = await world();
     const { finished } = t.app.startRun(t.ids.asker!, 'go');
-    await vi.waitFor(() => expect(t.wait('asker')).toEqual({ cause: 'agent-reply', short: 'Reply from callee', text: 'Waiting for callee to reply' }));
+    await vi.waitFor(() => expect(t.wait('asker')).toEqual({ cause: 'call_reply', short: 'Reply from callee', text: 'Waiting for callee to reply' }));
     expect(t.wait('callee')).toBeUndefined();
     t.release();
     expect((await finished).output).toContain('the reply');
     expect(t.wait('asker')).toBeUndefined();
   });
 
-  it('agent-reply is cleared when the caller is stopped', async () => {
+  it('call_reply is cleared when the caller is stopped', async () => {
     const t = await world();
     const { finished } = t.app.startRun(t.ids.asker!, 'go');
-    await vi.waitFor(() => expect(t.wait('asker')?.cause).toBe('agent-reply'));
+    await vi.waitFor(() => expect(t.wait('asker')?.cause).toBe('call_reply'));
     await t.app.cancelRun(t.ids.asker!);
     await finished.catch(() => {});
     await vi.waitFor(() => expect(t.wait('asker')).toBeUndefined());
@@ -140,6 +140,15 @@ describe('why an agent is waiting', () => {
     await t.app.cancelRun(t.ids.asker!);
     await t.app.cancelRun(t.ids.callee!);
     await vi.waitFor(() => expect(t.wait('asker')).toBeUndefined());
+  });
+
+  it('access, paused, and each clone has its own reason', () => {
+    const req = (id: string, instanceId: string, missing: string[]) => ({ id, kind: 'permission' as const, projectId: 'p', instanceId, runId: 'r', summary: '', reason: '', payload: { missing }, status: 'pending' as const, createdAt: 1, resolvedAt: null });
+    expect(waitReason('a', [req('1', 'a', ['read_extra'])], [])).toMatchObject({ cause: 'access', short: 'Approval: folder access' });
+    expect(waitReason('a', [], [], 'paused')).toMatchObject({ cause: 'paused', short: 'Paused' });
+    expect(waitReason('a', [], [], 'idle')).toBeUndefined();
+    expect(waitReason('a', [req('1', 'clone2', ['network'])], [{ calleeName: 'Bob', queued: false, group: false }])?.cause).toBe('call_reply');
+    expect(waitReason('clone2', [req('1', 'clone2', ['network'])], [])?.cause).toBe('approval');
   });
 
   it('agent-written text is shortened and has no newlines or markup characters', () => {

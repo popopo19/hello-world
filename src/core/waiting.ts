@@ -31,6 +31,7 @@ function approvalReason(r: ApprovalRequest): WaitReason {
     case 'merge': return reason('merge', 'Approval: merge', 'Waiting for your approval to merge');
     default: {
       const what = capabilities(r);
+      if (what.includes('read extra')) return reason('access', 'Approval: folder access', 'Waiting for your approval to open a folder or file outside its own');
       return what.length ? reason('approval', `Approval: ${what[0]}`, `Waiting for your approval: ${what.join(', ')}`) : reason('approval', 'Approval', 'Waiting for your approval');
     }
   }
@@ -40,7 +41,7 @@ function approvalReason(r: ApprovalRequest): WaitReason {
  * Why this agent is waiting, from live in-memory state only (nothing is stored). Priority: question, then approvals (oldest first), then
  * waiting for another agent's reply, then queued. A request with no run (a background task) is not the agent waiting.
  */
-export function waitReason(agentId: string, approvals: ApprovalRequest[], asks: AskWait[]): WaitReason | undefined {
+export function waitReason(agentId: string, approvals: ApprovalRequest[], asks: AskWait[], status?: string): WaitReason | undefined {
   const mine = approvals.filter((a) => a.instanceId === agentId && a.runId !== null).sort((a, b) => a.createdAt - b.createdAt);
   const q = mine.find((a) => a.kind === 'question');
   if (q) return approvalReason(q);
@@ -48,12 +49,17 @@ export function waitReason(agentId: string, approvals: ApprovalRequest[], asks: 
   const running = asks.find((a) => !a.queued);
   if (running) {
     const who = plain(running.calleeName, 30) || 'another agent';
-    return reason('agent-reply', `Reply from ${who}`, `Waiting for ${who} to reply`);
+    return reason('call_reply', `Reply from ${who}`, `Waiting for ${who} to reply`);
   }
   const queued = asks.find((a) => a.queued);
   if (queued) return queued.group ? reason('queued', 'Queued: all clones busy', 'Queued: every clone of that agent is busy, so this waits for one') : reason('queued', 'Queued: agent busy', 'Queued: that agent is busy, so this waits until it is free');
+  if (status === 'paused') return reason('paused', 'Paused', 'Paused: waiting for you to continue it');
   return undefined;
 }
 
-type Source = { approvals: { list(): ApprovalRequest[] }; calls: { asksOf(agentId: string): AskWait[] } };
-export const waitingFor = (app: Source, agentId: string): WaitReason | undefined => waitReason(agentId, app.approvals.list(), app.calls.asksOf(agentId));
+type Source = { approvals: { list(): ApprovalRequest[] }; calls: { asksOf(agentId: string): AskWait[] }; store?: { getInstance(id: string): { status: string } } };
+export const waitingFor = (app: Source, agentId: string): WaitReason | undefined => {
+  let status: string | undefined;
+  try { status = app.store?.getInstance(agentId).status; } catch { /* agent gone */ }
+  return waitReason(agentId, app.approvals.list(), app.calls.asksOf(agentId), status);
+};

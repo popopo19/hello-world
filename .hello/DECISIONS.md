@@ -612,3 +612,6 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - Priority: question > approvals (oldest first; permission, interrupt, budget, communication, merge) > agent-reply > queued.
 - The text is built by the app. A permission names the capability from app data (e.g. "run commands"), never the command or the agent's summary; with no capability it says "Waiting for your approval". Agent or user set names (callee names) are untrusted: control characters, newlines and markup characters (`<>` backtick `*_[]()#|\!&"`) are removed and the name is cut to 30 chars.
 - Queued is shown on the CALLER of an ask_agent call (it is blocked), not on the busy callee and not for assign_task (the caller carries on).
+
+## Waiting reason: causes aligned with the shared interface (2026-12-21, Engineer)
+- `agent-reply` is renamed `call_reply`. New causes: `access` (a permission request whose missing capability is `read_extra`, i.e. request_access or an outside path) and `paused` (instance status `paused`, shown only when nothing else explains the wait). Existing `interrupt`, `budget`, `communication`, `merge` stay as extra causes.

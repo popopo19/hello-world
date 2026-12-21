@@ -132,7 +132,7 @@ export interface AgentInstance {
   /** Why the agent is waiting. Absent = not waiting. */
   waiting?: WaitReason;
 }
-export type WaitCause = 'approval' | 'question' | 'agent-reply' | 'interrupt' | 'queued' | 'budget' | 'communication' | 'merge';
+export type WaitCause = 'approval' | 'question' | 'call_reply' | 'access' | 'paused' | 'interrupt' | 'queued' | 'budget' | 'communication' | 'merge';
 /** Why an agent is waiting. Built only from app data; any agent-written text is shortened, plain text. Absent = not waiting. */
 export interface WaitReason { cause: WaitCause; /** list text, max 40 chars */ short: string; /** hover/header text, max 140 chars */ text: string }
 export interface GroupStatus { total: number; working: number; waiting: number; idle: number }
