@@ -8,7 +8,7 @@ import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls, type CloneApi } from './calls';
 import { cloneInfo, cloneOne, deleteClone, removalBlockers, type CloneInfo } from './clone-actions';
-import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount } from './clones';
+import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount, groupNames, isValidCloneCount, refuseTakenNames } from './clones';
 import { mergeNumberedAgents, planCloneMerge, applyProposal, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
 import { DOC_FILE, DocFile } from './context/doc-file';
@@ -408,7 +408,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.store.getRealProject(projectId);
     this.refuseIfTeamDeleting(projectId);
     this.store.requireTemplate(templateId);
-    if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
+    refuseTakenNames(this.store, projectId, this.targetTeam(projectId, where), groupNames(name, isValidCloneCount(clones) ? clones : 1));
     const place = await this.placeAgent(projectId, where);
     let head: AgentInstance;
     try {
@@ -431,7 +431,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.refuseIfTeamDeleting(projectId);
     const { id: _id, ...config } = member;
     const name = config.name;
-    if (this.store.hasInstanceNamed(projectId, name)) throw new Error(`This project already has an agent named "${name}".`);
+    refuseTakenNames(this.store, projectId, this.targetTeam(projectId, where), [name]);
     const place = await this.placeAgent(projectId, where);
     try {
       const tree = await this.workspaces.create(place.view, name);
@@ -445,20 +445,27 @@ export class Orchestrator extends EventEmitter<Events> {
     } finally { place.release?.(); }
   }
 
-  /** Adds a team's agents, except any whose name the project already uses. */
+  /** The team a new agent placed at `where` would belong to (null: none). Matches placeAgent. */
+  private targetTeam(projectId: string, where?: AgentPlace): string | null {
+    return where?.teamId === null ? null : where?.teamId ?? this.store.defaultTeamId(projectId);
+  }
+
+  /** Adds a starter pack's agents, except any whose name the target team already uses. */
   async addTeam(projectId: string, teamId: string, where?: AgentPlace): Promise<AgentInstance[]> {
     const team = this.teams.list().find((t) => t.id === teamId);
     if (!team) throw new Error('That starter pack no longer exists.');
     const added: AgentInstance[] = [];
-    for (const m of team.members) {
-      const taken = this.store.listInstances().some((i) => i.projectId === projectId && i.name.toLowerCase() === m.name.toLowerCase());
-      if (taken) continue;
+    const target = this.targetTeam(projectId, where);
+    const missing = team.members.filter((m) => !this.store.hasInstanceNamed(projectId, target, m.name));
+    // Every name, clones included, is checked before the first worktree, so a clash never leaves part of the pack behind.
+    for (const m of missing) refuseTakenNames(this.store, projectId, target, groupNames(m.name, m.clones ?? 1));
+    for (const m of missing) {
       const { clones, ...member } = m;
       const head = await this.addAgentFromConfig(projectId, member, where);
       if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
       added.push(this.store.getInstance(head.id));
     }
-    if (!added.length) throw new Error(`This project already has every agent in the starter pack ${team.name}.`);
+    if (!added.length) throw new Error(`This team already has every agent in the starter pack ${team.name}.`);
     return added;
   }
 
@@ -542,6 +549,8 @@ export class Orchestrator extends EventEmitter<Events> {
     if (inst.cloneOf) throw new Error(`${inst.name} is a clone: move the whole group from its head.`);
     const clones = listGroup(req.instanceId).slice(1);
     this.refuseIfRunning([req.instanceId, ...clones.map((c) => c.id)], 'moving it');
+    // Before the loss question, so the user is never asked to confirm a move that would then be refused.
+    this.store.refuseNameInTeam(req.instanceId, req.teamId);
     if (clones.length && req.confirmLoss !== true) {
       const loss = await this.cloneLoss(clones);
       if (loss.ahead || loss.dirty) throw new MoveNeedsConfirmation(`${inst.name}'s clones`, loss);

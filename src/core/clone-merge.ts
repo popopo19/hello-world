@@ -52,9 +52,10 @@ export function planCloneMerge(db: Db): MergePlan {
     `SELECT id, project_id, team_id, name, status, template_id, overrides, repo_path, repo_default_branch FROM agent_instances
      WHERE deleted_at IS NULL AND folder_kind IS NULL AND clone_of IS NULL ORDER BY created_at, id`,
   ).all() as Row[];
-  const live2 = db.prepare(`SELECT id, project_id, name FROM agent_instances WHERE deleted_at IS NULL`).all() as { id: string; project_id: string; name: string }[];
-  const live = live2;
-  const taken = new Set(live.map((r) => `${r.project_id}\u0000${r.name}`));
+  const live = db.prepare(`SELECT id, project_id, team_id, name FROM agent_instances WHERE deleted_at IS NULL`).all() as Pick<Row, 'id' | 'project_id' | 'team_id' | 'name'>[];
+  // Names are unique within one team (no team: the project's floating agents), compared ignoring case.
+  const spot = (r: Pick<Row, 'project_id' | 'team_id'>, name: string) => `${r.project_id}\u0000${r.team_id ?? ''}\u0000${name.toLowerCase()}`;
+  const taken = new Set(live.map((r) => spot(r, r.name)));
 
   const groups = new Map<string, { base: string; list: { row: Row; n: number }[] }>();
   for (const row of rows) {
@@ -87,15 +88,16 @@ export function planCloneMerge(db: Db): MergePlan {
       plan.skipped.push({ ...base, reason: 'settings-differ', differing: d, detail: `Not merged: ${g.base} agents differ in ${d.join(', ')}.` });
       continue;
     }
-    if (taken.has(`${first.project_id}\u0000${g.base}`)) {
-      plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent in the project is already named "${g.base}".` });
+    const where = first.team_id ? 'in the team' : 'without a team';
+    if (taken.has(spot(first, g.base))) {
+      plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent ${where} is already named "${g.base}".` });
       continue;
     }
     // Renumber to 1..n in order (names are by position, see Store.syncGroup). A new name must not belong to an agent outside the group.
     const memberIds = new Set(list.map((x) => x.row.id));
-    const clash = live2.find((r) => !memberIds.has(r.id) && r.project_id === first.project_id && list.some((_, i) => i > 0 && r.name === `${g.base} ${i + 1}`));
+    const clash = live.find((r) => !memberIds.has(r.id) && list.some((_, i) => i > 0 && spot(r, r.name) === spot(first, `${g.base} ${i + 1}`)));
     if (clash) {
-      plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent in the project is already named "${clash.name}".` });
+      plan.skipped.push({ ...base, reason: 'name-taken', differing: [], detail: `Not merged: another agent ${where} is already named "${clash.name}".` });
       continue;
     }
     const members: MergeMember[] = list.map((x, i) => ({ id: x.row.id, name: i === 0 ? g.base : `${g.base} ${i + 1}`, cloneIndex: i + 1 }));

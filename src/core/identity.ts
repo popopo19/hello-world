@@ -69,7 +69,9 @@ export class AgentIdentities {
     const renamed = config.name !== before.name;
     if (renamed) {
       const clash = this.store.nameClash(agentId, config.name);
-      if (clash) throw new Error(`Another agent in this project is already called ${clash}.`);
+      const { folderKind, teamId } = this.store.getInstance(agentId);
+      const where = folderKind ? 'in this project' : teamId ? 'in this team' : 'without a team';
+      if (clash) throw new Error(`Another agent ${where} is already called ${clash}.`);
     }
     this.store.setInstanceConfig(agentId, config);
     if (renamed) this.store.renameGroup(this.store.headIdOf(agentId), config.name);

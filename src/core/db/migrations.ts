@@ -356,4 +356,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE agent_instances ADD COLUMN clone_of TEXT;
   ALTER TABLE agent_instances ADD COLUMN clone_index INTEGER NOT NULL DEFAULT 1;
   `,
+  // Agent names are unique within one team, not the whole project (agents without a team form one group per project).
+  `
+  DROP INDEX IF EXISTS instance_name;
+  CREATE UNIQUE INDEX instance_name ON agent_instances(project_id, COALESCE(team_id, ''), name) WHERE deleted_at IS NULL;
+  `,
 ];

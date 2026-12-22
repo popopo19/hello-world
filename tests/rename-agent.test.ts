@@ -38,7 +38,7 @@ describe('renaming an agent in the Identity tab', () => {
   it('refuses a name another agent in the project already has', async () => {
     const s = await world();
     const other = await s.app.addAgent(s.project.id, s.t.id, 'Editor');
-    expect(() => s.rename(s.agent.id, 'Editor')).toThrow('Another agent in this project is already called Editor.');
+    expect(() => s.rename(s.agent.id, 'Editor')).toThrow('Another agent in this team is already called Editor.');
     expect(() => s.rename(s.agent.id, 'editor')).toThrow(/already called Editor/);
     expect(s.app.store.getInstance(s.agent.id).name).toBe('Worker');
     expect(other.name).toBe('Editor');
@@ -48,7 +48,7 @@ describe('renaming an agent in the Identity tab', () => {
     const s = await world();
     await s.app.addAgent(s.project.id, s.t.id, 'Writer 2');
     await setCloneCount(s.agent.id, 2);
-    expect(() => s.rename(s.agent.id, 'Writer')).toThrow('Another agent in this project is already called Writer 2.');
+    expect(() => s.rename(s.agent.id, 'Writer')).toThrow('Another agent in this team is already called Writer 2.');
     expect(names(s.agent.id)).toEqual(['Worker', 'Worker 2']);
     expect(s.app.identities.get(s.agent.id).config.name).toBe('Worker');
   });
