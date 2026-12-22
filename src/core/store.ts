@@ -253,7 +253,21 @@ export class Store {
       this.syncGroup(headId);
     })();
   }
-  /** The name another agent (outside the group of `agentId`) already uses in the same project or the standalone list, compared ignoring case; else null.
+  /** The first name an agent of this team (null: the project's agents without a team) uses that is one of `names`, ignoring case; else null. */
+  takenName(projectId: string, teamId: string | null, names: string[], except: ReadonlySet<string> = new Set()): string | null {
+    const wanted = new Set(names.map((n) => n.toLowerCase()));
+    return this.all('SELECT id, name FROM agent_instances WHERE project_id = ? AND team_id IS ? AND deleted_at IS NULL AND folder_kind IS NULL', projectId, teamId)
+      .find((r) => !except.has(r.id) && wanted.has(String(r.name).toLowerCase()))?.name ?? null;
+  }
+  /** Throws if moving this agent (with its clone group) to `teamId` would put two agents of one name in that team. */
+  refuseNameInTeam(agentId: string, teamId: string | null): void {
+    const group = this.groupIds(this.headIdOf(agentId));
+    const hit = this.takenName(this.getInstance(agentId).projectId, teamId, group.map((id) => this.getInstance(id).name), new Set(group));
+    if (hit === null) return;
+    const where = teamId === null ? 'The project already has an agent without a team' : `Team ${this.one('SELECT name FROM org_teams WHERE id = ?', teamId)!.name} already has an agent`;
+    throw new Error(`${where} named ${hit}. Rename one of them first.`);
+  }
+  /** The name another agent (outside the group of `agentId`) already uses in the same team or the standalone list, compared ignoring case; else null.
    *  `base` is the proposed head name; clone names ("<base> N") are checked too. */
   nameClash(agentId: string, base: string): string | null {
     const head = this.headIdOf(agentId);
@@ -261,7 +275,7 @@ export class Store {
     const me = this.getInstance(head);
     const mine = new Set(group);
     const wanted = new Set(group.map((id, n) => (id === head ? base : cloneName({ name: base }, this.getInstance(id).cloneIndex ?? n + 1, group.length)).toLowerCase()));
-    const pool = me.folderKind ? this.listStandalone() : this.listInstances().filter((i) => i.projectId === me.projectId);
+    const pool = me.folderKind ? this.listStandalone() : this.listInstances().filter((i) => i.projectId === me.projectId && i.teamId === me.teamId);
     return pool.find((i) => !mine.has(i.id) && wanted.has(i.name.toLowerCase()))?.name ?? null;
   }
   private writeConfig(instanceId: string, parsed: TemplateConfig): void {
@@ -365,8 +379,8 @@ export class Store {
   hasStandaloneNamed(name: string): boolean {
     return this.listStandalone().some((i) => i.name.toLowerCase() === name.toLowerCase());
   }
-  hasInstanceNamed(projectId: string, name: string): boolean {
-    return !!this.one('SELECT 1 FROM agent_instances WHERE project_id = ? AND name = ? AND deleted_at IS NULL', projectId, name);
+  hasInstanceNamed(projectId: string, teamId: string | null, name: string): boolean {
+    return this.takenName(projectId, teamId, [name]) !== null;
   }
   setInstanceStatus(id: string, status: InstanceStatus): void {
     this.exec('UPDATE agent_instances SET status = ? WHERE id = ?', status, id);

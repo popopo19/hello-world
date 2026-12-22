@@ -350,6 +350,7 @@ export class OrgTeams {
       folder = held.folder;
       branch = repo.defaultBranch;
     }
+    this.store.refuseNameInTeam(instanceId, teamId);
     const loss = await this.previewMoveAgent(instanceId);
     if ((loss.ahead || loss.dirty) && opts.confirmLoss !== true) throw new MoveNeedsConfirmation(inst.name, loss);
     if (this.deps.relocate) {

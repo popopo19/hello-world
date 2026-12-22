@@ -22,6 +22,18 @@ export function cloneName(head: Pick<Agent, 'name'>, index: number, total: numbe
   return total > 1 ? `${head.name} ${index}` : head.name;
 }
 
+/** Every name a new group of `n` writes: the head keeps the bare name, clones get "<name> <index>". */
+export function groupNames(name: string, n: number): string[] {
+  return [name, ...Array.from({ length: n - 1 }, (_, i) => cloneName({ name }, i + 2, n))];
+}
+
+/** Throws if the team (null: agents without a team) already uses one of `names`. Call before creating any worktree. */
+export function refuseTakenNames(store: Store, projectId: string, teamId: string | null, names: string[], except?: ReadonlySet<string>): void {
+  const hit = store.takenName(projectId, teamId, names, except);
+  if (hit === null) return;
+  throw new Error(teamId === null ? `The project already has an agent without a team named "${hit}".` : `This team already has an agent named "${hit}".`);
+}
+
 /** What the functions below work with. The orchestrator calls initClones once; tests call it with their own store. */
 export interface ClonesContext {
   store: Store;
@@ -91,6 +103,8 @@ export async function setCloneCount(headId: string, n: number): Promise<void> {
   if (n > group.length) {
     // Names are by position (Store.syncGroup); the stored index only has to be unique, so continue after the highest one.
     const start = Math.max(0, ...group.map((a) => a.cloneIndex ?? 1)) + 1;
+    const added = Array.from({ length: n - group.length }, (_, i) => cloneName(head, start + i, n));
+    refuseTakenNames(store, head.projectId, head.teamId ?? null, added, new Set(group.map((a) => a.id)));
     for (let index = start, left = n - group.length; left > 0; index++, left--) {
       const view = store.repoFor(head);
       const tree = await workspaces.create(view, cloneName(head, index, n));
