@@ -861,7 +861,7 @@ export class Orchestrator extends EventEmitter<Events> {
   worktreeReadScope(agentId: string): string[] {
     const reader = this.store.getInstance(agentId);
     const agents = this.store.listInstances().filter((a) => a.projectId === reader.projectId)
-      .map((a) => ({ ...a, shown: this.calls.displayName(a.id) }));
+      .map((a) => ({ ...a, shown: this.calls.rawName(a.id) }));
     const teams = agents.length ? this.orgTeams.list(reader.projectId) : [];
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
     const teamPath = (id: string): string => {
