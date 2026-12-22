@@ -24,8 +24,9 @@ export function Calls({ project }: { project: Project }) {
                   <td data-over={a.tokens > a.maxTokens || undefined}>{count(a.tokens)} of {count(a.maxTokens)}</td>
                 </tr>
               ))}
-              {data.pairs.map((p) => (
-                <tr key={p.names.join()} className="pair-row"><td>{p.names.join(' and ')}</td><td>{count(p.messages)}</td><td>{count(p.tokens)}</td></tr>
+              {data.pairs.map((p, i) => (
+                // A pair carries no ids and names can repeat across teams, so the position is part of the key.
+                <tr key={`${i}:${p.names.join()}`}className="pair-row"><td>{p.names.join(' and ')}</td><td>{count(p.messages)}</td><td>{count(p.tokens)}</td></tr>
               ))}
             </tbody>
           </table>

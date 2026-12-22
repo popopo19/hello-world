@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { AppState } from '../shared/api';
 import type { StandaloneAgent } from '../shared/types';
 import { statusCounts } from '../shared/groups';
+import { labeller } from '../shared/agent-label';
 import { api, onEvent } from './client';
 import { Dashboard } from './components/dashboard';
 import { Home } from './components/home';
@@ -96,7 +97,8 @@ export function App() {
             const working = agents.reduce((n, a) => n + statusCounts(a.clones ?? [a]).working, 0);
             const waiting = agents.some((a) => statusCounts(a.clones ?? [a]).waiting > 0);
             // One waiting agent: say what for ("Engineer: Waiting for your approval: run commands"); several: "N agents waiting".
-            const railWords = projectRailStatus([...agents, ...state.clones.filter((c) => c.projectId === p.id)], working, waiting);
+            const label = labeller(state);
+            const railWords = projectRailStatus([...agents, ...state.clones.filter((c) => c.projectId === p.id)].map((a) => ({ ...a, name: label(a.id, a.name) })), working, waiting);
             return (
               <Fragment key={p.id}>
                 <button className="nav" {...rail(p.name, railWords)} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>

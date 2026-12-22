@@ -1,4 +1,5 @@
 import type { AppState } from '../shared/api';
+import { labeller } from '../shared/agent-label';
 import { groupCount, groupState, statusCounts } from '../shared/groups';
 import { groupStatusText, groupStatusTitle, statusText, statusTitle } from './labels';
 import type { InstanceStatus, StandaloneAgent, UsageRow } from '../shared/types';
@@ -33,6 +34,7 @@ export function localDay(d: Date): string {
 export function overview(state: AppState, standalone: StandaloneAgent[], usage: UsageRow[], today: string): Overview {
   const agentsUp: AgentUp[] = [];
   const projects = new Map<string, RunningProject>();
+  const label = labeller(state);
   for (const a of state.agents) {
     // A group of clones is one row, "Engineer (1/4)"; project counts count every member.
     const g = a.groupStatus ?? statusCounts([a]);
@@ -43,7 +45,8 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
     const members = (a.clones ?? [a]).map((c) => state.agents.find((x) => x.id === c.id) ?? state.clones.find((x) => x.id === c.id) ?? a);
     const words = count ? groupStatusText(a, members) : a.waiting ? statusText(a) : undefined;
     const title = count ? groupStatusTitle(a, members) : statusTitle(a);
-    agentsUp.push({ id: a.id, name: count ? `${a.name} ${count}` : a.name, state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
+    const name = label(a.id, a.name);
+    agentsUp.push({ id: a.id, name: count ? `${name} ${count}` : name,state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
     if (project) {
       const r = projects.get(project.id) ?? { id: project.id, name: project.name, working: 0, waiting: 0 };
       r.working += g.working;

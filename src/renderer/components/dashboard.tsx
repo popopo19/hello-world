@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { groupCount, groupState, groupWords } from '../../shared/groups';
+import { labeller, packNames } from '../../shared/agent-label';
 import { CloneSettings } from './clones-field';
 import type { AgentWhere, AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project } from '../../shared/types';
@@ -28,6 +29,7 @@ const isView = (s?: string): s is View => s !== undefined && s in VIEWS;
 
 export function Dashboard({ project, state, focus, openLibrary, yolo }: { project: Project; state: AppState; focus?: string; openLibrary: () => void; yolo: boolean }) {
   const agents = state.agents.filter((a) => a.projectId === project.id);
+  const label = labeller(state);
   const reorder = useReorder(project.id, agents);
   const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
   const [adding, setAdding] = useState(false);
@@ -118,7 +120,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           <h1 className="clip" title={project.name}>{project.name}</h1>
           <small className="clip" title={project.repoPath}>{project.repoPath}</small>
           <YoloSwitch project={project} on={yolo} />
-          <CloneMergeNotice projectId={project.id} />
+          <CloneMergeNotice projectId={project.id} label={label} />
         </div>
         <div className="project-col-body">
         <div className="agents-head"><div className="side-head">Agents</div></div>
@@ -127,9 +129,9 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           {noTeamAgents.length > 0 && <><div className="team-row no-team" style={{ paddingLeft: 10 }}><small>No team</small></div>{group(null, 1)}</>}
         </div> : reorder.items.map((a) => row(a))}
         <ReorderStatus r={reorder} />
-        {removingOne && <RemoveClone clone={removingOne} onClose={() => setRemovingOne(null)} />}
-        {removing && <RemoveAgent agent={removing} onClose={() => setRemoving(null)} />}
-        {movingAgent && <MoveAgent agent={movingAgent} teams={teams} onClose={() => setMovingAgent(null)} />}
+        {removingOne && <RemoveClone clone={{ id: removingOne.id, name: label(removingOne.id, removingOne.name) }} onClose={() => setRemovingOne(null)} />}
+        {removing && <RemoveAgent agent={removing} name={label(removing.id, removing.name)} onClose={() => setRemoving(null)} />}
+        {movingAgent && <MoveAgent agent={movingAgent} name={label(movingAgent.id, movingAgent.name)} teams={teams} onClose={() => setMovingAgent(null)} />}
         <button className="nav quiet" onClick={() => { setAddOpts({}); setAdding(true); }}>+ Add agent/team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
@@ -252,6 +254,7 @@ function usePlace(projectId: string, initial?: string) {
   const valid = choice === '' || (choice !== null && list.some((x) => x.team.id === choice));
   const sel = valid ? choice! : list[0]?.team.id ?? '';
   const floating = sel === '';
+  const teamId = floating ? null : sel; // the chosen team, known before a floating agent's folder is picked
   const repo = pick?.kind === 'repo' ? pick.repo : null;
   const where: AgentWhere | null = teams === null ? null : floating ? (repo ? { teamId: null, repoPath: repo.path } : null) : { teamId: sel };
   const field = (
@@ -267,7 +270,7 @@ function usePlace(projectId: string, initial?: string) {
       {floating && <small className="hint">A floating agent needs its own git folder, not shared with a team or another agent.</small>}
     </>
   );
-  return { where, field };
+  return { where, teamId, field };
 }
 
 function AddAgent(props: AddProps) {
@@ -310,10 +313,10 @@ function AddTeam(props: AddProps) {
   const team = teams.find((t) => t.id === teamId) ?? teams[0];
   const { busy, act } = useAction();
   const place = usePlace(props.project.id, props.teamId);
-  const taken =new Set(props.state.agents.filter((a) => a.projectId === props.project.id).map((a) => a.name.toLowerCase()));
-  const names = (there: boolean) => (team?.members ?? []).filter((m) => taken.has(m.name.toLowerCase()) === there).map((m) => m.name).join(', ');
-  const fresh = names(false);
-  const already = names(true);
+  const names = packNames(team?.members ?? [], [...props.state.agents, ...props.state.clones], props.project.id, place.teamId);
+  const fresh = names.fresh.join(', ');
+  const already = names.already.join(', ');
+  const there = place.teamId ? 'in this team' : 'without a team';
   return (
     <>
       {!team ? <>
@@ -326,8 +329,8 @@ function AddTeam(props: AddProps) {
               {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? 'This project already has every agent in this starter pack.' : 'This starter pack has no agents.'}
-            {fresh && already && ` Already in this project: ${already}.`}</p>
+          <p className="hint">{fresh ? `Adds ${fresh}.` : team.members.length ? `Every agent in this starter pack is already ${there}.` : 'This starter pack has no agents.'}
+            {fresh && already && ` Already ${there}: ${already}.`}</p>
           {place.field}
           <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !fresh || !place.where}>Add starter pack</button></div>
         </form>
@@ -354,7 +357,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
         </div>
         <div className="row"><small className="clip"><code>{agent.branch}</code>{`, ${template.name}, ${template.model}`}{agent.teamId ? `, team ${teams.find((t) => t.id === agent.teamId)?.name ?? ''}` : ', floating'}</small>
           <button disabled={agent.status !== 'idle'} title={agent.status === 'idle' ? undefined : 'Stop this agent before moving it'} onClick={() => setMoving(true)}>Move agent…</button></div>
-        {moving && <MoveAgent agent={agent} teams={teams} onClose={() => setMoving(false)} />}
+        {moving && <MoveAgent agent={agent} name={labeller(state)(agent.id, agent.name)} teams={teams} onClose={() => setMoving(false)} />}
         <div className="tabs" role="tablist">
           {(['activity', 'changes', 'memory', 'identity'] as const).map((t) => (
             <button key={t} role="tab" aria-selected={t === tab} onClick={() => setTab(t)}><Icon name={t} />{t[0]!.toUpperCase() + t.slice(1)}</button>
@@ -368,7 +371,7 @@ function AgentPane({ agent, project, state }: { agent: AgentInstance; project: P
       </div>
       {tab === 'changes' && <Changes key={agent.status === 'idle' ? 'idle' : 'busy'} agent={agent} project={project} />}
       {tab === 'memory' && <MemoryTab agent={agent} />}
-      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<><CloneSettings agent={agent} head={head} /><RemoveSection agent={agent} /></>} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<><CloneSettings agent={agent} head={head} /><RemoveSection agent={agent} name={labeller(state)(agent.id, agent.name)} /></>} />}
     </section>
   );
 }
@@ -414,14 +417,14 @@ const lineKind = (l: string) =>
   /^(diff |index |\+\+\+ |--- |new file|deleted file)/.test(l) ? 'meta' : l.startsWith('@@') ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : undefined;
 
 /** Shown at the end of the Identity tab: the one thing the old Permissions tab held that is not a setting. */
-function RemoveSection({ agent }: { agent: AgentInstance }) {
+function RemoveSection({ agent, name }: { agent: AgentInstance; name: string }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <section aria-label="Remove from project">
       <h3>Remove from project</h3>
       <p className="hint">Deletes this agent's working copy. Its branch is kept.</p>
       <button type="button" className="danger" disabled={agent.status !== 'idle'} onClick={() => setConfirming(true)}>Remove agent…</button>
-      {confirming && <RemoveAgent agent={agent} onClose={() => setConfirming(false)} />}
+      {confirming && <RemoveAgent agent={agent} name={name} onClose={() => setConfirming(false)} />}
     </section>
   );
 }
@@ -448,7 +451,7 @@ function RemoveClone({ clone, onClose }: { clone: { id: string; name: string }; 
   );
 }
 
-function RemoveAgent({ agent, onClose }: { agent: AgentInstance; onClose: () => void }) {
+function RemoveAgent({ agent, name, onClose }: { agent: AgentInstance; name: string; onClose: () => void }) {
   const { busy, act } = useAction();
   const [uncommitted, setUncommitted] = useState<string | null>(null);
   const [info, setInfo] = useState<CloneInfoView | null | undefined>(undefined);
@@ -457,7 +460,7 @@ function RemoveAgent({ agent, onClose }: { agent: AgentInstance; onClose: () => 
   const group = !!info?.isGroup && info.isHead;
   const blockers = group ? info!.groupBlockers : [];
   return (
-    <Dialog title={group ? `Delete group ${agent.name}?` : `Remove ${agent.name}?`} onClose={onClose}>
+    <Dialog title={group ? `Delete group ${name}?` : `Remove ${name}?`} onClose={onClose}>
       {group
         ? <p>This deletes the whole group: all {info!.groupCloneCount + 1} clones of {agent.name}. Each clone's working copy goes and the group leaves the project. Their branches are kept.</p>
         : <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>}

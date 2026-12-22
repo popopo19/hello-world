@@ -11,6 +11,13 @@ export function plain(s: unknown, max: number): string {
   const t = String(s ?? '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[<>`*[\]#|\\!"]/g, '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
+/** An agent's name cut to `max`, keeping a trailing " (Team)": that is what tells same-named agents apart. */
+function agentName(s: unknown, max: number): string {
+  const t = plain(s, 200);
+  const team = / \([^()]*(\([^()]*\))?[^()]*\)$/.exec(t)?.[0] ?? '';
+  if (t.length <= max || !team || team.length >= max - 4) return plain(t, max);
+  return `${plain(t.slice(0, -team.length), max - team.length)}${team}`;
+}
 const reason = (cause: WaitReason['cause'], short: string, text: string): WaitReason => ({ cause, short: plain(short, SHORT), text: plain(text, TEXT) });
 
 /** Capability names come from the app, but are still limited to plain words. */
@@ -23,7 +30,7 @@ function approvalReason(r: ApprovalRequest): WaitReason {
   switch (r.kind) {
     case 'question': return reason('question', 'Your answer', 'Waiting for your answer');
     case 'interrupt': {
-      const callee = plain(r.payload.callee, 30);
+      const callee = agentName(r.payload.callee, 50);
       return reason('interrupt', 'Approval: interrupt', callee ? `Waiting for your approval to interrupt ${callee}` : 'Waiting for your approval to interrupt another agent');
     }
     case 'budget': return reason('budget', 'Approval: budget', 'Waiting for your approval to go over the budget');
@@ -48,8 +55,8 @@ export function waitReason(agentId: string, approvals: ApprovalRequest[], asks: 
   if (mine.length) return approvalReason(mine[0]!);
   const running = asks.find((a) => !a.queued);
   if (running) {
-    const who = plain(running.calleeName, 30) || 'another agent';
-    return reason('call_reply', `Reply from ${who}`, `Waiting for ${who} to reply`);
+    const who = agentName(running.calleeName, 50) || 'another agent';
+    return reason('call_reply', `Reply from ${agentName(who, SHORT - 'Reply from '.length)}`, `Waiting for ${who} to reply`);
   }
   const queued = asks.find((a) => a.queued);
   if (queued) return queued.group ? reason('queued', 'Queued: all clones busy', 'Queued: every clone of that agent is busy, so this waits for one') : reason('queued', 'Queued: agent busy', 'Queued: that agent is busy, so this waits until it is free');

@@ -12,7 +12,7 @@ const solo = (id: string, status: InstanceStatus): StandaloneAgent =>
   ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0, overrides: { modes: {}, commands: [] }, templatePermissions: { modes: {}, commands: [] } });
 const row = (projectId: string, day: string, costUsd: number, standalone?: true): UsageRow =>
   ({ projectId, agentId: 'a', agent: 'a', day, model: 'm', inputTokens: 1, outputTokens: 1, cachedTokens: 0, costUsd, ...(standalone ? { standalone } : {}) });
-const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, agents, clones: [], approvals: [], overdue: [] });
+const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, orgTeams: [], agents, clones: [], approvals: [], overdue: [] });
 
 describe('home overview', () => {
   it('shows a group of clones as one row with its count, and counts every member in the project', () => {
@@ -20,6 +20,14 @@ describe('home overview', () => {
     const o = overview(state([project('p')], [head]), [], [], '2026-12-10');
     expect(o.agentsUp.map((a) => [a.name, a.state, a.words])).toEqual([['Engineer (1/4)', 'working', 'Working, 1 needs you']]);
     expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 1, waiting: 1 }]);
+  });
+
+  it('tells agents of the same name in different teams apart', () => {
+    const team = (id: string, name: string) => ({ id, name, projectId: 'p', parentTeamId: null }) as AppState['orgTeams'][number];
+    const engineer = (id: string, teamId: string): AgentInstance => ({ ...agent(id, 'p', 'running'), name: 'Engineer', teamId });
+    const head: AgentInstance = { ...engineer('b', 't2'), cloneCount: 4, groupStatus: { total: 4, working: 1, waiting: 0, idle: 3 } };
+    const o = overview({ ...state([project('p')], [engineer('a', 't1'), head]), orgTeams: [team('t1', 'Red'), team('t2', 'Blue')] }, [], [], 'd');
+    expect(o.agentsUp.map((a) => a.name)).toEqual(['Engineer (Blue) (1/4)', 'Engineer (Red)']);
   });
 
   it('is empty when nothing runs and nothing was used', () => {

@@ -448,7 +448,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Pick an <b>Agent</b> from your library, then give it a <b>Name in this project</b> (it defaults to the template's name).</li>
 <li>Pick the <b>Team</b> it joins (<i>No team</i> or one of the project's teams).</li>
-<li>A project cannot have two agents with the same name.</li>
+<li>Names are unique within a team (agents with <i>No team</i> count as one group), not across the project: two teams can each have a <b>Lead</b>. Where agents of several teams are listed together (Dashboard, approvals, notifications, usage, merge notices, move and delete dialogs), a repeated name is shown as <b>Lead (Frontend)</b> or <b>Lead (no team)</b>, with the team's path ("Web/Core") if team names repeat too. Agents address each other with <b>Team/Name</b> when a name fits more than one. Moving an agent into a team that already has its name is refused.</li>
 <li>The app creates the agent's own <b>branch</b> and its own <b>worktree</b> (its own copy of the code). Agents never share a worktree.</li>
 <li>The branch and worktree are made in the repository of the agent's <b>team</b> (a floating agent uses its own repository). Branches, merges, Changes and "update from main" all work against that repository and its default branch, so two teams with separate repositories can run agents side by side. A project with no team needs a team (or the agent's own repository) before an agent can be added.</li>
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
@@ -458,8 +458,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
-<li>Pick a <b>Starter pack</b>. The dialog says which agents it will add, and which names the project already has ("Already in this project: …").</li>
-<li>Members whose name is already used in the project are skipped. If nothing is left to add, <b>Add starter pack</b> is disabled.</li>
+<li>Pick a <b>Starter pack</b> and the team it goes to. The dialog says which agents it will add, and which names that team already has ("Already in this team: …").</li>
+<li>Members whose name is already used in that team are skipped, so one pack can be added to several teams. If nothing is left to add, <b>Add starter pack</b> is disabled.</li>
 <li>If you have no starter packs, the dialog offers <b>Open agent library</b> (starter packs are made there).</li>
 </ul>
 <h3>Starter packs, and how members are copied</h3>
@@ -500,7 +500,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-small" x="120" y="292" text-anchor="middle">members = independent copies</text>
 <rect class="f-box" x="280" y="250" width="200" height="60" rx="6"/>
 <text class="f-text" x="380" y="274" text-anchor="middle">Starter pack tab → Add</text>
-<text class="f-small" x="380" y="292" text-anchor="middle">skips names already used</text>
+<text class="f-small" x="380" y="292" text-anchor="middle">skips names the team has</text>
 <path class="f-line" d="M220,280 H280" marker-end="url(#ha-m2)"/>
 <path class="f-line" d="M480,280 H510 V160 H540" marker-end="url(#ha-m2)"/>
 <text class="f-small" x="20" y="130">Template copy into a pack:</text>
@@ -543,7 +543,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Saving</h3>
 <ul>
-<li><b>Renaming</b>: a new <b>Name</b> shows at once everywhere (agent list, side nav, Dashboard, headers, approvals, chat). If another agent in the project already has that name, Save is refused: "Another agent in this project is already called X." Branches and past audit entries keep the old name.</li>
+<li><b>Renaming</b>: a new <b>Name</b> shows at once everywhere (agent list, side nav, Dashboard, headers, approvals, chat). If another agent in the same team (or, for an agent with no team, another one without a team) already has that name, Save is refused. Branches and past audit entries keep the old name.</li>
 <li><b>Save</b> stores the change on this agent only, never in the library.</li>
 <li>Every agent is already its own independent copy, so there is no "first save" step and no link to the library to break.</li>
 <li>Changes take effect on the next run, <b>except permissions, which apply at once</b>, even while the agent works.</li>
@@ -582,7 +582,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li><b>Separate</b>: each clone has its own memory, its own branch, its own worktree and its own history. Clones never share a worktree.</li>
 <li><b>Shared</b>: one identity (name, description, instructions, runtime, model), the same settings and permissions, and the same <b>Extra read access</b>. Editing the group in the <a href="#ha-identity">Identity tab</a> applies to every clone.</li>
-<li><b>Renaming</b>: the name is shared, so saving a new name on the head or on any clone renames the group: the head gets the name, the clones "Name 2", "Name 3"... Refused if the name or any clone name is already used by another agent.</li>
+<li><b>Renaming</b>: the name is shared, so saving a new name on the head or on any clone renames the group: the head gets the name, the clones "Name 2", "Name 3"... Refused if the name or any clone name is already used by another agent in the same team.</li>
 <li><b>Starter packs</b>: each member of a starter pack has its own <b>Number of clones</b>, so adding the pack creates every agent already as a group.</li>
 <li>Click the row to <b>expand</b> it and see the clones; each one can be opened on its own.</li>
 <li>The (n/total) count shows wherever an agent's status appears.</li>

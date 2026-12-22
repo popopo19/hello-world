@@ -101,7 +101,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(21).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(22).fill('ask'));
     await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
     await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });
@@ -548,13 +548,13 @@ try {
     await button('+ Add agent/team').click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('tab', { name: 'Starter pack' }).click();
-    await dialog.getByText('Adds Lead. Already in this project: Helper, Implementer.').waitFor();
+    await dialog.getByText('Adds Lead. Already in this team: Helper, Implementer.').waitFor();
     await shot('add-team');
     await dialog.getByRole('button', { name: 'Add starter pack' }).click();
     await page.getByRole('heading', { name: 'Lead', level: 2 }).waitFor();
     await button('+ Add agent/team').click();
     await dialog.getByRole('tab', { name: 'Starter pack' }).click();
-    await dialog.getByText('already has every agent').waitFor();
+    await dialog.getByText('Every agent in this starter pack is already').waitFor();
     assert.ok(await dialog.getByRole('button', { name: 'Add starter pack' }).isDisabled());
     await button('Cancel').click();
     await page.locator('.side .nav', { hasText: 'second' }).click();

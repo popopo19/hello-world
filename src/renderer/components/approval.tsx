@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AppState } from '../../shared/api';
+import { labeller } from '../../shared/agent-label';
 import { QUESTION_LIMITS, type AgentInstance, type AgentQuestion, type ApprovalDecision, type ApprovalRequest, type QuestionAnswer, type StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { useAction } from '../hooks';
@@ -123,8 +124,11 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
 /** Everything waiting on the user, in every project and from standalone agents (the dashboard's Approvals section). */
 export function ApprovalList({ state, standalone, open, openStandalone }: { state: AppState; standalone: StandaloneAgent[]; open: (agent: AgentInstance) => void; openStandalone: (agent: StandaloneAgent) => void }) {
   /** Where an agent lives: its project, or "Standalone agent". open opens it. */
+  const label = labeller(state);
   const where = (instanceId: string, projectId: string) => {
-    const agent = state.agents.find((a) => a.id === instanceId) ?? state.clones.find((a) => a.id === instanceId);
+    const found = state.agents.find((a) => a.id === instanceId) ?? state.clones.find((a) => a.id === instanceId);
+    // Projects and teams are mixed here, so the card gets the name that tells same-named agents apart. Actions use the id.
+    const agent = found && { ...found, name: label(found.id, found.name) };
     if (agent) return { agent, place: state.projects.find((p) => p.id === (agent.projectId || projectId))?.name, go: () => open(agent) };
     const solo = standalone.find((a) => a.id === instanceId);
     if (solo) return { agent: asInstance(solo), place: 'Standalone agent', go: () => openStandalone(solo) };
