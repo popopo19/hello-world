@@ -132,8 +132,8 @@ export class Calls {
   displayName(id: string): string {
     return this.label(id, this.rawName(id));
   }
-  /** "Engineer 2" when the agent is one of several in a group. */
-  private rawName(id: string): string {
+  /** The unqualified name: "Engineer 2" when the agent is one of several in a group. */
+  rawName(id: string): string {
     try {
       const head = this.head(id);
       const group = this.clones().listGroup(head.id);
