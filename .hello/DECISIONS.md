@@ -629,3 +629,10 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - **Claude Code** locks its file tools at run start, so with Allow the peer worktrees are added as read-only `--add-dir` and sandbox mounts at the NEXT run (`ReadGrants.peerMounts`; `.git` and secrets hidden by the same overlay as Extra read access; a worktree too large to scan is skipped). With Ask, mounts are not made (it must prompt on each use); mid-run the app's own `read_file`/`list_files` serve (text only, 1 MB). Every Claude Code `Read` of a peer file passes the gate by itself (`Grep`/`Glob` are refused there, see above). Codex, Aider and the built-in runtime have only the app's file tools, so they read text.
 - **Prompt and audit.** The approval summary and the audit entry read "<tool> <path> (in <Name>'s worktree, read-only)". Changing the mode in the Identity tab (grant or removal) writes its own audit entry, "read other agents' worktrees: <old> → <new>". The Identity tab lists who is covered (`worktreeReadScope`, window-only).
 - Not covered: `run_command` never gets these folders mounted.
+
+## Agent names are unique per team (user decision 2026-12-21)
+- The same agent name is allowed in different teams of one project, so one starter pack can be used by any number of teams. Names stay unique within one team, and among agents with no team. Agents are identified by their agent id.
+- This replaces the earlier project-wide unique-name rule, including "Adding one to a project skips names already there": adding a starter pack now skips only names already in the target team.
+- Moving an agent into a team that already has its name is refused.
+- Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
+- "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
