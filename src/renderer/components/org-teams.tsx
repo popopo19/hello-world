@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import { groupCount } from '../../shared/groups';
+import { labeller, teamLabel } from '../../shared/agent-label';
 import type { AgentInstance, FolderPick, OrgTeam, OrgTeamDeletePreview, Project } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
@@ -80,7 +81,7 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
       </div>
       {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
       {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
-      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }} onMoveFirst={() => { setDialog(null); onMoveFirst(); }} />}
+      {dialog === 'delete' && <DeleteTeam team={team} teams={teams} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }} onMoveFirst={() => { setDialog(null); onMoveFirst(); }} />}
     </div>
   );
 }
@@ -192,7 +193,7 @@ export function TeamDeletedNotice({ skipped, onClose }: { skipped: string[]; onC
   );
 }
 
-function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; onClose: () => void; onDeleted: (skipped?: string[]) => void; onMoveFirst: () => void }) {
+function DeleteTeam({ team, teams: allTeams, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; teams: OrgTeam[]; onClose: () => void; onDeleted: (skipped?: string[]) => void; onMoveFirst: () => void }) {
   const preview = useLive(`del:${team.id}`, () => api.previewDeleteOrgTeam(team.id));
   const [typed, setTyped] = useState('');
   const [problem, setProblem] = useState('');
@@ -210,7 +211,7 @@ function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; 
         <ul aria-label="Teams to delete">{preview.teams.map((t) => <li key={t.id} style={{ marginLeft: t.depth * 16 }}>{t.name}</li>)}</ul>
         <h3>Agents</h3>
         {preview.agents.length === 0 ? <p className="hint">No agents.</p>
-          : <ul aria-label="Agents to delete">{preview.agents.map((a) => <li key={a.instanceId}>{a.name} <small>in {a.teamName}, {a.runCount} run{a.runCount === 1 ? '' : 's'}</small>
+          : <ul aria-label="Agents to delete">{preview.agents.map((a) => <li key={a.instanceId}>{a.name} <small>in {teamLabel(a.teamId, allTeams) || a.teamName},{a.runCount} run{a.runCount === 1 ? '' : 's'}</small>
             {(a.ahead || a.dirty || a.unknownLoss) ? <small className="warn"> Will be lost: {a.unknownLoss ? 'could not check for unmerged or uncommitted work' : [a.ahead ? `${a.ahead} unmerged commit${a.ahead === 1 ? '' : 's'}` : '', a.dirty ? 'uncommitted files' : ''].filter(Boolean).join(' and ')}.</small> : null}</li>)}</ul>}
         <label className="field"><span>Type the team name ({team.name}) to confirm</span>
           <input value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>
@@ -226,7 +227,7 @@ function DeleteTeam({ team, onClose, onDeleted, onMoveFirst }: { team: OrgTeam; 
 }
 
 /** Moves one agent to a team, or to floating (its own folder). A refusal that explains a loss can be accepted on purpose. */
-export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; teams: OrgTeam[]; onClose: () => void }) {
+export function MoveAgent({ agent, name, teams, onClose }: { agent: AgentInstance; name: string; teams: OrgTeam[]; onClose: () => void }) {
   const [to, setTo] = useState<string>(agent.teamId ?? '');
   const [pick, setPick] = useState<FolderPick | null>(null);
   const [problem, setProblem] = useState('');
@@ -244,7 +245,7 @@ export function MoveAgent({ agent, teams, onClose }: { agent: AgentInstance; tea
     } catch (e) { const m = (e as Error).message; setProblem(m); setLoss(/\b(lose|lost|loss)\b/i.test(m)); } finally { setBusy(false); }
   };
   return (
-    <Dialog title={`Move ${agent.name}`} onClose={onClose}>
+    <Dialog title={`Move ${name}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void go(false); }}>
         <label className="field"><span>Move to</span>
           <select value={to} onChange={(e) => { setTo(e.target.value); setProblem(''); setLoss(false); }}>
@@ -303,9 +304,9 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, m
       {dialog === 'create' && <CreateTeam project={project} teams={teams} parentId={team.id} onClose={() => setDialog(null)} onCreated={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
       {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
-      {dialog === 'delete' && <DeleteTeam team={team} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }}
+      {dialog === 'delete' && <DeleteTeam team={team} teams={teams} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }}
         onMoveFirst={() => { setDialog(null); setHint(MOVE_HINT); }} />}
-      {moving && <MoveAgent agent={moving} teams={teams} onClose={() => setMoving(null)} />}
+      {moving && <MoveAgent agent={moving} name={labeller(state)(moving.id, moving.name)} teams={teams} onClose={() => setMoving(null)} />}
     </section>
   );
 }

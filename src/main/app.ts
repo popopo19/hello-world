@@ -8,6 +8,7 @@ import type { Completer } from '../core/context/memory';
 import type { RuntimeFactory } from '../core/runtime/types';
 import type { AppEvent } from '../shared/api';
 import type { AgentInstance } from '../shared/types';
+import { agentLabel } from '../shared/agent-label';
 import { LocalServer } from '../core/localserver';
 import { createOllamaInstaller } from '../core/ollama-install';
 import { createOllamaRemover } from '../core/ollama-remove';
@@ -93,10 +94,12 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     win.focus();
     send({ type: 'open-agent', projectId: agent.projectId, agentId: agent.id });
   });
-  core.on('overdue', (run, agent) => notify(agent, `${agent.name} is taking longer than expected`, run.input));
+  const label = (agent: AgentInstance) => (agent.folderKind ? agent.name
+    : agentLabel(agent, core.store.listInstances(), core.listOrgTeams(agent.projectId)));
+  core.on('overdue', (run, agent) => notify(agent, `${label(agent)} is taking longer than expected`, run.input));
   core.on('finished', (run, agent) => {
     if (win.isDestroyed() || win.isFocused()) return;
-    notify(agent, run.status === 'succeeded' ? `${agent.name} is done` : `${agent.name} could not finish`, run.output || run.error || '');
+    notify(agent, run.status === 'succeeded' ? `${label(agent)} is done` : `${label(agent)} could not finish`, run.output || run.error || '');
   });
 
   // Window tests set both variables to use in-memory fakes: no download, no real server. One alone does nothing.

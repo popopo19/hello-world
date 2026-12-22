@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AppState } from '../../shared/api';
+import { labeller } from '../../shared/agent-label';
 import type { Project, StandaloneAgent, UsageRow } from '../../shared/types';
 import { api } from '../client';
 import { NumberInput, useAction, useLive } from '../hooks';
@@ -23,7 +24,8 @@ export function Usage({ state, standalone }: { state: AppState; standalone: Stan
   const all = useLive('usage', () => api.usage());
   const [projectId, setProjectId] = useState('');
   if (!all) return <main className="page" />;
-  const isSolo = (r: UsageRow) => r.standalone === true;
+  const label = labeller(state);
+  const isSolo =(r: UsageRow) => r.standalone === true;
   const rows = projectId === SOLO ? all.filter(isSolo) : projectId ? all.filter((r) => r.projectId === projectId && !isSolo(r)) : all;
   const project = (id: string) => state.projects.find((p) => p.id === id)?.name ?? 'Unknown';
   const place = (r: UsageRow): [string, string] => isSolo(r) ? [SOLO, 'Standalone agents'] : [r.projectId, project(r.projectId)];
@@ -41,7 +43,7 @@ export function Usage({ state, standalone }: { state: AppState; standalone: Stan
       <p className="hint">On a Claude subscription, costs are estimates of what the API would charge.</p>
       {rows.length === 0 ? <p className="hint">Nothing used yet.</p> : <>
         <Table title="By project" rows={totals(rows, place).sort(costly)} />
-        <Table title="By agent" rows={totals(rows, (r) => [r.agentId, projectId ? r.agent : `${r.agent} (${place(r)[1]})`]).sort(costly)} />
+        <Table title="By agent" rows={totals(rows, (r) => [r.agentId, projectId ? label(r.agentId, r.agent) : `${label(r.agentId, r.agent)} (${place(r)[1]})`]).sort(costly)} />
         <Table title="By model" rows={totals(rows, (r) => [r.model, r.model]).sort(costly)} />
         <Table title="By day" rows={totals(rows, (r) => [r.day, r.day])} />
       </>}

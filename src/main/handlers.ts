@@ -124,8 +124,9 @@ export function createHandlers(app: Orchestrator, opts: {
     getState: () => {
       const { heads, clones } = groupInstances(store.listInstances());
       const withWaiting = (a: AgentInstance): AgentInstance => { const waiting = waitingFor(app, a.id); return waiting ? { ...a, waiting } : a; };
+      const projects = store.listProjects();
       return {
-        templates: store.listTemplates(), teams: app.teams.list(), projects: store.listProjects(),
+        templates: store.listTemplates(), teams: app.teams.list(), projects, orgTeams: projects.flatMap((p) => app.listOrgTeams(p.id)),
         agents: heads.map(withWaiting), clones: clones.map(withWaiting), approvals: app.approvals.list(), overdue: app.overdueRuns(),
       };
     },

@@ -12,7 +12,10 @@ const headline = (p: MergeProposal) =>
     : p.narrows ? 'This takes permissions AWAY from some clones'
     : 'No permissions change';
 
-function MergeDialog({ proposal, onClose, onDone }: { proposal: MergeProposal; onClose: () => void; onDone: () => void }) {
+/** " (Team)" when any of these agents shares its name with another one in the project, so notices of different teams differ. */
+export const teamSuffix = (label: (id: string, shown?: string) => string, ids: string[]) => ids.map((id) => label(id, '')).find(Boolean) ?? '';
+
+function MergeDialog({ proposal, suffix, onClose, onDone }: { proposal: MergeProposal; suffix: string; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const go = async () => {
@@ -27,7 +30,7 @@ function MergeDialog({ proposal, onClose, onDone }: { proposal: MergeProposal; o
     }
   };
   return (
-    <Dialog title={`Merge ${proposal.base} into a group?`} onClose={() => { if (!busy) onClose(); }}>
+    <Dialog title={`Merge ${proposal.base}${suffix} into a group?`} onClose={() => { if (!busy) onClose(); }}>
       <p><b data-testid="merge-headline">{headline(proposal)}</b></p>
       <p>The first clone's permissions replace all the others'. Branches, worktrees, memory and history are kept.</p>
       <ul>
@@ -57,7 +60,7 @@ const skipText = (s: MergeSkip) => {
 };
 
 /** Notice at the top of the project's agent list about numbered agents that could (or could not) become a clone group. */
-export function CloneMergeNotice({ projectId }: { projectId: string }) {
+export function CloneMergeNotice({ projectId, label }: { projectId: string; label: (id: string, shown?: string) => string }) {
   const [version, setVersion] = useState(0);
   const plan = useLive(`clone-merge:${projectId}:${version}`, () => api.cloneMergePlan());
   const [open, setOpen] = useState<MergeProposal | null>(null);
@@ -69,12 +72,12 @@ export function CloneMergeNotice({ projectId }: { projectId: string }) {
     <div className="clone-merge" data-testid="clone-merge">
       {proposals.map((p) => (
         <div key={p.headId} className="card" data-testid="clone-merge-proposal">
-          <p>{p.summary}</p>
+          <p>{p.summary}{teamSuffix(label, p.members.map((m) => m.id))}</p>
           <button onClick={() => setOpen(p)}>Review and merge</button>
         </div>
       ))}
-      {skipped.map((s, i) => <p key={i} className="hint wrap" data-testid="clone-merge-skipped">{skipText(s)}</p>)}
-      {open && <MergeDialog proposal={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); setVersion((v) => v + 1); }} />}
+      {skipped.map((s, i) => <p key={i} className="hint wrap" data-testid="clone-merge-skipped">{skipText({ ...s, base: `${s.base}${teamSuffix(label, s.agents.map((a) => a.id))}`, agents: s.agents.map((a) => ({ ...a, name: label(a.id, a.name) })) })}</p>)}
+      {open && <MergeDialog proposal={open} suffix={teamSuffix(label, open.members.map((m) => m.id))}onClose={() => setOpen(null)} onDone={() => { setOpen(null); setVersion((v) => v + 1); }} />}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { AppState } from '../shared/api';
+import { labeller } from '../shared/agent-label';
 import { groupCount, groupState, statusCounts } from '../shared/groups';
 import { groupStatusText, groupStatusTitle, statusText, statusTitle } from './labels';
 import type { InstanceStatus, StandaloneAgent, UsageRow } from '../shared/types';
@@ -33,6 +34,7 @@ export function localDay(d: Date): string {
 export function overview(state: AppState, standalone: StandaloneAgent[], usage: UsageRow[], today: string): Overview {
   const agentsUp: AgentUp[] = [];
   const projects = new Map<string, RunningProject>();
+  const label = labeller(state);
   for (const a of state.agents) {
     // A group of clones is one row, "Engineer (1/4)"; project counts count every member.
     const g = a.groupStatus ?? statusCounts([a]);

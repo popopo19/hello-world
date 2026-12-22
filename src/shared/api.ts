@@ -20,6 +20,8 @@ export interface AppState {
   agents: AgentInstance[];
   /** The clones (index 2 and up) of every head in `agents`, as full agents so they can be opened. */
   clones: AgentInstance[];
+  /** The organization teams of every project (to tell same-named agents apart). */
+  orgTeams: OrgTeam[];
   approvals: ApprovalRequest[];
   /** Runs taking longer than expected. */
   overdue: { runId: string; instanceId: string }[];
