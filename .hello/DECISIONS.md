@@ -635,3 +635,4 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - This replaces the earlier project-wide unique-name rule, including "Adding one to a project skips names already there": adding a starter pack now skips only names already in the target team.
 - Moving an agent into a team that already has its name is refused.
 - Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
+- "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
