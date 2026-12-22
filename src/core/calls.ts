@@ -2,7 +2,6 @@ import type { Approvals } from './approvals';
 import type { Orchestrator } from './orchestrator';
 import type { SettingsStore } from './settings';
 import type { Store } from './store';
-import { slugify } from './workspace/git';
 import { effectivePermissions } from './permissions/capabilities';
 import { type AgentInstance, type Call, type CallTimeline, REPORT_PREFIX, type Reach, reachOf, type Run } from '../shared/types';
 
@@ -59,13 +58,23 @@ export interface CallTarget {
 interface Callable { target: AgentInstance; group: boolean; self: boolean; plain: string[]; path: string[] }
 
 const exactKey = (s: string) => s.split('/').map((p) => p.trim().toLowerCase()).join('/');
-const looseKey = (s: string) => s.split('/').map((p) => (p.trim() ? slugify(p) : '')).join('/');
+/**
+ * Ignores spacing and punctuation but keeps the letters, marks and digits of every script, in full. A leading "/" stays.
+ * Null (matches nothing) if any other part has none of them.
+ */
+const looseKey = (s: string) => {
+  const parts = s.split('/').map((p) => p.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, ''));
+  return parts.every((p, i) => p || (i === 0 && parts.length > 1 && !s.split('/')[0]!.trim())) ? parts.join('/') : null;
+};
 /** "Team/Name", then "Parent/Team/Name", and so on. An agent with no team has the path "floating". */
 const qualified = (path: string[], name: string) => path.map((_, k) => [...path.slice(-(k + 1)), name].join('/'));
+/** The qualified forms, then the full path as "/Team/Name", which starts at the root teams: the one way to say a root team only. */
+const forms = (path: string[], name: string) => [...qualified(path, name), ['', ...path, name].join('/')];
 
 /**
  * Who a name means: an id, else exact matches, else the same with spaces and punctuation ignored. A qualifier is never
- * dropped: the whole string has to match. A plain name means the agent in the caller's own team before any other.
+ * dropped: the whole string has to match. A plain name means the agent in the caller's own team before any other, but a
+ * string that is both a name containing "/" and a qualified form means neither.
  */
 function lookup(all: Callable[], ownTeam: string | null, name: string): Callable[] {
   const id = name.trim();
@@ -73,10 +82,12 @@ function lookup(all: Callable[], ownTeam: string | null, name: string): Callable
   if (byId.length) return [byId.find((c) => !c.group) ?? byId[0]!]; // a grouped head's id means that clone, not the group
   for (const key of [exactKey, looseKey]) {
     const wanted = key(name);
+    if (wanted === null) continue;
     const plain = all.filter((c) => c.plain.some((n) => key(n) === wanted));
     const own = plain.filter((c) => (c.target.teamId ?? null) === ownTeam);
-    const longer = all.filter((c) => !plain.includes(c) && c.plain.some((n) => qualified(c.path, n).some((q) => key(q) === wanted)));
-    const hits = own.length ? own : [...plain, ...longer];
+    const longer = all.filter((c) => !plain.includes(c) && c.plain.some((n) => forms(c.path, n).some((q) => key(q) === wanted)));
+    const clash = name.includes('/') && longer.length > 0;
+    const hits = own.length && !clash ? own : [...plain, ...longer];
     if (hits.length) return hits;
   }
   return [];
@@ -148,11 +159,17 @@ export class Calls {
     const others = this.store.db.prepare(
       'SELECT team_id FROM agent_instances WHERE project_id = ? AND id != ? AND deleted_at IS NULL AND folder_kind IS NULL AND (name = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)',
     ).all(agent.projectId, id, name, agent.name) as { team_id: string | null }[];
-    if (!others.length) return name;
+    // Names containing "/" can read like a qualified form.
+    const literal = this.store.db.prepare(
+      "SELECT name FROM agent_instances WHERE project_id = ? AND id != ? AND deleted_at IS NULL AND folder_kind IS NULL AND name LIKE '%/%'",
+    ).all(agent.projectId, id) as { name: string }[];
+    if (!others.length && !literal.length) return name;
     const pathOf = this.teamPaths(agent.projectId);
-    const mine = qualified(pathOf(agent.teamId), name);
-    const theirs = new Set(others.flatMap((o) => qualified(pathOf(o.team_id), name).map(exactKey)));
-    return mine.find((q) => !theirs.has(exactKey(q))) ?? mine.at(-1)!;
+    const theirs = new Set([...literal.map((o) => exactKey(o.name)), ...others.flatMap((o) => forms(pathOf(o.team_id), name).map(exactKey))]);
+    // A unique name stays as it is unless it reads like one of those.
+    if (!others.length && !theirs.has(exactKey(name))) return name;
+    const path = pathOf(agent.teamId);
+    return forms(path, name).find((q) => !theirs.has(exactKey(q))) ?? qualified(path, name).at(-1)!;
   }
   /** Who answered a call: the clone that ran it, once there is one. */
   private calleeName(c: Call): string {
@@ -202,7 +219,7 @@ export class Calls {
   /** The shortest way for this caller to name exactly `entry`: the plain name, else a qualified one, else the id. */
   private reference(all: Callable[], ownTeam: string | null, entry: Callable): string {
     const name = entry.plain[0]!;
-    return [name, ...qualified(entry.path, name)].find((r) => { const hits = lookup(all, ownTeam, r); return hits.length === 1 && hits[0] === entry; }) ?? entry.target.id;
+    return [name, ...forms(entry.path, name)].find((r) => { const hits = lookup(all, ownTeam, r); return hits.length === 1 && hits[0] === entry; }) ?? entry.target.id;
   }
 
   /** Who a name means (see lookup). A name that fits more than one agent is refused, never guessed. Only reachable agents are considered. */
@@ -211,7 +228,7 @@ export class Calls {
     const ownTeam = this.head(caller.id).teamId ?? null;
     const hits = lookup(all, ownTeam, name);
     if (hits.length > 1) {
-      const list = hits.map((h) => `${qualified(h.path, h.plain[0]!).find((q) => lookup(all, ownTeam, q).length === 1) ?? qualified(h.path, h.plain[0]!).at(-1)}${h.group && this.clones().listGroup(h.target.id).length > 1 ? ' (group)' : ''}, id ${h.target.id}`);
+      const list = hits.map((h) => `${forms(h.path, h.plain[0]!).find((q) => lookup(all, ownTeam, q).length === 1) ?? qualified(h.path, h.plain[0]!).at(-1)}${h.group && this.clones().listGroup(h.target.id).length > 1 ? ' (group)' : ''}, id ${h.target.id}`);
       throw new Error(`"${name}" fits more than one agent you can reach: ${list.join('; ')}. Use one of those names or ids to say which.`);
     }
     return hits[0] && { agent: hits[0].target, group: hits[0].group, self: hits[0].self };

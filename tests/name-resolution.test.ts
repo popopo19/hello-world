@@ -140,6 +140,60 @@ describe('a name never picks the wrong agent', () => {
     expect(beta).toMatchObject({ name: 'Beta/eng 2', group: 'Beta/eng' });
   });
 
+  it('keeps non-Latin and long names apart', async () => {
+    const t = await world();
+    const team = (id: string, name: string) => t.app.store.db.prepare('UPDATE org_teams SET name = ? WHERE id = ?').run(name, id);
+    const rename = (key: string, name: string) => t.app.store.db.prepare('UPDATE agent_instances SET name = ? WHERE id = ?').run(name, t.ids[key]);
+    team(t.teams.alpha!, 'Альфа');
+    team(t.teams.beta!, 'Бета');
+    expect(t.who('a', 'бета / ENG')).toBe('betaEng');
+    expect(t.who('a', 'Бета!/eng')).toBe('betaEng');
+    expect(t.who('a', 'Гамма/eng')).toBeUndefined();
+    rename('devA', '设计');
+    rename('devB', 'テスト 2');
+    expect(t.who('a', '设计!')).toBe('devA');
+    for (const wrong of ['开发', '设计 2', '!!!', '!!!/eng']) expect(t.who('a', wrong)).toBeUndefined();
+    rename('devA', `${'x'.repeat(40)} one`);
+    expect(t.who('a', `${'x'.repeat(40)} two`)).toBeUndefined();
+  });
+
+  it('refuses a string that is both a literal name with "/" and a qualified form', async () => {
+    const t = await world();
+    t.app.store.db.prepare('UPDATE agent_instances SET name = ? WHERE id = ?').run('Beta/eng', t.ids.lead);
+    const why = (() => { try { t.who('alphaEng', 'Beta/eng'); return ''; } catch (e) { return (e as Error).message; } })();
+    expect(why).toContain('more than one agent');
+    expect(why).toContain(`id ${t.ids.lead}`);
+    expect(why).toContain(`id ${t.ids.betaEng}`);
+    expect(t.app.calls.displayName(t.ids.betaEng!)).toBe('/Beta/eng');
+    for (const x of t.app.calls.listAgents(t.project.id, t.ids.alphaEng!)) expect(t.app.calls.resolve(t.me('alphaEng'), x.name)!.agent.id).toBe(x.id);
+  });
+
+  it('"/Team/Name" means the root team only, so its group stays addressable', async () => {
+    const t = await world();
+    // Root "Alpha" and "Beta/Alpha" both hold the group "eng"; the caller floats.
+    t.app.store.db.prepare('UPDATE org_teams SET name = ? WHERE id = ?').run('Alpha', t.teams.squadB);
+    await t.app.orgTeams.moveAgent(t.ids.betaEng!, t.teams.squadB!);
+    for (const [key, team] of [['rootTwo', 'alpha'], ['nestedTwo', 'squadB']] as const) {
+      t.ids[key] = (await t.app.addAgent(t.project.id, t.t.id, key)).id;
+      await t.app.orgTeams.moveAgent(t.ids[key]!, t.teams[team]!);
+      t.app.store.db.prepare('UPDATE agent_instances SET name = ?, clone_index = 2 WHERE id = ?').run('eng 2', t.ids[key]);
+    }
+    const groups = [[t.ids.alphaEng!, t.ids.rootTwo!], [t.ids.betaEng!, t.ids.nestedTwo!]];
+    const get = (id: string) => t.app.store.getInstance(id);
+    const groupOf = (id: string) => groups.find((g) => g.includes(id)) ?? [id];
+    t.app.clones = {
+      headOf: (id) => get(groupOf(id)[0]!),
+      listGroup: (id) => groupOf(id).map(get),
+      pickIdleClone: (id) => get(groupOf(id)[0]!),
+      cloneName: (head, i) => `${head.name} ${i}`,
+    };
+    expect(() => t.who('a', 'Alpha/eng')).toThrow(/\/Alpha\/eng \(group\)/);
+    expect(t.app.calls.resolve(t.me('a'), '/Alpha/eng')).toMatchObject({ group: true, agent: { id: t.ids.alphaEng } });
+    expect(t.app.calls.resolve(t.me('a'), 'Beta/Alpha/eng')).toMatchObject({ group: true, agent: { id: t.ids.betaEng } });
+    const list = t.app.calls.listAgents(t.project.id, t.ids.a!);
+    expect(list.find((x) => x.id === t.ids.rootTwo)).toMatchObject({ name: '/Alpha/eng 2', group: '/Alpha/eng' });
+  });
+
   it('after a rename while the prompt is open, the agent shown is the one called', async () => {
     const t = await world(perms({ list_agents: 'allow', ask_agent: 'ask' }));
     const run = t.as('a', async (call) => (await call('ask_agent', { name: 'lead', message: 'hi', reason: 'r' })).text);
