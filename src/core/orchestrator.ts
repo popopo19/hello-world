@@ -16,7 +16,7 @@ import { type Completer, Memory } from './context/memory';
 import { openDb } from './db';
 import { startRunServer } from './mcp/server';
 import { access, effectivePermissions } from './permissions/capabilities';
-import { checkStandaloneFolder, projectFolder } from './permissions/paths';
+import { checkStandaloneFolder, projectFolder, realLocation } from './permissions/paths';
 import { PermissionGate } from './permissions/gate';
 import type { ReadRoot } from './permissions/paths';
 import { ReadGrants } from './permissions/read-grants';
@@ -859,7 +859,21 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   /** For the Identity tab: who the "Read other agents' worktrees" permission lets this agent read. */
   worktreeReadScope(agentId: string): string[] {
-    return this.readGrants.peers(this.store.getInstance(agentId).id).map((r) => r.owner);
+    const reader = this.store.getInstance(agentId);
+    const agents = this.store.listInstances().filter((a) => a.projectId === reader.projectId)
+      .map((a) => ({ ...a, shown: this.calls.displayName(a.id) }));
+    const teams = agents.length ? this.orgTeams.list(reader.projectId) : [];
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    const teamPath = (id: string): string => {
+      const team = teams.find((t) => t.id === id)!;
+      const repeated = teams.some((t) => t.id !== id && same(t.name, team.name));
+      return repeated && team.parentTeamId ? `${teamPath(team.parentTeamId)}/${team.name}` : team.name;
+    };
+    return this.readGrants.peers(reader.id).map((r) => {
+      const a = agents.find((x) => realLocation(x.worktreePath) === r.path);
+      if (!a || !agents.some((x) => x.id !== a.id && same(x.shown, a.shown))) return r.owner;
+      return a.teamId ? `${teamPath(a.teamId)}/${a.shown}` : `${a.shown} (no team)`;
+    });
   }
   removeReadGrant(agentId: string, target: string): void {
     const agent = this.store.getInstance(agentId);

@@ -46,6 +46,28 @@ describe('read other agents\' worktrees', () => {
     expect(w.app.worktreeReadScope(w.agent.id)).toEqual(['Peer']);
   });
 
+  it('the readable list adds the team to names used twice in the project, and only to those', async () => {
+    const w = await world({ read_worktrees: 'allow' }, 'org');
+    const repo = w.app.store.repoFor(w.agent.id).repoPath;
+    const team = async (parentTeamId: string | null, name: string) => {
+      const t = await w.app.orgTeams.create({ projectId: w.project.id, parentTeamId, name, repoPath: makeRepo(path.join(w.dir, `repo-${parentTeamId ?? 'top'}-${name}`)) });
+      w.app.store.db.prepare('UPDATE org_teams SET repo_path = ? WHERE id = ?').run(repo, t.id); // one repository, so all are readable
+      return t;
+    };
+    const join = async (name: string, teamId: string) => {
+      const a = await w.app.addAgent(w.project.id, w.t.id, `tmp-${teamId}-${name}`);
+      w.app.store.db.prepare('UPDATE agent_instances SET team_id = ?, name = ? WHERE id = ?').run(teamId, name, a.id);
+    };
+    w.app.store.db.prepare('UPDATE agent_instances SET team_id = NULL WHERE id = ?').run(w.peer.id);
+    const red = await team(null, 'Red');
+    const blue = await team(null, 'Blue');
+    await join('peer', red.id);
+    await join('Solo', (await team(red.id, 'Web')).id);
+    await join('solo', (await team(blue.id, 'web')).id);
+    await join('Only', blue.id);
+    expect(w.app.worktreeReadScope(w.agent.id).sort()).toEqual(['Blue/web/solo', 'Only', 'Peer (no team)', 'Red/Web/Solo', 'Red/peer']);
+  });
+
   it('unset (the default) asks the user, naming the target agent', async () => {
     const w = await world();
     const v = w.ask(read(w.png));
