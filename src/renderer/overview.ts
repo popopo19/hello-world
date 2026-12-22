@@ -45,7 +45,8 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
     const members = (a.clones ?? [a]).map((c) => state.agents.find((x) => x.id === c.id) ?? state.clones.find((x) => x.id === c.id) ?? a);
     const words = count ? groupStatusText(a, members) : a.waiting ? statusText(a) : undefined;
     const title = count ? groupStatusTitle(a, members) : statusTitle(a);
-    agentsUp.push({ id: a.id, name: count ? `${a.name} ${count}` : a.name, state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
+    const name = label(a.id, a.name);
+    agentsUp.push({ id: a.id, name: count ? `${name} ${count}` : name,state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
     if (project) {
       const r = projects.get(project.id) ?? { id: project.id, name: project.name, working: 0, waiting: 0 };
       r.working += g.working;

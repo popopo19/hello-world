@@ -101,7 +101,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(21).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(22).fill('ask'));
     await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
     await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });

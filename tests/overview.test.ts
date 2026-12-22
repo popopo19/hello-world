@@ -22,6 +22,14 @@ describe('home overview', () => {
     expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 1, waiting: 1 }]);
   });
 
+  it('tells agents of the same name in different teams apart', () => {
+    const team = (id: string, name: string) => ({ id, name, projectId: 'p', parentTeamId: null }) as AppState['orgTeams'][number];
+    const engineer = (id: string, teamId: string): AgentInstance => ({ ...agent(id, 'p', 'running'), name: 'Engineer', teamId });
+    const head: AgentInstance = { ...engineer('b', 't2'), cloneCount: 4, groupStatus: { total: 4, working: 1, waiting: 0, idle: 3 } };
+    const o = overview({ ...state([project('p')], [engineer('a', 't1'), head]), orgTeams: [team('t1', 'Red'), team('t2', 'Blue')] }, [], [], 'd');
+    expect(o.agentsUp.map((a) => a.name)).toEqual(['Engineer (Blue) (1/4)', 'Engineer (Red)']);
+  });
+
   it('is empty when nothing runs and nothing was used', () => {
     const o = overview(state([project('p')], [agent('a', 'p', 'idle')]), [solo('s', 'idle')], [], '2026-12-10');
     expect(o.agentsUp).toEqual([]);
