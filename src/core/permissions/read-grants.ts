@@ -25,10 +25,14 @@ export class ReadGrants {
     return g.kind === 'folder' && !scanGrant(g.path, { limit: this.scanLimit }).complete;
   }
 
+  /** Set by calls: an agent's name, as "Team/Name" when it is shared. */
+  private ownerLabel?: (instanceId: string) => string;
+  setOwnerLabel(fn: (instanceId: string) => string): void { this.ownerLabel = fn; }
+
   /** Folders that belong to agents, none of which may be granted (this agent's own is redundant). */
   private others(instanceId: string): { path: string; owner: string }[] {
     return [...this.store.listInstances(), ...this.store.listStandalone()]
-      .map((i) => ({ path: i.worktreePath, owner: i.id === instanceId ? 'this agent' : `the agent ${i.name}` }));
+      .map((i) => ({ path: i.worktreePath, owner: i.id === instanceId ? 'this agent' : `the agent ${this.ownerLabel?.(i.id) ?? i.name}` }));
   }
 
   private check(instanceId: string, target: string) {

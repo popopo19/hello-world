@@ -46,6 +46,42 @@ export const noClones = (store: Pick<Store, 'getInstance'>): CloneApi => ({
   cloneName: (head, index) => `${head.name} ${index}`,
 });
 
+/** The agent a name meant when it was resolved. Held by id, so later renames or new agents cannot change who it is. */
+export interface CallTarget {
+  id: string;
+  /** Meant as a whole group: its first idle clone takes the work. */
+  group: boolean;
+  /** What the agent typed, for messages. */
+  name: string;
+}
+
+/** One agent or group a caller can name. `self` entries are the caller and its own group: resolvable, never callable. */
+interface Callable { target: AgentInstance; group: boolean; self: boolean; plain: string[]; path: string[] }
+
+const exactKey = (s: string) => s.split('/').map((p) => p.trim().toLowerCase()).join('/');
+const looseKey = (s: string) => s.split('/').map((p) => (p.trim() ? slugify(p) : '')).join('/');
+/** "Team/Name", then "Parent/Team/Name", and so on. An agent with no team has the path "floating". */
+const qualified = (path: string[], name: string) => path.map((_, k) => [...path.slice(-(k + 1)), name].join('/'));
+
+/**
+ * Who a name means: an id, else exact matches, else the same with spaces and punctuation ignored. A qualifier is never
+ * dropped: the whole string has to match. A plain name means the agent in the caller's own team before any other.
+ */
+function lookup(all: Callable[], ownTeam: string | null, name: string): Callable[] {
+  const id = name.trim();
+  const byId = all.filter((c) => c.target.id === id || c.target.branch === id); // both are one agent's alone
+  if (byId.length) return [byId.find((c) => !c.group) ?? byId[0]!]; // a grouped head's id means that clone, not the group
+  for (const key of [exactKey, looseKey]) {
+    const wanted = key(name);
+    const plain = all.filter((c) => c.plain.some((n) => key(n) === wanted));
+    const own = plain.filter((c) => (c.target.teamId ?? null) === ownTeam);
+    const longer = all.filter((c) => !plain.includes(c) && c.plain.some((n) => qualified(c.path, n).some((q) => key(q) === wanted)));
+    const hits = own.length ? own : [...plain, ...longer];
+    if (hits.length) return hits;
+  }
+  return [];
+}
+
 /** Ended by the user, so the caller is not woken up to work around it. */
 class StoppedByUser extends Error {}
 
@@ -76,11 +112,17 @@ export class Calls {
   /** Clones picked for work that has not started yet, so two waiting calls never pick the same one. */
   private reserved = new Set<string>();
 
-  constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore, private clones: () => CloneApi = () => noClones(store)) {}
+  constructor(private app: Orchestrator, private store: Store, private approvals: Approvals, private settings: SettingsStore, private clones: () => CloneApi = () => noClones(store)) {
+    app.readGrants?.setOwnerLabel((id) => this.displayName(id));
+  }
 
   private head(id: string): AgentInstance { return this.clones().headOf(id); }
-  /** The name the user sees: "Engineer 2" when the agent is one of several in a group. */
+  /** The name shown for an agent: its own, as "Team/Name" when another agent in the project has the same one. */
   displayName(id: string): string {
+    return this.label(id, this.rawName(id));
+  }
+  /** "Engineer 2" when the agent is one of several in a group. */
+  private rawName(id: string): string {
     try {
       const head = this.head(id);
       const group = this.clones().listGroup(head.id);
@@ -88,6 +130,29 @@ export class Calls {
       if (group.length > 1 && at >= 0) return this.clones().cloneName(head, group[at]!.cloneIndex ?? at + 1, group.length);
     } catch { /* removed agent: fall back to the name kept for it */ }
     return this.store.instanceName(id);
+  }
+  /** Team names from the root down to the agent's team. */
+  private teamPaths(projectId: string): (teamId: string | null | undefined) => string[] {
+    const teams = new Map(this.app.orgTeams.list(projectId).map((t) => [t.id, t]));
+    return (teamId) => {
+      const path: string[] = [];
+      for (let t = teamId ? teams.get(teamId) : undefined; t && path.length <= teams.size; t = t.parentTeamId ? teams.get(t.parentTeamId) : undefined) path.unshift(t.name);
+      return path.length ? path : ['floating'];
+    };
+  }
+  /** `name` of agent `id`, qualified as far as it takes to tell it from others in the project with the same name. */
+  private label(id: string, name: string): string {
+    let agent: AgentInstance;
+    try { agent = this.store.getInstance(id); } catch { return name; }
+    if (agent.folderKind) return name;
+    const others = this.store.db.prepare(
+      'SELECT team_id FROM agent_instances WHERE project_id = ? AND id != ? AND deleted_at IS NULL AND folder_kind IS NULL AND (name = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)',
+    ).all(agent.projectId, id, name, agent.name) as { team_id: string | null }[];
+    if (!others.length) return name;
+    const pathOf = this.teamPaths(agent.projectId);
+    const mine = qualified(pathOf(agent.teamId), name);
+    const theirs = new Set(others.flatMap((o) => qualified(pathOf(o.team_id), name).map(exactKey)));
+    return mine.find((q) => !theirs.has(exactKey(q))) ?? mine.at(-1)!;
   }
   /** Who answered a call: the clone that ran it, once there is one. */
   private calleeName(c: Call): string {
@@ -114,35 +179,69 @@ export class Calls {
     return out;
   }
 
-  /** Every name `caller` can use, and who it reaches: a group name goes to the group's first idle clone, a clone's own name to that clone. */
-  private callables(caller: AgentInstance): { target: AgentInstance; group: boolean; names: string[] }[] {
-    const teams = new Map(this.app.orgTeams.list(caller.projectId).map((t) => [t.id, t.name]));
-    const own = this.head(caller.id).id;
-    const names = (m: AgentInstance, n: string) => { const t = m.teamId && teams.get(m.teamId); return t ? [n, `${t}/${n}`] : [n]; };
-    const out: { target: AgentInstance; group: boolean; names: string[] }[] = [];
-    const seen = new Set<string>();
-    for (const m of this.reachable(caller)) {
+  /** Every agent and group `caller` can name (reachable ones and itself): a group name goes to its first idle clone, a clone's own name to that clone. */
+  private callables(caller: AgentInstance): Callable[] {
+    const me = this.store.getInstance(caller.id);
+    const own = this.head(me.id);
+    const pathOf = this.teamPaths(me.projectId);
+    const out: Callable[] = [];
+    const add = (target: AgentInstance, group: boolean, self: boolean, ...plain: string[]) => out.push({ target, group, self, plain, path: pathOf(target.teamId) });
+    const grouped = this.clones().listGroup(own.id).length > 1;
+    add(me, !grouped, true, this.rawName(me.id), ...(grouped && me.id === own.id ? [] : [me.name])); // a head's stored name is the group's
+    if (grouped) add(own, true, true, own.name);
+    const seen = new Set([own.id]);
+    for (const m of this.reachable(me)) {
       const h = this.head(m.id);
-      if (this.clones().listGroup(h.id).length < 2) { out.push({ target: m, group: true, names: names(m, m.name) }); continue; }
-      out.push({ target: m, group: false, names: names(m, this.displayName(m.id)) });
-      if (h.id !== own && !seen.has(h.id)) { seen.add(h.id); out.push({ target: h, group: true, names: names(h, h.name) }); }
+      if (this.clones().listGroup(h.id).length < 2) { add(m, true, false, m.name); continue; }
+      add(m, false, false, this.rawName(m.id));
+      if (!seen.has(h.id)) { seen.add(h.id); add(h, true, false, h.name); }
     }
     return out;
   }
 
-  /**
-   * Who a name means. Exact names (and "Team/Name") first, then the same name with spaces and case ignored. A name that fits more than one
-   * agent (say a clone "Engineer 2" and a separate agent called "Engineer 2") is refused, never guessed; "Team/Name" tells them apart.
-   */
-  resolve(caller: AgentInstance, name: string): { agent: AgentInstance; group: boolean } | undefined {
-    const wanted = name.trim().toLowerCase();
-    const slug = slugify(name.trim().split('/').at(-1)!);
+  /** The shortest way for this caller to name exactly `entry`: the plain name, else a qualified one, else the id. */
+  private reference(all: Callable[], ownTeam: string | null, entry: Callable): string {
+    const name = entry.plain[0]!;
+    return [name, ...qualified(entry.path, name)].find((r) => { const hits = lookup(all, ownTeam, r); return hits.length === 1 && hits[0] === entry; }) ?? entry.target.id;
+  }
+
+  /** Who a name means (see lookup). A name that fits more than one agent is refused, never guessed. Only reachable agents are considered. */
+  resolve(caller: AgentInstance, name: string): { agent: AgentInstance; group: boolean; self: boolean } | undefined {
     const all = this.callables(caller);
-    for (const hits of [all.filter((c) => c.names.some((n) => n.toLowerCase() === wanted)), all.filter((c) => c.names.some((n) => slugify(n) === slug))]) {
-      if (hits.length > 1) throw new Error(`"${name}" fits more than one agent you can reach (${hits.map((h) => `${h.names.at(-1)}`).join(', ')}). Use the Team/Name form from list_agents to say which.`);
-      if (hits.length === 1) return { agent: hits[0]!.target, group: hits[0]!.group };
+    const ownTeam = this.head(caller.id).teamId ?? null;
+    const hits = lookup(all, ownTeam, name);
+    if (hits.length > 1) {
+      const list = hits.map((h) => `${qualified(h.path, h.plain[0]!).find((q) => lookup(all, ownTeam, q).length === 1) ?? qualified(h.path, h.plain[0]!).at(-1)}${h.group && this.clones().listGroup(h.target.id).length > 1 ? ' (group)' : ''}, id ${h.target.id}`);
+      throw new Error(`"${name}" fits more than one agent you can reach: ${list.join('; ')}. Use one of those names or ids to say which.`);
     }
-    return undefined;
+    return hits[0] && { agent: hits[0].target, group: hits[0].group, self: hits[0].self };
+  }
+
+  /** The agent to call by this name, fixed by id from here on. */
+  target(caller: AgentInstance, name: string): CallTarget {
+    // Standalone agents neither call nor can be called, whatever the permissions say.
+    if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
+    const found = this.resolve(caller, name);
+    // The same message whether the agent does not exist or is out of reach, so a name never leaks.
+    if (!found) throw this.notCallable(name);
+    // A clone calling its own group name (or its own name) is calling itself; a sibling clone by its own name is fine.
+    if (found.self) throw new Error('You cannot call yourself.');
+    return { id: found.agent.id, group: found.group, name };
+  }
+  private notCallable(name: string): Error {
+    return new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
+  }
+  /** A resolved target as it is now: refused if it is gone or out of reach. */
+  private current(caller: AgentInstance, t: CallTarget): { agent: AgentInstance; group: boolean } {
+    const hits = this.callables(caller).filter((c) => !c.self && c.target.id === t.id);
+    const hit = hits.find((c) => c.group === t.group) ?? hits[0];
+    if (!hit) throw this.notCallable(t.name);
+    return { agent: hit.target, group: hit.group };
+  }
+  /** Who the user is told is meant. */
+  targetName(t: CallTarget): string {
+    const head = this.head(t.id);
+    return t.group && this.clones().listGroup(head.id).length > 1 ? this.label(head.id, head.name) : this.displayName(t.id);
   }
 
   /**
@@ -184,32 +283,40 @@ export class Calls {
 
   /** An agent by name, only if `caller` can reach it (or it is the caller itself and `self` is set). Out of reach looks the same as missing. */
   findReachable(caller: AgentInstance, name: string, self = false): AgentInstance | undefined {
-    const wanted = name.trim();
-    if (self && (caller.name.toLowerCase() === wanted.toLowerCase() || slugify(caller.name) === slugify(wanted.split('/').at(-1)!))) return caller;
-    return this.resolve(caller, name)?.agent;
+    const found = this.resolve(caller, name);
+    if (!found?.self) return found?.agent;
+    // The caller's own group name stands for the caller only if it is the head.
+    return self && found.agent.id === caller.id ? found.agent : undefined;
   }
 
   /** Each reachable clone is its own entry with its own name and status; `group` is the name that reaches the whole group. */
-  listAgents(projectId: string, exceptId: string): { name: string; group: string | null; description: string; status: string; team: string | null }[] {
+  listAgents(projectId: string, exceptId: string): { id: string; name: string; group: string | null; description: string; status: string; team: string | null }[] {
     const caller = this.store.getInstance(exceptId);
     const teams = new Map(this.app.orgTeams.list(projectId).map((t) => [t.id, t.name]));
-    return this.reachable(caller).map((i) => {
+    const all = this.callables(caller);
+    const ownTeam = this.head(caller.id).teamId ?? null;
+    return all.filter((c) => !c.self && (!c.group || this.clones().listGroup(c.target.id).length < 2)).map((entry) => {
+      const i = entry.target;
       const head = this.head(i.id);
       const grouped = head.id !== i.id || this.clones().listGroup(head.id).length > 1;
+      const group = all.find((c) => c.group && c.target.id === head.id);
       return {
-        name: this.displayName(i.id), group: grouped ? head.name : null, description: this.store.getTemplate(i.templateId).description,
+        id: i.id, name: this.reference(all, ownTeam, entry),
+        // The caller's own group cannot be called, so its name is only information.
+        group: !grouped ? null : group && !group.self ? this.reference(all, ownTeam, group) : head.name,
+        description: this.store.getTemplate(i.templateId).description,
         status: i.status === 'idle' && this.app.isBusy(i.id) ? 'running' : i.status, team: (i.teamId && teams.get(i.teamId)) || null,
       };
     });
   }
 
   /** Waits for the reply. Aborting the signal (the caller stopped) stops the work too. */
-  async ask(callerRunId: string, name: string, message: string, reason: string, signal: AbortSignal): Promise<string> {
+  async ask(callerRunId: string, name: string | CallTarget, message: string, reason: string, signal: AbortSignal): Promise<string> {
     return this.deliver(this.open('ask', callerRunId, name, message, reason), signal);
   }
 
   /** Returns once the task is accepted. It outlives the run that assigned it. */
-  assign(callerRunId: string, name: string, task: string, reason: string): string {
+  assign(callerRunId: string, name: string | CallTarget, task: string, reason: string): string {
     const call = this.open('task', callerRunId, name, task, reason);
     this.deliver(call, new AbortController().signal).catch(() => {}); // recorded on the call
     return call.id;
@@ -257,18 +364,11 @@ export class Calls {
   }
 
   /** Checks the guards and records the call, whether or not it is allowed. */
-  private open(kind: Call['kind'], callerRunId: string, name: string, message: string, reason: string): Call {
+  private open(kind: Call['kind'], callerRunId: string, to: string | CallTarget, message: string, reason: string): Call {
     const callerRun = this.store.getRun(callerRunId);
     const caller = this.store.getInstance(callerRun.instanceId);
-    // Standalone agents neither call nor can be called, whatever the permissions say.
-    if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    // A clone calling its own group name (or its own name) is calling itself; a sibling clone by its own name is fine.
     const own = this.head(caller.id);
-    const wanted = name.trim().toLowerCase();
-    if (own.name.toLowerCase() === wanted || slugify(own.name) === slugify(name) || this.displayName(caller.id).toLowerCase() === wanted) throw new Error('You cannot call yourself.');
-    const found = this.resolve(caller, name);
-    // The same message whether the agent does not exist or is out of reach, so a name never leaks.
-    if (!found) throw new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
+    const found = this.current(caller, typeof to === 'string' ? this.target(caller, to) : to);
     const callee = found.agent;
     const calleeGroup = this.head(callee.id).id;
     const sibling = calleeGroup === own.id; // a clone of the caller's own group, called by its own name
@@ -516,7 +616,7 @@ export class Calls {
     const decision = await this.approvals.request({
       kind: 'communication', projectId: call.projectId, instanceId: call.callerId, runId: call.kind === 'ask' ? call.callerRunId : null,
       summary: `${this.displayName(agent.id)} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
-      reason: call.reason, payload: { agent: agent.name, messages, tokens, message: call.message },
+      reason: call.reason, payload: { agent: this.displayName(agent.id),messages, tokens, message: call.message },
     }, signal);
     if (!decision.approved) throw new StoppedByUser(`The user stopped this conversation.${decision.message ? ` ${decision.message}` : ''}`);
     if (decision.scope === 'always') this.store.setSetting(`commLimit:${agent.id}`, factor * 2);
