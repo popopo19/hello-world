@@ -37,7 +37,7 @@ import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
-import { checkParentFolder, checkProjectFolder, folderState, initAndCommit, initEmpty, makeFolder, type LocationRules } from './workspace/new-project';
+import { checkParentFolder, checkProjectFolder, checkTeamLocation,folderState, initAndCommit, initEmpty, makeFolder, type LocationRules } from './workspace/new-project';
 import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type DocFileStatus, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
@@ -505,9 +505,17 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!again.ok) throw new Error(again.reason);
     return { path: again.path, defaultBranch };
   }
-  async createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
+  /** With `newFolder`, repoPath is the location to make that folder in; it then gets git like any plain folder. */
+  async createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string; newFolder?: string }): Promise<OrgTeam> {
     this.store.getRealProject(req.projectId);
-    const t = await this.orgTeams.create(req);
+    const { newFolder, ...team } = req;
+    if (newFolder !== undefined) {
+      const location = await checkTeamLocation(team.repoPath);
+      this.orgTeams.checkNewTeam(team.projectId, team.parentTeamId, team.name, path.join(location, newFolder)); // before the folder is made
+      team.repoPath = makeFolder(location, newFolder, this.teamLocationRules());
+      delete team.defaultBranch;
+    }
+    const t = await this.orgTeams.create(team);
     this.changed();
     return t;
   }

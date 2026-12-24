@@ -636,3 +636,10 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - Moving an agent into a team that already has its name is refused.
 - Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
 - "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
+
+## New folder for a new team (2026-12-24)
+
+- The create-team form has its own "New folder…" flow; it does not rely on the system folder picker offering one (Electron's `createDirectory` is macOS only).
+- The location comes from the native picker (`pickTeamLocation`); `createOrgTeam` takes it with `newFolder`. Every refusal that can be known runs before the folder is made; an existing folder is never reused.
+- A location inside a git repository is refused: `git init` is never nested.
+- Unchanged: choosing an existing subfolder of a repository as a team folder offers the repository's top folder.

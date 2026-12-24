@@ -18,6 +18,7 @@ import type { AgentInstance } from '../shared/types';
 import { waitingFor } from '../core/waiting';
 import { groupInstances } from '../shared/groups';
 import { setCloneCount } from '../core/clones';
+import { checkTeamLocation } from '../core/workspace/new-project';
 import type { ApiKeys } from './keys';
 import type { Api, ApiResult, ExportResult } from '../shared/api';
 
@@ -91,6 +92,8 @@ export function createHandlers(app: Orchestrator, opts: {
   const real = (id: string) => store.getRealProject(str.parse(id)).id;
   /** Folders the native picker returned (and the app accepted). A project is only made in one of those, never in a path the window typed. */
   const pickedFolders = new Set<string>();
+  /** The same, for places picked to make a team's new folder in (kept apart: a location is not itself a team's folder). */
+  const pickedTeamLocations = new Set<string>();
   const pickedOnly = (p: string) => {
     if (!pickedFolders.has(str.parse(p))) throw new Error('Choose that folder with the folder picker first.');
     return p;
@@ -158,6 +161,13 @@ export function createHandlers(app: Orchestrator, opts: {
       pickedFolders.add(pick.kind === 'repo' ? pick.repo.path : pick.path);
       return pick;
     },
+    pickTeamLocation: async () => {
+      const folder = await opts.pickFolder('Choose a location for the new team folder');
+      if (!folder) return null;
+      const real = await checkTeamLocation(folder);
+      pickedTeamLocations.add(real);
+      return real;
+    },
     pickProjectLocation: async () => {
       const folder = await opts.pickFolder('Choose where to create the new project folder');
       if (!folder) return null;
@@ -215,7 +225,13 @@ export function createHandlers(app: Orchestrator, opts: {
     listOrgTeams: (...a) => app.listOrgTeams(z.tuple([str.max(200)]).parse(a)[0]),
     createOrgTeam: async (...a) => { const r = z.tuple([z.strictObject({
       projectId: str.max(200), parentTeamId: str.max(200).nullable(), name: orgName, repoPath: orgPath, defaultBranch: z.string().min(1).max(200).optional(),
+      newFolder: z.string().max(200).optional(),
     })]).parse(a)[0];
+      // A new folder is only made in a location the user picked for that.
+      if (r.newFolder !== undefined) {
+        if (!pickedTeamLocations.has(r.repoPath)) throw new Error('Choose that location with the folder picker first.');
+        return thenChanged(await app.createOrgTeam(r));
+      }
       // The project's own folder was picked when the project was made; anything else must come from the picker.
       const own = r.repoPath === store.getProject(real(r.projectId)).repoPath;
       return thenChanged(await app.createOrgTeam({ ...r, repoPath: own ? r.repoPath : pickedOnly(r.repoPath) })); },

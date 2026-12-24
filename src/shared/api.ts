@@ -76,8 +76,13 @@ export interface Api {
   listOrgTeams(projectId: string): OrgTeam[];
   /** Opens a folder picker for a team's folder (or a floating agent's own repo). null = cancelled. createOrgTeam and moveAgentToTeam accept only a folder chosen this way. */
   pickTeamFolder(): FolderPick | null;
-  /** parentTeamId null = a new root team. repoPath: a folder from pickTeamFolder, a git folder no other team uses; names are unique among siblings (max 100). */
-  createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam>;
+  /** Opens a folder picker for the place to make a team's new folder in. null = cancelled. Refused inside a git repository. Returns the real path. */
+  pickTeamLocation(): string | null;
+  /**
+   * parentTeamId null = a new root team. repoPath: a folder from pickTeamFolder, a git folder no other team uses; names are unique among siblings (max 100).
+   * With newFolder, repoPath is instead a location from pickTeamLocation: that folder is made in it (never reused) and gets git init and an empty first commit.
+   */
+  createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string; newFolder?: string }): Promise<OrgTeam>;
   renameOrgTeam(id: string, name: string): OrgTeam;
   /** Keeps the team's folder and agents. Refused if newParentId is the team or one of its sub-teams. */
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam;
