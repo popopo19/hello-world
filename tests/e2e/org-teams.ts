@@ -246,5 +246,15 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await dialog.getByRole('button', { name: 'Choose folder…' }).click();
   await dialog.getByRole('note').getByText(/not a git repository.*git init/).waitFor();
   assert.equal(await dialog.getByRole('button', { name: 'Create team' }).isDisabled(), false);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // New folder: pick where, name it, and the team is created in it.
+  const place = path.join(dir, 'new-team-place');
+  fs.mkdirSync(place);
+  pickNext(place);
+  await dialog.getByRole('button', { name: 'New folder…' }).click();
+  await dialog.getByLabel('New folder name').fill('made-here');
+  await dialog.getByRole('button', { name: 'Create team' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await openTeam('Again');
+  await page.locator('.team-page code', { hasText: path.join(fs.realpathSync(place), 'made-here') }).waitFor();
+  assert.ok(fs.existsSync(path.join(place, 'made-here', '.git')));
 }

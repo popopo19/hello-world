@@ -646,3 +646,10 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 
 ## Model is a dropdown (user, 2026-12-24)
 - Choosing an agent's model is a dropdown with "Other…" for typing any id; with no list it is a text box. Lists are only the ones the app already has: `MODELS` in `renderer/components/runtime.ts` and the local Ollama server's installed models. A saved unlisted model is kept and shown.
+
+## New folder for a new team (2026-12-24)
+
+- The create-team form has its own "New folder…" flow; it does not rely on the system folder picker offering one (Electron's `createDirectory` is macOS only).
+- The location comes from the native picker (`pickTeamLocation`); `createOrgTeam` takes it with `newFolder`. Every refusal that can be known runs before the folder is made; an existing folder is never reused.
+- A location inside a git repository is refused: `git init` is never nested.
+- Unchanged: choosing an existing subfolder of a repository as a team folder offers the repository's top folder.

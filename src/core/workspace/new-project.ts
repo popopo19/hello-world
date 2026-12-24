@@ -116,6 +116,20 @@ export async function folderState(folder: string): Promise<{ git: false } | { gi
 }
 
 /**
+ * May a team's new folder be made here? A new folder inside a git repository cannot get its own (git init is never nested), so it is
+ * refused before anything is made. Returns the real path. makeFolder runs the other folder rules.
+ */
+export async function checkTeamLocation(parent: string): Promise<string> {
+  let real: string;
+  try { real = fs.realpathSync(parent); } catch { throw new Error(`${parent} does not exist or cannot be read.`); }
+  if (isSystemFolder(real)) throw new Error(`Refused: ${real} is a system folder.`);
+  if (real.split(path.sep).includes('.git')) throw new Error(`Refused: ${real} is inside a .git folder.`);
+  const state = await runGit(real, 'Checking the folder', () => folderState(real));
+  if (state.git) throw new Error(`A new team folder cannot be made in ${real}, because that is inside the git repository ${state.top}. Choose a location outside that repository.`);
+  return real;
+}
+
+/**
  * For a team's folder: `git init` in a folder that is not inside any git repository, plus an EMPTY first commit (the user's files are
  * not committed, so nothing is staged or read). Refuses the home folder, system folders (including the root) and any path through a
  * ".git" folder, and never nests a repository inside another. Returns the branch name.
