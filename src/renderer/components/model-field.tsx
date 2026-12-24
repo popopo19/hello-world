@@ -32,8 +32,9 @@ const OTHER = '__other__';
  * Dropdown of installed Ollama models for the local server, else the known list, with "Other…" for typing any id.
  * With no list (none known, server down or still loading) it is a text box. The value is never changed for the user.
  */
-export function ModelField({ provider, local, value, onChange, builtin, codex = false, supportsTools }: {
+export function ModelField({ provider, local, value, onChange, builtin, codex = false, supportsTools, label = 'Model', hint }: {
   provider: string; local: boolean; value: string; onChange: (v: string) => void; builtin: boolean; codex?: boolean; supportsTools: ToolSupport;
+  label?: string; hint?: string;
 }) {
   const [installed, setInstalled] = useState<string[]>([]);
   useEffect(() => {
@@ -50,9 +51,9 @@ export function ModelField({ provider, local, value, onChange, builtin, codex = 
   const hasList = models.length > 0;
   const invalid = builtin && supportsTools === false;
   return (
-    <div className="field model-field"><span>Model</span>
+    <div className="field model-field"><span>{label}</span>
       {hasList && (
-        <select aria-label="Model" required value={typing ? OTHER : value} aria-invalid={invalid}
+        <select aria-label={label}required value={typing ? OTHER : value} aria-invalid={invalid}
           onChange={(e) => {
             if (e.target.value === OTHER) { setTyped(value); return; }
             setTyped(null);
@@ -64,10 +65,11 @@ export function ModelField({ provider, local, value, onChange, builtin, codex = 
         </select>
       )}
       {(!hasList || typing) && (
-        <input aria-label={hasList ? 'Other model' : 'Model'} required value={value} aria-invalid={invalid}
+        <input aria-label={hasList ? `Other ${label.toLowerCase()}` : label} required value={value} aria-invalid={invalid}
           onChange={(e) => { setTyped(e.target.value); onChange(e.target.value); }} />
       )}
-      {codex && <small>A model needs a recent enough Codex CLI (run <code>codex --version</code>); gpt-6.3-astra needs 0.177.0 or newer.</small>}
+      {hint && <small>{hint}</small>}
+      {codex &&<small>A model needs a recent enough Codex CLI (run <code>codex --version</code>); gpt-6.3-astra needs 0.177.0 or newer.</small>}
       {builtin && supportsTools === false && (
         <small role="alert">This model does not support tools, and the Built-in runtime needs them to work on files. Choose another model, or another runtime.</small>
       )}

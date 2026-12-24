@@ -1053,6 +1053,7 @@ try {
   await step('import your own .gguf: pick, confirm, progress, tool-less warning, name clash, cancel, delete', ollamaImportTest);
   await step('agent editor: a model without tools blocks Save on the Built-in runtime, one with tools saves', ollamaToolsTest);
   await step('Identity tab on a standalone agent: edit and save, and a model without tools blocks Save on Built-in', standaloneIdentityTest);
+  await step('Settings: model for summaries is a dropdown, an unlisted name is kept', summaryModelTest);
   await step('agent header: status next to the name; cost, tokens and task-budget use on the right; n/a without a record; wraps at 760px', agentUsageTest);
   await step('Dashboard shows the local model server as running, started by the app, with a model count',() => homeLocalModelsTest(/^Running, started by this app, \d+ models?$/));
   await step('remove local models and Ollama: confirm lists what goes, then Not installed and Install returns', ollamaRemoveTest);
@@ -1403,6 +1404,22 @@ async function ollamaToolsTest() {
   await save.click();
   await button(/^Save as v/).waitFor();
   assert.equal(await model.inputValue(), 'unlisted-model');
+}
+
+// Settings → "Model for summaries" is the same dropdown. Puts the default back.
+async function summaryModelTest() {
+  await button('Settings').click();
+  const list = page.getByLabel('Model for summaries', { exact: true });
+  const other = page.getByLabel('Other model for summaries');
+  const save = button('Save settings');
+  await list.selectOption({ label: 'Other…' });
+  await other.fill('unlisted-summary-model');
+  await save.click();
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Save settings' && b.disabled));
+  assert.equal(await other.inputValue(), 'unlisted-summary-model');
+  await list.selectOption('haiku');
+  await save.click();
+  await other.waitFor({ state: 'detached' });
 }
 
 // Needs the fake Ollama running (see ollamaToolsTest). Uses its own blank standalone agent and deletes it.
