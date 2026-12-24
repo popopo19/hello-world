@@ -116,7 +116,11 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
   const [location, setLocation] = useState<string | null>(null);
   const [folderName, setFolderName] = useState('');
   const { busy: picking, act } = useAction();
-  const chooseLocation = () => act(async () => { const r = await api.pickTeamLocation(); if (r) { setLocation(r); setProblem(''); } });
+  // A refusal goes in the form: the app's toast is behind the dialog.
+  const chooseLocation = () => act(async () => {
+    try { const r = await api.pickTeamLocation(); if (r) { setLocation(r); setProblem(''); } }
+    catch (e) { setProblem(teamProblem(e as Error)); }
+  });
   // Until a folder is chosen: the project's own, if no team has it yet.
   const own: FolderPick | null = teams.some((t) => t.repoPath === project.repoPath) ? null
     : { kind: 'repo', repo: { path: project.repoPath, branches: [project.defaultBranch], current: project.defaultBranch } };
