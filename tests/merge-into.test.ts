@@ -5,7 +5,7 @@ import { agentIdentity, checkMergeTarget, protectedBranches, Workspaces } from '
 import type { Project } from '../src/shared/types';
 import { makeRepo, sh, tempDir } from './helpers';
 
-const author = agentIdentity('Worker');
+const author = agentIdentity('Worker', '0123456789');
 
 function world(extra: Partial<Project> = {}) {
   const dir = tempDir();

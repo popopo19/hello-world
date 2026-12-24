@@ -636,3 +636,10 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - Moving an agent into a team that already has its name is refused.
 - Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
 - "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
+
+## Other worktrees are read only through the app's tools, images included (2026-12-24, Engineer 1)
+Replaces, in "Read other agents' worktrees" above, the mounting of peers for Claude Code at run start and the use of its own `Read` there.
+- **No mounts.** No sandbox gets another agent's worktree (`run_command` never did). The gate refuses `Read`, `Grep` and `Glob` there and names `read_file`. This closes the link-swapped-as-`Read`-opens risk.
+- **Check what was opened.** `read_file` and `list_files` open every path one part at a time without following links (`permissions/safe-open.ts`), then require the descriptor's own location to be the checked path. A path written as inside another worktree must resolve inside that worktree. In another worktree, hard-linked files are refused; FIFOs never block.
+- **Images.** PNG, JPEG, GIF, WebP by magic bytes, at most 3,750,000 bytes (5,000,000 as base64, within 5 MB an image), returned as MCP image content only to runtimes with `images` set (Claude Code). Others get a plain message. Built-in is not wired: images would be kept in its saved conversation, and an image the API rejects would break that conversation.
+- **Git authors.** Agent commits are authored as the shown name (`Team/Name` when repeated) with `<slug>+<first 8 of id>@hello-world.invalid`.

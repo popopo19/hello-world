@@ -30,6 +30,8 @@ export interface RuntimeContext {
 export interface RuntimeCapabilities extends Omit<RuntimeInfo, 'id'> {
   /** True if it has no file tools of its own and uses ours. */
   needsFileTools: boolean;
+  /** An image returned by one of our tools reaches the model. */
+  images?: boolean;
 }
 
 /** One object per run. */
