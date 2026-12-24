@@ -112,6 +112,7 @@ export async function setCloneCount(headId: string, n: number): Promise<void> {
         store.createClone(headId, index, tree);
       } catch (e) {
         await workspaces.remove(view, tree, { discardUncommitted: true }).catch(() => {});
+        await workspaces.deleteBranch(view, tree.branch).catch(() => {}); // made just above
         throw e;
       }
     }

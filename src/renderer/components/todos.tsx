@@ -6,6 +6,7 @@ import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Icon } from './icons';
 import { Markdown } from './markdown';
+import { useAgentLabel } from './project-files';
 // Columns: the three built-in ones (Open, In progress, Completed) and up to 7 the user adds. All but Completed are in priority order
 // (drag the card anywhere, or Alt+Up/Down on it); Completed is newest first. Columns reorder by dragging the header or Alt+Left/Right on it.
 // The whole card is the drag source. A drag never starts from a button, menu or field, and the details text can be selected.
@@ -37,6 +38,7 @@ export function Todos({ project }: { project: Project }) {
   const list = useLive(`${project.id}:todos:${tick}`, () => api.todoList(project.id));
   const columns = useLive(`${project.id}:todocols:${tick}`, () => api.todoColumns(project.id)) ?? [];
   const { busy, act } = useAction();
+  const nameOf = useAgentLabel();
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [subcategory, setSubcategory] = useState('');
@@ -132,7 +134,7 @@ export function Todos({ project }: { project: Project }) {
     drop: () => { const id = colDrag, at = colOver; setColDrag(null); setColOver(null); if (id) void placeCol(id, at); },
     move: moveCol,
   };
-  const actions = { busy, move, run, onEdit: setEditing, onDelete: setDeleting, dnd, loaded: !!list && columns.length > 0, columns, colDnd, count: columns.length, onRenameCol: setRenamingCol, onDeleteCol: setDeletingCol };
+  const actions = { nameOf, busy, move, run, onEdit: setEditing, onDelete: setDeleting, dnd, loaded: !!list && columns.length > 0, columns, colDnd, count: columns.length, onRenameCol: setRenamingCol, onDeleteCol: setDeletingCol };
 
   return (
     <section className="pane">
@@ -227,6 +229,7 @@ interface ColumnProps {
   busy: boolean; move: (id: string, s: TodoStatus) => unknown; run: (fn: () => Promise<unknown>) => unknown;
   expanded: boolean; toggleExpanded: (id: string) => void;
   onEdit: (t: Todo) => void; onDelete: (t: Todo) => void; dnd: Dnd;
+  nameOf: (id: string, shown: string) => string;
 }
 
 /** One column. It accepts card drops anywhere on it (the bottom of the column unless over a card); its heading is the handle for moving the column. */
@@ -304,7 +307,7 @@ function TodoColumn(p: ColumnProps) {
 
 const NO_DRAG = 'button, select, input, textarea, a, label';
 
-function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, columns }: ColumnProps & { t: Todo }) {
+function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, columns, nameOf }: ColumnProps & { t: Todo }) {
   const ref = useRef<HTMLDivElement>(null);
   const blocked = useRef(false);
   const { over } = dnd;
@@ -361,7 +364,7 @@ function Card({ t, status, rowId, busy, move, run, onEdit, onDelete, dnd, column
         {t.subcategory && <small className="todo-subcategory">{t.subcategory}</small>}
         {t.details && <Details todo={t} />}
         {status === 'done' && <small>{t.completedAt ? `Completed ${when(t.completedAt)}` : 'Completed'}</small>}
-        {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgent}</small>}
+        {t.lastChangedByAgent && <small>Last changed by {t.lastChangedByAgentId ? nameOf(t.lastChangedByAgentId, t.lastChangedByAgent) : t.lastChangedByAgent}</small>}
         <div className="todo-actions">
           {status === 'done'
             ? <button disabled={busy} aria-label={`Reopen ${t.title}`} onClick={() => run(() => api.todoReopen(t.id))}>Reopen</button>

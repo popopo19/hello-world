@@ -75,7 +75,7 @@ describe('tasks: window API', () => {
     await expect(w.h.todoAdd({ projectId: w.project.id, title: 'C', subcategory: 'x'.repeat(41) })).rejects.toThrow();
     expect((await w.h.todoAdd({ projectId: w.project.id, title: 'D', subcategory: 'x'.repeat(40) })).subcategory).toHaveLength(40);
     expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd' })).toMatchObject({ subcategory: '<b>UI</b>' });
-    expect(w.app.store.editTodo(b.id, 'B2', 'd', 'Agent')).toMatchObject({ title: 'B2', subcategory: '<b>UI</b>' });
+    expect(w.app.store.editTodo(b.id, 'B2', 'd', { id: 'gone', name: 'Agent' })).toMatchObject({ title: 'B2', subcategory: '<b>UI</b>' });
     expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'API' })).toMatchObject({ subcategory: 'API' });
     expect(await w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: '' })).toMatchObject({ subcategory: '' });
     await expect(w.h.todoEdit({ id: b.id, title: 'B', details: 'd', subcategory: 'x'.repeat(41) })).rejects.toThrow();

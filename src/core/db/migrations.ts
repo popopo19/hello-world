@@ -361,4 +361,10 @@ export const MIGRATIONS: string[] = [
   DROP INDEX IF EXISTS instance_name;
   CREATE UNIQUE INDEX instance_name ON agent_instances(project_id, COALESCE(team_id, ''), name) WHERE deleted_at IS NULL;
   `,
+  // Which agent (by id) last changed a task or project file, so "Last changed by" follows renames and tells same-named agents apart.
+  // Older rows have none and keep the stored name.
+  `
+  ALTER TABLE todos ADD COLUMN last_changed_agent_id TEXT;
+  ALTER TABLE project_files ADD COLUMN last_changed_agent_id TEXT;
+  `,
 ];

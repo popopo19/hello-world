@@ -85,7 +85,11 @@ describe('clone routing', () => {
     await Promise.all([first.finished, second.finished]);
     expect(t.heard).toEqual(['eng', 'eng']);
     const [c1, c2] = [t.ids.a, t.ids.b].map((id) => t.calls().find((c) => c.callerId === id)!);
-    expect(c1!.endedAt!).toBeLessThanOrEqual(c2!.endedAt!); // the earlier asker was served first
+    // The earlier asker was served first: its run on the clone started first. (Not endedAt: that is written after an async git
+    // check of the clone's work, so two back-to-back calls can finish that check in either order.)
+    const runs = (t.app.store.db.prepare('SELECT id FROM runs ORDER BY rowid').all() as { id: string }[]).map((r) => r.id);
+    expect(runs.indexOf(c1!.runId!)).toBeGreaterThanOrEqual(0);
+    expect(runs.indexOf(c1!.runId!)).toBeLessThan(runs.indexOf(c2!.runId!));
   });
 
   it('sends to one clone directly by its own id, and to the group through sendToGroup', async () => {
