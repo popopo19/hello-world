@@ -643,3 +643,6 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - **Check what was opened.** `read_file` and `list_files` open every path one part at a time without following links (`permissions/safe-open.ts`), then require the descriptor's own location to be the checked path. A path written as inside another worktree must resolve inside that worktree. In another worktree, hard-linked files are refused; FIFOs never block.
 - **Images.** PNG, JPEG, GIF, WebP by magic bytes, at most 3,750,000 bytes (5,000,000 as base64, within 5 MB an image), returned as MCP image content only to runtimes with `images` set (Claude Code). Others get a plain message. Built-in is not wired: images would be kept in its saved conversation, and an image the API rejects would break that conversation.
 - **Git authors.** Agent commits are authored as the shown name (`Team/Name` when repeated) with `<slug>+<first 8 of id>@hello-world.invalid`.
+
+## Model is a dropdown (user, 2026-12-24)
+- Choosing an agent's model is a dropdown with "Other…" for typing any id; with no list it is a text box. Lists are only the ones the app already has: `MODELS` in `renderer/components/runtime.ts` and the local Ollama server's installed models. A saved unlisted model is kept and shown.

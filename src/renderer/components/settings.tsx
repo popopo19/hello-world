@@ -4,6 +4,7 @@ import { api } from '../client';
 import { NumberInput, useAction, useOnce } from '../hooks';
 import { applyTheme } from '../theme';
 import { LocalServerControl } from './local-server';
+import { ModelField } from './model-field';
 
 export function Settings() {
   const loaded = useOnce(() => api.getSettings());
@@ -129,10 +130,9 @@ function Form({ saved, reload }: { saved: Values; reload: () => Promise<void> })
       <h3>Memory</h3>
       <div className="grid">
         {number('memoryLimitChars', 'Size limit, in characters', 'Past this, the oldest entries are merged.')}
-        <label className="field"><span>Model for summaries</span>
-          <input required value={form.summaryModel} onChange={(e) => set({ summaryModel: e.target.value })} />
-          <small>For Claude Code agents. Others use their own.</small>
-        </label>
+        {/* Summaries for Claude Code agents go through Claude, so the list is Anthropic's. */}
+        <ModelField label="Model for summaries" provider="anthropic" local={false} builtin={false} supportsTools={null}
+          value={form.summaryModel} onChange={(summaryModel) => set({ summaryModel })} hint="For Claude Code agents. Others use their own." />
       </div>
 
       <h3>Prices</h3>

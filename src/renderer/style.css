@@ -138,6 +138,7 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .field { display: block; margin-bottom: 18px; }
 .field > span { display: block; font-weight: 500; margin-bottom: 6px; }
 .field > small { display: block; margin-top: 6px; }
+.model-field select + input { margin-top: 6px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .perms { margin-top: 12px; }
 .perm { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
