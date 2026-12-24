@@ -459,7 +459,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
 <li>Pick a <b>Starter pack</b> and the team it goes to. The dialog says which agents it will add, and which names that team already has ("Already in this team: …").</li>
-<li>If one agent cannot be added (for example its worktree cannot be made), nothing of it is kept, its clones included. Agents added before it stay, the ones after it are not tried, and the message says which were and were not added. Adding the starter pack again adds the rest.</li>
+<li>If one agent cannot be added (for example its worktree cannot be made), nothing of it is kept, its clones included. The exception is work: an agent of that group that is already running, has unmerged commits or has uncommitted changes (or cannot be checked) is not removed, nor is the group's first agent then, and the message says what was kept. Adding the pack again skips a kept agent, so set its number of clones yourself. Agents added before it stay, the ones after it are not tried, and the message says which were and were not added. Adding the starter pack again adds the rest.</li>
 <li>Members whose name is already used in that team are skipped, so one pack can be added to several teams. If nothing is left to add, <b>Add starter pack</b> is disabled.</li>
 <li>If you have no starter packs, the dialog offers <b>Open agent library</b> (starter packs are made there).</li>
 </ul>

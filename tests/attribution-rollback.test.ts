@@ -60,6 +60,57 @@ describe('a starter pack that fails partway', () => {
     return { ...s, pack, repo, worktrees, names };
   }
 
+  /** Makes git's checkout really fail in the worktree folder named `folder`, after running `first` there (a shell command). */
+  function breakCheckout(repo: string, folder: string, first = 'true') {
+    const script = path.join(repo, '.git', 'smudge.sh');
+    fs.writeFileSync(script, `case "$PWD" in */${folder}) ${first}; exit 1;; esac\nexec cat\n`);
+    fs.writeFileSync(path.join(repo, '.git', 'info', 'attributes'), '* filter=break\n');
+    sh(repo, 'config', 'filter.break.smudge', `sh '${script}'`);
+    sh(repo, 'config', 'filter.break.clean', 'cat'); // or "git status" would fail too
+    sh(repo, 'config', 'filter.break.required', 'true');
+    return () => sh(repo, 'config', '--remove-section', 'filter.break');
+  }
+
+  it.each(['beta', 'beta-3'])('leaves no branch or folder when "git worktree add" itself fails for %s', async (folder) => {
+    const s = await packWorld();
+    const before = branches(s.repo);
+    const trees = s.worktrees();
+    const repair = breakCheckout(s.repo, folder);
+    await expect(s.app.addTeam(s.project.id, s.pack.id)).rejects.toThrow(/git worktree failed.*Nothing of "Beta" was kept\./s);
+    expect(s.names()).toEqual(['Alpha', 'Worker']);
+    const alpha = s.app.store.listInstances().find((a) => a.name === 'Alpha')!;
+    expect(branches(s.repo).filter((b) => !before.includes(b))).toEqual([alpha.branch]);
+    expect(s.worktrees()).toBe(trees + 1);
+    expect(fs.existsSync(path.join(path.dirname(alpha.worktreePath), folder))).toBe(false);
+
+    repair();
+    expect((await s.app.addTeam(s.project.id, s.pack.id)).map((a) => a.name)).toEqual(['Beta', 'Gamma']);
+  });
+
+  it('never deletes a branch that was there before', async () => {
+    const s = await packWorld();
+    // "git branch agents/demo/beta" cannot be made while a branch sits below that name.
+    sh(s.repo, 'branch', 'agents/demo/beta/mine');
+    await expect(s.app.addTeam(s.project.id, s.pack.id)).rejects.toThrow('Nothing of "Beta" was kept.');
+    expect(branches(s.repo)).toContain('agents/demo/beta/mine');
+  });
+
+  it.each([
+    ['unmerged commits', 'git -c user.name=t -c user.email=t@t.invalid commit -q --allow-empty -m work', '1 unmerged commit on agents/demo/beta'],
+    ['uncommitted changes', 'echo work > new.txt', 'uncommitted changes in its worktree'],
+  ])('keeps a head that gained %s while its clones were being made', async (_what, work, reason) => {
+    const s = await packWorld();
+    // The head does its work just before the third agent's checkout fails.
+    breakCheckout(s.repo, 'beta-3', `( cd ../beta && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && ${work} )`);
+    await expect(s.app.addTeam(s.project.id, s.pack.id)).rejects.toThrow(
+      `Added: Alpha. Not added: Gamma. Kept from "Beta", so that no work is lost: Beta (${reason}). Adding the starter pack again adds the rest, but skips "Beta"`);
+    expect(s.names()).toEqual(['Alpha', 'Beta', 'Worker']);
+    const beta = s.app.store.listInstances().find((a) => a.name === 'Beta')!;
+    const p = await s.app.workspaces.progress(s.app.store.repoFor(beta), beta);
+    expect(p.ahead > 0 || p.dirty).toBe(true);
+    expect(branches(s.repo).filter((b) => b.includes('beta'))).toEqual(['agents/demo/beta']);
+  });
+
   it.each(['the head worktree', 'a clone worktree', 'a clone record'])('keeps nothing of the failed agent when %s fails', async (what) => {
     const s = await packWorld();
     const before = branches(s.repo);
