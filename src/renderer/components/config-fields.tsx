@@ -51,7 +51,7 @@ export function ConfigFields({ form, set, setup, resetKey = 0 }: {
             </select>
           </label>
         </div>
-        <ModelField provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} codex={form.runtime === 'codex'} supportsTools={supportsTools} />
+        <ModelField key={form.provider} provider={form.provider} local={local} value={form.model} onChange={(model) => set({ model })} builtin={form.runtime === 'builtin'} codex={form.runtime === 'codex'} supportsTools={supportsTools} />
         {problems.length > 0 && <ul className="notes" aria-label="Warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
         <div className="pair" key={resetKey}>
           <label className="field"><span>Expected minutes</span>

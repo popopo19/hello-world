@@ -526,6 +526,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   <li>If the form has unsaved edits, a dialog "Discard your unsaved changes?" asks first; it duplicates the <i>saved</i> version, not your edits.</li>
   </ul></li>
 <li><b>Delete agent…</b> asks for confirmation and removes only the library entry. The library keeps no record of which agents were made from it, so the dialog gives no count; agents in projects and starter pack members are independent copies and are not deleted or changed. Past tasks and costs are kept. The delete is audit-logged. Agents have no tool to delete templates or starter packs. Deleting a starter pack likewise leaves every agent in projects and the library untouched.</li>
+<li><b>Model</b> is a dropdown, the same in the library, the Identity tab and starter pack members. It lists the Claude names (Anthropic), the known OpenAI ids, or the installed models (local Ollama). <b>Other…</b> opens a box to type any id, and a saved model that is not listed stays there unchanged. With nothing to list (OpenRouter, other servers, or Ollama not running) it is just a text box.</li>
 <li>A built-in-runtime agent cannot be saved with a model that does not support tools (<b>Save</b> is disabled while that is true).</li>
 <li>Starter packs live in the library too (see <a href="#ha-agents-teams">Adding agents and starter packs</a>). A saved starter pack's form has a <b>Duplicate</b> button: it saves a copy named "&lt;name&gt; copy" (then "copy 2"…), with every member an independent copy, and opens it so you can rename it. The original is untouched. With unsaved edits it asks "Discard your unsaved changes?" first and copies the saved starter pack.</li>
 </ul>
@@ -1399,7 +1400,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Local model servers</b>: id, title, address and the "Free / runs on this computer" checkbox, for any server that speaks the OpenAI API (Ollama, LM Studio, vLLM). Add server / Remove.</li>
 <li><b>Agents talking to each other</b>: messages and tokens per agent, the counting window in minutes, reply time in minutes, longest chain of calls. Past a limit, agents wait for you.</li>
 <li><b>Tasks</b>: expected minutes (for new library agents) and the default task budget.</li>
-<li><b>Memory</b>: size limit in characters and the model used for summaries.</li>
+<li><b>Memory</b>: size limit in characters and the model used for summaries (the same dropdown as other model fields, with the Claude names and <b>Other…</b>).</li>
 <li><b>Prices</b>: per-model price rows (see the cost rule).</li>
 <li><b>Tool folders</b>: extra folders commands may read, one per line.</li>
 <li>One <b>Save settings</b> button at the bottom, active only when something changed.</li>
@@ -1448,7 +1449,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>The tool-model rule</h3>
 <ul>
 <li>The <b>Built-in runtime</b> needs a model that supports tools to work on files.</li>
-<li>The agent editor lists installed models. For a local Ollama model without tools it shows a message, and <b>Save is blocked</b>. The core checks the same rule again when saving.</li>
+<li>The agent editor lists installed models in the <b>Model</b> dropdown (<b>Other…</b> types any name). For a local Ollama model without tools it shows a message, and <b>Save is blocked</b>. The core checks the same rule again when saving.</li>
 <li>If tool support cannot be checked, the editor says so and does not block.</li>
 </ul>
 <h3>Removal</h3>

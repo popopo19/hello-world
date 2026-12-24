@@ -62,7 +62,7 @@ function ImportDialog({ preview, onClose, onDone, error, setError }: {
       <ul>
         {preview.items.map((it, i) => (
           <li key={i}>
-            <b>{it.name}</b>: {it.runtime} / {it.provider} / {it.model}; system instructions {it.systemPromptLength} characters.
+            <b>{it.name}</b>{(it.clones ?? 1) > 1 ? ` (${it.clones} clones)` : ''}: {it.runtime} / {it.provider} / {it.model}; system instructions {it.systemPromptLength} characters.
             <br />
             <small>
               Permissions: {Object.entries(it.permissions.modes).map(([k, v]) => `${k} ${v}`).join(', ') || 'none granted'}
