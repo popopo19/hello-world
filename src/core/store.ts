@@ -9,6 +9,8 @@ import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
 import { distinctSubcategories } from './todos';
 import { slugify, type RepoView } from './workspace/git';
 import { cloneName } from './clones';
+/** Who changed a task: an agent, with the name it had then, or null for the user. */
+export type TodoAuthor = { id: string; name: string } | null;
 
 type Row = Record<string, any>;
 
@@ -654,11 +656,22 @@ export class Store {
     this.exec('UPDATE projects SET budget = ? WHERE id = ?', JSON.stringify(usd === null ? {} : { usd }), projectId);
   }
 
-  // To-dos. The window writes freely; agents only through the gated edit_todos tools, passing their name as `by`. Delete is window-only.
+  /** The current name of the agent that made a change ("Engineer 1" for a group's head). A removed agent, or a row from before
+   *  ids were recorded, keeps the name stored with the change. Qualifying same-named agents is left to whoever shows it. */
+  private authorName(agentId: string | null | undefined, stored: string): string {
+    if (!agentId) return stored;
+    const r = this.one('SELECT name, clone_of FROM agent_instances WHERE id = ? AND deleted_at IS NULL', agentId);
+    if (!r) return stored;
+    const size = r.clone_of ? 1 : this.groupIds(agentId).length;
+    return size > 1 ? cloneName({ name: r.name }, 1, size) : r.name;
+  }
+
+  // To-dos. The window writes freely; agents only through the gated edit_todos tools, passing who they are as `by`. Delete is window-only.
   private todoFrom(r: Row): Todo {
     return {
       id: r.id, projectId: r.project_id, title: r.title, details: r.details, position: r.position, done: r.status === 'done', status: r.status,
-      createdAt: r.created_at, completedAt: r.completed_at, lastChangedByAgent: r.last_changed_agent ?? null,
+      createdAt: r.created_at, completedAt: r.completed_at, lastChangedByAgent: r.last_changed_agent === null ? null : this.authorName(r.last_changed_agent_id, r.last_changed_agent),
+      lastChangedByAgentId: r.last_changed_agent_id ?? null,
       subcategory: r.subcategory ?? '',
     };
   }
@@ -738,18 +751,18 @@ export class Store {
     if (!r) throw new Error('That task no longer exists.');
     return this.todoFrom(r);
   }
-  addTodo(projectId: string, title: string, details = '', by: string | null = null, subcategory = ''): Todo {
+  addTodo(projectId: string, title: string, details = '', by: TodoAuthor = null, subcategory = ''): Todo {
     const count = (this.one('SELECT COUNT(*) AS n FROM todos WHERE project_id = ?', projectId) as { n: number }).n;
     if (count >= MAX_TODOS) throw new Error(`A project can have at most ${MAX_TODOS} tasks. Delete some to add more.`);
     const id = randomUUID();
-    this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent, subcategory) VALUES (?,?,?,?,?,0,?,NULL,?,?,?)',
-      id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by, subcategory);
+    this.exec('INSERT INTO todos (id, project_id, title, details, position, done, created_at, completed_at, status, last_changed_agent, last_changed_agent_id, subcategory) VALUES (?,?,?,?,?,0,?,NULL,?,?,?,?)',
+      id, projectId, title, details, this.nextTodoPosition(projectId, 'open'), Date.now(), 'open', by?.name ?? null, by?.id ?? null, subcategory);
     return this.getTodo(id);
   }
-  editTodo(id: string, title: string, details: string, by: string | null = null, subcategory?: string): Todo {
+  editTodo(id: string, title: string, details: string, by: TodoAuthor = null, subcategory?: string): Todo {
     const old = this.getTodo(id);
     // Left out (agents, or a window call without it) keeps the current subcategory.
-    this.exec('UPDATE todos SET title = ?, details = ?, last_changed_agent = ?, subcategory = ? WHERE id = ?', title, details, by, subcategory ?? old.subcategory, id);
+    this.exec('UPDATE todos SET title = ?, details = ?, last_changed_agent = ?, last_changed_agent_id = ?, subcategory = ? WHERE id = ?', title, details, by?.name ?? null, by?.id ?? null, subcategory ?? old.subcategory, id);
     return this.getTodo(id);
   }
   deleteTodo(id: string): void {
@@ -757,7 +770,7 @@ export class Store {
     this.exec('DELETE FROM todos WHERE id = ?', id);
   }
   /** ids must be exactly the project's to-dos in that column (open by default). Only items that actually move are marked as changed by `by`. */
-  reorderTodos(projectId: string, ids: string[], status: TodoStatus = 'open', by: string | null = null): Todo[] {
+  reorderTodos(projectId: string, ids: string[], status: TodoStatus = 'open', by: TodoAuthor = null): Todo[] {
     if (status === 'done') throw new Error('The Completed column is ordered by completion time and cannot be reordered.');
     const colName = this.requireColumn(projectId, status).name;
     const before = this.listTodos(projectId).filter((t) => t.status === status).map((t) => t.id);
@@ -765,17 +778,17 @@ export class Store {
     if (ids.length !== before.length || ids.some((i) => !before.includes(i))) throw new Error(`The list must contain exactly the tasks of the “${colName}” column of this project.`);
     this.db.transaction(() => ids.forEach((i, n) => {
       this.exec('UPDATE todos SET position = ? WHERE id = ?', n, i);
-      if (before[n] !== i) this.exec('UPDATE todos SET last_changed_agent = ? WHERE id = ?', by, i);
+      if (before[n] !== i) this.exec('UPDATE todos SET last_changed_agent = ?, last_changed_agent_id = ? WHERE id = ?', by?.name ?? null, by?.id ?? null, i);
     }))();
     return this.listTodos(projectId);
   }
   /** Moves to the bottom of the target column; moving to done records the time. */
-  setTodoStatus(id: string, status: TodoStatus, by: string | null = null): Todo {
+  setTodoStatus(id: string, status: TodoStatus, by: TodoAuthor = null): Todo {
     const t = this.getTodo(id);
     this.requireColumn(t.projectId, status);
     if (t.status === status) return t;
-    if (status === 'done') this.exec('UPDATE todos SET status = ?, done = 1, completed_at = ?, last_changed_agent = ? WHERE id = ?', status, Date.now(), by, id);
-    else this.exec('UPDATE todos SET status = ?, done = 0, completed_at = NULL, position = ?, last_changed_agent = ? WHERE id = ?', status, this.nextTodoPosition(t.projectId, status), by, id);
+    if (status === 'done') this.exec('UPDATE todos SET status = ?, done = 1, completed_at = ?, last_changed_agent = ?, last_changed_agent_id = ? WHERE id = ?', status, Date.now(), by?.name ?? null, by?.id ?? null, id);
+    else this.exec('UPDATE todos SET status = ?, done = 0, completed_at = NULL, position = ?, last_changed_agent = ?, last_changed_agent_id = ? WHERE id = ?', status, this.nextTodoPosition(t.projectId, status), by?.name ?? null, by?.id ?? null, id);
     return this.getTodo(id);
   }
   completeTodo(id: string): Todo { return this.setTodoStatus(id, 'done'); }
@@ -830,9 +843,11 @@ export class Store {
   /** After a crash nothing is really running: clear state left by the previous process. */
   // Project files (records only; the content is on disk, see project-files.ts)
   private projectFileFrom(r: Row): ProjectFileInfo {
+    const who = (kind: 'user' | 'agent', agentId: string | null, stored: string) =>
+      ({ kind, name: this.authorName(agentId, stored), ...(agentId ? { agentId } : {}) });
     return {
       name: r.name, size: r.size,
-      addedBy: { kind: r.added_by_kind, name: r.added_by_name }, lastChangedBy: { kind: r.last_changed_kind, name: r.last_changed_by },
+      addedBy: who(r.added_by_kind, r.added_by_agent_id, r.added_by_name), lastChangedBy: who(r.last_changed_kind, r.last_changed_agent_id, r.last_changed_by),
       createdAt: r.created_at, updatedAt: r.updated_at,
     };
   }
@@ -847,16 +862,16 @@ export class Store {
   putProjectFile(projectId: string, name: string, size: number, by: { kind: 'user' | 'agent'; agentId?: string; name: string }): void {
     const now = Date.now();
     this.exec(
-      `INSERT INTO project_files (project_id, name, size, added_by_kind, added_by_agent_id, added_by_name, last_changed_kind, last_changed_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT (project_id, name) DO UPDATE SET size = excluded.size, last_changed_kind = excluded.last_changed_kind, last_changed_by = excluded.last_changed_by, updated_at = excluded.updated_at`,
-      projectId, name, size, by.kind, by.agentId ?? null, by.name, by.kind, by.name, now, now);
+      `INSERT INTO project_files (project_id, name, size, added_by_kind, added_by_agent_id, added_by_name, last_changed_kind, last_changed_by, last_changed_agent_id, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT (project_id, name) DO UPDATE SET size = excluded.size, last_changed_kind = excluded.last_changed_kind, last_changed_by = excluded.last_changed_by, last_changed_agent_id = excluded.last_changed_agent_id, updated_at = excluded.updated_at`,
+      projectId, name, size, by.kind, by.agentId ?? null, by.name, by.kind, by.name, by.agentId ?? null, now, now);
   }
   setProjectFileSize(projectId: string, name: string, size: number): void {
     this.exec('UPDATE project_files SET size = ? WHERE project_id = ? AND name = ?', size, projectId, name);
   }
   renameProjectFile(projectId: string, name: string, newName: string): void {
-    this.exec('UPDATE project_files SET name = ?, last_changed_kind = ?, last_changed_by = ?, updated_at = ? WHERE project_id = ? AND name = ?', newName, 'user', 'User', Date.now(), projectId, name);
+    this.exec('UPDATE project_files SET name = ?, last_changed_kind = ?, last_changed_by = ?, last_changed_agent_id = NULL, updated_at = ? WHERE project_id = ? AND name = ?', newName, 'user', 'User', Date.now(), projectId, name);
   }
   deleteProjectFile(projectId: string, name: string): void {
     this.exec('DELETE FROM project_files WHERE project_id = ? AND name = ?', projectId, name);

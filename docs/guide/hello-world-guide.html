@@ -448,7 +448,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>Pick an <b>Agent</b> from your library, then give it a <b>Name in this project</b> (it defaults to the template's name).</li>
 <li>Pick the <b>Team</b> it joins (<i>No team</i> or one of the project's teams).</li>
-<li>Names are unique within a team (agents with <i>No team</i> count as one group), not across the project: two teams can each have a <b>Lead</b>. Where agents of several teams are listed together (Dashboard, approval cards, notifications, usage, merge notices, move and delete dialogs), lists and buttons show a repeated name as <b>Lead (Frontend)</b> or <b>Lead (no team)</b>, with the team's path ("Web/Core") if team names repeat too. Text written by the app's core (waiting reasons, approval summaries, the call tables) shows <b>Frontend/Lead</b> instead, or <b>floating/Lead</b> for an agent with no team.Agents address each other with <b>Team/Name</b> when a name fits more than one. Moving an agent into a team that already has its name is refused.</li>
+<li>Names are unique within a team (agents with <i>No team</i> count as one group), not across the project: two teams can each have a <b>Lead</b>. Where agents of several teams are listed together (Dashboard, approval cards, notifications, usage, merge notices, move and delete dialogs), lists and buttons show a repeated name as <b>Lead (Frontend)</b> or <b>Lead (no team)</b>, with the team's path ("Web/Core") if team names repeat too. Text written by the app's core (waiting reasons, approval summaries, the call tables) shows <b>Frontend/Lead</b> instead, or <b>floating/Lead</b> for an agent with no team. Agents address each other with <b>Team/Name</b> when a name fits more than one. Moving an agent into a team that already has its name is refused.</li>
 <li>The app creates the agent's own <b>branch</b> and its own <b>worktree</b> (its own copy of the code). Agents never share a worktree.</li>
 <li>The branch and worktree are made in the repository of the agent's <b>team</b> (a floating agent uses its own repository). Branches, merges, Changes and "update from main" all work against that repository and its default branch, so two teams with separate repositories can run agents side by side. A project with no team needs a team (or the agent's own repository) before an agent can be added.</li>
 <li>Branch names: the first team and floating agents use <code>agents/&lt;project&gt;/&lt;agent&gt;</code>; other teams use <code>agents/&lt;project&gt;/&lt;team&gt;.t/&lt;agent&gt;</code>. Moving an agent to another team gives it a fresh worktree and branch there and removes the old ones (never the repository); if that would lose unmerged commits or uncommitted files, it asks first.</li>
@@ -459,6 +459,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>Starter pack tab: a whole starter pack at once</h3>
 <ul>
 <li>Pick a <b>Starter pack</b> and the team it goes to. The dialog says which agents it will add, and which names that team already has ("Already in this team: …").</li>
+<li>If one agent cannot be added (for example its worktree cannot be made), nothing of it is kept, its clones included. Agents added before it stay, the ones after it are not tried, and the message says which were and were not added. Adding the starter pack again adds the rest.</li>
 <li>Members whose name is already used in that team are skipped, so one pack can be added to several teams. If nothing is left to add, <b>Add starter pack</b> is disabled.</li>
 <li>If you have no starter packs, the dialog offers <b>Open agent library</b> (starter packs are made there).</li>
 </ul>
@@ -472,7 +473,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
   <li><b>Create a new agent</b>: a <b>starter-pack-only agent</b>. It is not in the library, starts with nothing granted, and exists only in this starter pack.</li>
   <li><b>Copy the agents from a project</b>: copies that project's agents with their <i>effective</i> settings (template plus the agent's own changes). If the starter pack already has agents, a dialog <b>"Replace the agents in this starter pack?"</b> asks first, and says nothing is saved until you save the starter pack.</li>
   <li>Edit or Remove each member. Names in a starter pack must differ; a starter pack needs at least one agent and a title.</li>
-  <li><b>Number of clones</b> on each member (a whole number from 1 to 1000, default 1): adding the starter pack to a project creates that agent as a group of that many <a href="#ha-clones">clones</a>. The export file (JSON) carries the count; an older file without it imports as 1; a bad value (0, negative, not a number, over 1000) is refused with a message.</li>
+  <li><b>Number of clones</b> on each member (a whole number from 1 to 1000, default 1): adding the starter pack to a project creates that agent as a group of that many <a href="#ha-clones">clones</a>. The import dialog shows each starter-pack agent's clone count, for example "(3 clones)". The export file (JSON) carries the count; an older file without it imports as 1; a bad value (0, negative, not a number, over 1000) is refused with a message.</li>
   </ul></li>
 <li>Deleting a starter pack keeps the agents in your library and projects.</li>
 <li>The New project dialog can also add a starter pack on creation.</li>
@@ -1287,7 +1288,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Both permissions are Always / Ask / Never. Nothing is granted by default, so the first use asks you. The approval shows the agent's full text (up to 200 and 5000 characters).</li>
 <li><span class="cannot">Agents cannot</span> delete tasks, and cannot add, rename, move or delete columns. Delete is user-only.</li>
 <li>Standalone agents have no board; the tools are not offered to them.</li>
-<li>When an agent changes a card, it shows "Last changed by &lt;agent&gt;".</li>
+<li>When an agent changes a card, it shows "Last changed by &lt;agent&gt;". It is the agent's current name (a rename shows the new one), as "Name (Team)" where names repeat. A change recorded by an older version keeps the name stored then, as does a change by an agent since removed.</li>
 <li>The same limits apply as in the window (title 200, details 5000, 500 per project).</li>
 </ul>
 </section>
@@ -1303,7 +1304,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Names are flat: no folders, no control or reserved characters, no leading dots, at most 100 characters. A name already taken gets " (2)", " (3)", and so on.</li>
 <li>Refused with a reason shown per file: links, folders, devices and pipes, files that change while being read, files too large, and anything that fails the same checks as <i>Extra read access</i> (secret-looking names, login folders such as <code>~/.ssh</code>, the app's own data folder, system folders).</li>
 <li>Per file row: preview (name button), <b>Rename</b> (never replaces an existing name), <b>Remove</b> (asks first; "This cannot be undone"), and for <code>.html</code> / <code>.htm</code> files <b>Open in browser</b>. The buttons are icons with tooltips and names.</li>
-<li>Each row shows size, "added by", "last changed by" (You or the agent's name) and the time.</li>
+<li>Each row shows size, "added by", "last changed by" (You or the agent's name) and the time. Agent names follow the agent as on task cards: the current name, "Name (Team)" where names repeat ("Team/Name" in what agents are told).</li>
 <li>Preview shows up to 200 KB. <code>.md</code> files are shown as Markdown; other text as plain text. Binary files (a NUL byte, or not valid UTF-8) are not shown.</li>
 </ul>
 <h3>Agent access</h3>

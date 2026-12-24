@@ -636,3 +636,7 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - Moving an agent into a team that already has its name is refused.
 - Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
 - "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
+
+## Change attribution and failed starter-pack adds (2026-12-24, Engineer 4)
+- "Last changed by" on tasks and project files (and "added by") follows the agent id: the current name is shown, "Name (Team)" in the window and "Team/Name" in core-written text where names repeat. Rows without an id, and removed agents, keep the name stored with the change.
+- If a starter pack member cannot be added, that member is removed completely (clones, worktrees, and the branches just made for them). Members added before it stay, later ones are not tried, and the error names both lists. Adding the pack again adds the rest, since names already in the team are skipped. A failed single add or clone likewise deletes the branch it had just made.
