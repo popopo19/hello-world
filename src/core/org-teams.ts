@@ -172,6 +172,17 @@ export class OrgTeams {
     return { path: repoPath, defaultBranch: branch ?? 'main' };
   }
 
+  /** What create() would refuse, asked before a new folder is made for the team (`folder` does not exist yet), so none is left behind. */
+  checkNewTeam(projectId: string, parentTeamId: string | null, name: string, folder: string): void {
+    const n = this.cleanName(name);
+    if (parentTeamId !== null) {
+      if (this.get(parentTeamId).projectId !== projectId) throw new Error('The parent team belongs to a different project.');
+      if (this.deleting.has(parentTeamId)) throw new Error('That team is being deleted.');
+    }
+    this.checkSiblingName(projectId, parentTeamId, n);
+    this.checkFolder(folder, { projectId });
+  }
+
   async create(i: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string }): Promise<OrgTeam> {
     this.store.getRealProject(i.projectId);
     const name = this.cleanName(i.name);
