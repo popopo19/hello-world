@@ -1381,18 +1381,28 @@ async function ollamaToolsTest() {
   await button(/^Helper/).click();
   await page.getByLabel('Runtime').selectOption({ label: 'Built-in' });
   await page.getByLabel('Provider').selectOption({ label: 'Ollama (local)' });
-  const model = page.locator('input[list=models]');
+  const list = page.getByLabel('Model', { exact: true });
+  const model = page.getByLabel('Other model');
   const save = button(/^Save as v/);
+  await list.locator('option', { hasText: 'locked-model:latest' }).waitFor({ state: 'attached' });
+  await list.selectOption({ label: 'Other…' });
   await model.fill('notools-model:latest');
   await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor();
   assert.equal(await save.isDisabled(), true);
-  await model.fill('locked-model:latest'); // a normal fake model: has tools
+  await list.selectOption('locked-model:latest'); // a normal fake model: has tools
   await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor({ state: 'detached' });
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && !b.disabled)); // the check is debounced and Save waits for it
   assert.equal(await save.isEnabled(), true);
   await save.click();
   await button(/^Save as v/).waitFor();
-  assert.equal(await model.inputValue(), 'locked-model:latest');
+  assert.equal(await list.inputValue(), 'locked-model:latest');
+  // An unlisted model is kept and shown in the text box.
+  await list.selectOption({ label: 'Other…' });
+  await model.fill('unlisted-model');
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && !b.disabled));
+  await save.click();
+  await button(/^Save as v/).waitFor();
+  assert.equal(await model.inputValue(), 'unlisted-model');
 }
 
 // Needs the fake Ollama running (see ollamaToolsTest). Uses its own blank standalone agent and deletes it.
@@ -1414,7 +1424,8 @@ async function standaloneIdentityTest() {
   // A model without tools on the Built-in runtime blocks Save.
   await form.getByLabel('Runtime').selectOption({ label: 'Built-in' });
   await form.getByLabel('Provider').selectOption({ label: 'Ollama (local)' });
-  await form.locator('input[list=models]').fill('notools-model:latest');
+  await form.getByLabel('Model', { exact: true }).selectOption({ label: 'Other…' });
+  await form.getByLabel('Other model').fill('notools-model:latest');
   await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor();
   assert.equal(await button('Save').isDisabled(), true);
   await shot('identity-standalone');

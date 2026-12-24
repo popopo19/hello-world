@@ -636,3 +636,6 @@ Supersedes the earlier rule that deleting a single clone is refused (shrink inst
 - Moving an agent into a team that already has its name is refused.
 - Agents can name each other by id, "Team/Name" (or "Parent/Team/Name", "floating/Name") or plain name. A plain name means the caller's own team first; otherwise it must be the only match, or it is refused.
 - "/Team/Name" means the full team path from the root, so it picks a root team's agent when a nested team has the same name. A string that fits both a literal name containing "/" and a qualified form is refused.
+
+## Model is a dropdown (user, 2026-12-24)
+- Choosing an agent's model is a dropdown with "Other…" for typing any id; with no list it is a text box. Lists are only the ones the app already has: `MODELS` in `renderer/components/runtime.ts` and the local Ollama server's installed models. A saved unlisted model is kept and shown.
