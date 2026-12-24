@@ -3,9 +3,10 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Action } from '../src/core/permissions/gate';
 import { claudeArgs } from '../src/core/runtime/claude-code';
+import type { RuntimeContext } from '../src/core/runtime/types';
 import { makeRepo, perms, setup, withTools } from './helpers';
 
-const read = (p: string): Action => ({ kind: 'file', op: 'read', path: p, tool: 'Read' });
+const read = (p: string): Action => ({ kind: 'file', op: 'read', path: p, tool: 'read_file' });
 const write = (p: string): Action => ({ kind: 'file', op: 'write', path: p, tool: 'Write' });
 
 /** Worker (the reader) with a same-team Peer, and Far in another team. Each has a worktree with files. */
@@ -99,7 +100,6 @@ describe('read other agents\' worktrees', () => {
       const w = await world({ read_worktrees: 'allow' }, reach);
       expect((await w.ask(read(w.farFile))).ok, reach).toBe(false);
       expect(w.app.worktreeReadScope(w.agent.id)).toEqual(['Peer']);
-      expect(w.app.readGrants.peerMounts(w.agent.id, w.app.gate.permissions(w.run.id))).toHaveLength(1);
     }
   });
 
@@ -112,14 +112,16 @@ describe('read other agents\' worktrees', () => {
     }
   });
 
-  it('refuses Grep and Glob in or above another agent\'s worktree, but not Read or searches of its own', async () => {
+  it('refuses Claude Code\'s own Read, Grep and Glob there (and Grep, Glob above), but not searches of its own', async () => {
     const w = await world({ read_worktrees: 'allow' });
-    const search = (tool: string, p: string): Action => ({ kind: 'file', op: 'read', path: p, tool });
+    const native = (tool: string, p: string): Action => ({ kind: 'file', op: 'read', path: p, tool });
+    const v = await w.ask(native('Read', w.png));
+    expect(v).toMatchObject({ ok: false, message: expect.stringContaining('read_file') });
     for (const tool of ['Grep', 'Glob']) {
       for (const p of [w.peer.worktreePath, path.join(w.peer.worktreePath, 'render'), path.dirname(w.peer.worktreePath), path.join(w.dir, 'data')]) {
-        expect((await w.ask(search(tool, p))).ok, `${tool} ${p}`).toBe(false);
+        expect((await w.ask(native(tool, p))).ok, `${tool} ${p}`).toBe(false);
       }
-      expect(await w.ask(search(tool, '.'))).toEqual({ ok: true });
+      expect(await w.ask(native(tool, '.'))).toEqual({ ok: true });
     }
     expect(await w.ask(read(w.png))).toEqual({ ok: true });
   });
@@ -136,7 +138,7 @@ describe('read other agents\' worktrees', () => {
     fs.writeFileSync(path.join(s.dir, 'outside', 'leaked-name.txt'), 'x');
     const open = fs.openSync;
     const spy = vi.spyOn(fs, 'openSync').mockImplementation((p, ...rest) => {
-      if (p === sub) { fs.rmdirSync(sub); fs.symlinkSync(path.join(s.dir, 'outside'), sub); }
+      if (String(p).endsWith('/sub') && fs.lstatSync(sub).isDirectory()) { fs.rmdirSync(sub); fs.symlinkSync(path.join(s.dir, 'outside'), sub); }
       return open(p, ...(rest as [number]));
     });
     try {
@@ -215,13 +217,14 @@ describe('read other agents\' worktrees', () => {
     expect(fs.readFileSync(path.join(peer.worktreePath, 'notes.txt'), 'utf8')).toBe('hello');
   });
 
-  it('Claude Code: the readable worktrees are mounted only at Allow, read-only, with .git and secrets hidden', async () => {
-    const allow = await world({ read_worktrees: 'allow' });
-    const p = allow.app.gate.permissions(allow.run.id);
-    const mounts = allow.app.readGrants.peerMounts(allow.agent.id, p);
-    expect(mounts.map((m) => m.path)).toEqual([fs.realpathSync(allow.peer.worktreePath)]);
-    expect(claudeArgs({ readPaths: mounts } as never)).toContain(`--add-dir=${mounts[0]!.path}`);
-    const ask = await world();
-    expect(ask.app.readGrants.peerMounts(ask.agent.id, ask.app.gate.permissions(ask.run.id))).toEqual([]);
+  it('never mounts another worktree for the runtime, even at Allow, and tells the agent to use read_file', async () => {
+    let seen: RuntimeContext | undefined;
+    const s = await setup({ permissions: perms({ read_files: 'allow', read_worktrees: 'allow' }), loop: async (c) => { seen = c; return 'ok'; } });
+    const peer = await s.app.addAgent(s.project.id, s.t.id, 'Peer');
+    await s.app.startRun(s.agent.id, 'x').finished;
+    expect(seen!.readPaths).toEqual([]);
+    expect(claudeArgs(seen!).filter((a) => a.startsWith('--add-dir')).join()).not.toContain(peer.worktreePath);
+    expect(seen!.systemPrompt).toContain(fs.realpathSync(peer.worktreePath));
+    expect(seen!.systemPrompt).toContain('read_file');
   });
 });

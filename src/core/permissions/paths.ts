@@ -178,7 +178,13 @@ export interface PeerRoot { path: string; owner: string }
 export function checkPath(worktree: string, requested: string, op: 'read' | 'write', project?: string | null, extra: ReadRoot[] = [], peers: PeerRoot[] = []): PathCheck {
   if (requested.includes('\0')) return { ok: false, message: 'Blocked: invalid path.' };
   const root = fs.realpathSync(worktree);
-  const real = realLocation(path.resolve(root, requested));
+  const asked = path.resolve(root, requested);
+  const real = realLocation(asked);
+  // A path written as being in another agent's worktree must stay in it: a link there cannot lead to anything else.
+  const target = inside(root, asked) ? undefined : peers.find((p) => inside(p.path, asked));
+  if (target && (real === null || !inside(target.path, real))) {
+    return { ok: false, message: `Blocked: ${requested} leads outside ${target.owner}'s worktree.` };
+  }
   if (real !== null && extra.length && !inside(root, real) && !(project && inside(project, real))) {
     const grants = extra.filter((g) => (g.kind === 'folder' ? inside(g.path, real) : real === g.path));
     const grant = grants.find((g) => (op === 'write' ? g.write : g.approved)) ?? grants[0];

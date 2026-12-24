@@ -46,7 +46,7 @@ export class ClaudeCodeRuntime implements RuntimeAdapter {
   private cancelled = false;
 
   capabilities(): RuntimeCapabilities {
-    return { label: 'Claude Code', mcp: true, resume: true, requires: [], providers: ['anthropic'], notes: [], needsFileTools: false };
+    return { label: 'Claude Code', mcp: true, resume: true, requires: [], providers: ['anthropic'], notes: [], needsFileTools: false, images: true };
   }
   run(task: string, context: RuntimeContext) { return this.start(task, context); }
   resume(sessionId: string, message: string, context: RuntimeContext) { return this.start(message, context, sessionId); }

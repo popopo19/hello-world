@@ -174,10 +174,10 @@ export class PermissionGate {
     // Other agents' worktrees in reach (read-only). Offered to the path check only when the permission is not Never.
     const peers = access(this.permissions(runId), 'read_worktrees') === 'deny' ? [] : this.grants.peers(instance.id);
     const c = checkPath(instance.worktreePath, a.path, a.op, shared, this.grants.active(instance.id, runId), peers);
-    // Claude Code's own searches read every file under their root without asking per file, so .git and secrets another agent
-    // creates during a run would be read. Read (one file, judged each time) stays.
-    if (c.ok && (a.tool === 'Grep' || a.tool === 'Glob') && this.grants.walksWorktrees(instance.id, c.path)) {
-      return { ok: false, message: "Blocked: Grep and Glob cannot search other agents' worktrees. Use list_files to find files there, then read_file or Read." };
+    // Claude Code's own tools open files where the app cannot check what was actually opened, so other worktrees are not
+    // mounted for them: only the app's read_file and list_files reach there.
+    if (c.ok && c.peer && (a.tool === 'Read' || a.tool === 'Grep' || a.tool === 'Glob')) {
+      return { ok: false, message: `Blocked: ${a.tool} cannot open other agents' worktrees. Use the read_file tool to read a file (or see an image) there, and list_files to find files.` };
     }
     return c;
   }

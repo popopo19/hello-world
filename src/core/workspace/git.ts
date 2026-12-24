@@ -53,8 +53,8 @@ export interface Identity { name: string; email: string }
  */
 export type RepoView = Project & { teamId: string | null; teamSlug?: string };
 
-export const agentIdentity = (name: string): Identity =>
-  ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}@hello-world.invalid` });
+export const agentIdentity = (name: string, id: string): Identity =>
+  ({ name: name.replace(/[<>\r\n]/g, '').trim() || 'agent', email: `${slugify(name)}+${id.slice(0, 8)}@hello-world.invalid` });
 
 /** The user's own git name, for things they do themselves. Only these two values are read from their config. */
 export function userIdentity(repoPath: string): Identity {
