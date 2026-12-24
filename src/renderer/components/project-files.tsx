@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Project, ProjectFileInfo } from '../../shared/types';
+import { labeller } from '../../shared/agent-label';
+import type { FileChangeAuthor, Project, ProjectFileInfo } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction, useLive } from '../hooks';
 import { when } from '../labels';
@@ -8,15 +9,22 @@ import { Markdown } from './markdown';
 
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 export const fileSize = (n: number) => (n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-const who = (c: { kind: 'user' | 'agent'; name: string }) => (c.kind === 'user' ? 'You' : c.name);
+const who = (c: FileChangeAuthor, label: (id: string, shown: string) => string) => (c.kind === 'user' ? 'You' : c.agentId ? label(c.agentId, c.name) : c.name);
 
 type Preview = { name: string; text: string; truncated: boolean; binary: boolean; size: number };
+
+/** Names an agent by id, "Name (Team)" where names repeat. Until the state has loaded, or for a removed agent, the name given. */
+export function useAgentLabel(): (id: string, shown: string) => string {
+  const state = useLive('agent-labels', () => api.getState());
+  return state ? labeller(state) : (_id, shown) => shown;
+}
 
 export function ProjectFiles({ project }: { project: Project }) {
   const [tick, setTick] = useState(0);
   const data = useLive(`${project.id}:files:${tick}`, () => api.projectFilesList(project.id));
   const { busy, act } = useAction();
-  const [results, setResults] = useState<{ name: string; ok: boolean; reason?: string }[] | null>(null);
+  const label = useAgentLabel();
+  const [results,setResults] = useState<{ name: string; ok: boolean; reason?: string }[] | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [renaming, setRenaming] = useState<ProjectFileInfo | null>(null);
   const [removing, setRemoving] = useState<ProjectFileInfo | null>(null);
@@ -65,7 +73,7 @@ export function ProjectFiles({ project }: { project: Project }) {
                   <button className="icon-btn" disabled={busy} aria-label={`Remove ${f.name}`} title={`Remove ${f.name}`} onClick={() => setRemoving(f)}><Icon name="trash" /></button>
                 </div>
               </div>
-              <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy)} · last changed by {who(f.lastChangedBy)} · {when(f.updatedAt)}</small>
+              <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy, label)} · last changed by {who(f.lastChangedBy, label)} · {when(f.updatedAt)}</small>
             </li>
           ))}
         </ul>

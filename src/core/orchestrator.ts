@@ -8,7 +8,7 @@ import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
 import { Calls, type CloneApi } from './calls';
 import { cloneInfo, cloneOne, deleteClone, removalBlockers, type CloneInfo } from './clone-actions';
-import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount, groupNames, isValidCloneCount, refuseTakenNames } from './clones';
+import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount, groupNames, isValidCloneCount, refuseTakenNames, busy } from './clones';
 import { mergeNumberedAgents, planCloneMerge, applyProposal, type MergePlan } from './clone-merge';
 import { emptyDoc } from './context/doc';
 import { DOC_FILE, DocFile } from './context/doc-file';
@@ -440,6 +440,7 @@ export class Orchestrator extends EventEmitter<Events> {
         return this.createPlaced(projectId, template.id, name, place, tree);
       } catch (e) {
         await this.workspaces.remove(place.view, tree, { discardUncommitted: true });
+        await this.workspaces.deleteBranch(place.view, tree.branch); // made just above
         throw e;
       }
     } finally { place.release?.(); }
@@ -450,7 +451,10 @@ export class Orchestrator extends EventEmitter<Events> {
     return where?.teamId === null ? null : where?.teamId ?? this.store.defaultTeamId(projectId);
   }
 
-  /** Adds a starter pack's agents, except any whose name the target team already uses. */
+  /**
+   * Adds a starter pack's agents, except any whose name the target team already uses. If one fails, nothing of it is kept unless it
+   * already holds work (see undoPackMember), the ones added before it stay, the rest are not tried, and the error says which is which.
+   */
   async addTeam(projectId: string, teamId: string, where?: AgentPlace): Promise<AgentInstance[]> {
     const team = this.teams.list().find((t) => t.id === teamId);
     if (!team) throw new Error('That starter pack no longer exists.');
@@ -461,12 +465,61 @@ export class Orchestrator extends EventEmitter<Events> {
     for (const m of missing) refuseTakenNames(this.store, projectId, target, groupNames(m.name, m.clones ?? 1));
     for (const m of missing) {
       const { clones, ...member } = m;
-      const head = await this.addAgentFromConfig(projectId, member, where);
-      if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
-      added.push(this.store.getInstance(head.id));
+      let head: AgentInstance | undefined;
+      try {
+        head = await this.addAgentFromConfig(projectId, member, where);
+        if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
+        added.push(this.store.getInstance(head.id));
+      } catch (e) {
+        const { kept, left } = head ? await this.undoPackMember(head.id) : { kept: [], left: [] };
+        left.push(...((e as { leftover?: string[] }).leftover ?? []));
+        this.changed();
+        const list = (names: string[]) => names.join(', ') || 'none';
+        const stays = !!head && kept.length > 0;
+        throw new Error([
+          `Could not add "${m.name}" from the starter pack ${team.name}: ${(e as Error).message.replace(/[.\s]*$/, '')}.`,
+          `Added: ${list(added.map((a) => a.name))}.`,
+          `Not added: ${list(missing.slice(added.length + (stays ? 1 : 0)).map((x) => x.name))}.`,
+          ...(stays ? [`Kept from "${m.name}", so that no work is lost: ${kept.join('; ')}.`] : []),
+          ...(left.length ? [`Parts of "${m.name}" could not be removed: ${left.join('; ')}.`] : []),
+          ...(!kept.length && !left.length ? [`Nothing of "${m.name}" was kept.`] : []),
+          stays ? `Adding the starter pack again adds the rest, but skips "${m.name}": set its number of clones yourself.` : 'Add the starter pack again to try the rest.',
+        ].join(' '));
+      }
     }
     if (!added.length) throw new Error(`This team already has every agent in the starter pack ${team.name}.`);
     return added;
+  }
+
+  /**
+   * Removes a group that addTeam has just made: clones first, then the head, with their worktrees and branches. Its agents were usable
+   * meanwhile, so one that is running or holds work is kept (and then the head too, which the group hangs from).
+   */
+  private async undoPackMember(headId: string): Promise<{ kept: string[]; left: string[] }> {
+    const kept: string[] = [];
+    const left: string[] = [];
+    for (const id of this.store.groupIds(headId).reverse()) {
+      const agent = this.store.getInstance(id);
+      try {
+        const view = this.store.repoFor(agent);
+        const p = await this.workspaces.progress(view, agent);
+        const why = [
+          ...(busy(this.store.getInstance(id)) ? ['it is running'] : []),
+          ...(p.ahead > 0 ? [`${p.ahead} unmerged commit${p.ahead === 1 ? '' : 's'} on ${agent.branch}`] : []),
+          ...(p.dirty ? ['uncommitted changes in its worktree'] : []),
+          ...(id === headId && (kept.length || left.length) ? ['it heads the clones that remain'] : []),
+        ];
+        if (why.length) { kept.push(`${agent.name} (${why.join(', ')})`); continue; }
+        await this.removeSingleAgent(id, { discardUncommitted: false });
+        this.store.archiveTemplate(agent.templateId);
+        // Looked at again: a commit may have landed since the check above.
+        if ((await this.workspaces.overview(view, agent)).commits) kept.push(`branch ${agent.branch} (unmerged commits)`);
+        else await this.workspaces.deleteBranch(view, agent.branch);
+      } catch (e) {
+        left.push(`${agent.name} (${(e as Error).message})`);
+      }
+    }
+    return { kept, left };
   }
 
   /** Removes an agent from the library. Projects must stop using it first. */

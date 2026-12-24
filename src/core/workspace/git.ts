@@ -145,7 +145,21 @@ export class Workspaces {
     const slug = uniqueSlug(agentName, (s) => branches.has(`refs/heads/agents/${project.slug}/${sub}${s}`) || fs.existsSync(dir(s)));
     const branch = `agents/${project.slug}/${sub}${slug}`;
     fs.mkdirSync(path.dirname(dir(slug)), { recursive: true, mode: 0o700 });
-    await git(['worktree', 'add', '--no-track', '-b', branch, dir(slug), `refs/heads/${project.defaultBranch}`], { cwd: project.repoPath });
+    // The branch is its own step: once it succeeds the branch is ours, so only then may a failed `worktree add` delete it.
+    await git(['branch', '--no-track', branch, `refs/heads/${project.defaultBranch}`], { cwd: project.repoPath });
+    const folderWasThere = !!fs.lstatSync(dir(slug), { throwIfNoEntry: false });
+    try {
+      await git(['worktree', 'add', dir(slug), branch], { cwd: project.repoPath });
+    } catch (e) {
+      const leftover: string[] = [];
+      if (!folderWasThere) {
+        // Unregisters it too, if git got that far; it fails harmlessly if not.
+        await git(['worktree', 'remove', '--force', dir(slug)], { cwd: project.repoPath }).catch(() => {});
+        try { fs.rmSync(dir(slug), { recursive: true, force: true }); } catch (x) { leftover.push(`folder ${dir(slug)} (${(x as Error).message})`); }
+      }
+      await git(['branch', '-D', '--', branch], { cwd: project.repoPath }).catch((x) => leftover.push(`branch ${branch} (${(x as Error).message})`));
+      throw Object.assign(e as Error, { leftover });
+    }
     const worktreePath = fs.realpathSync(dir(slug));
     const gitDir = (await git(['rev-parse', '--absolute-git-dir'], { cwd: worktreePath })).trim();
     return { worktreePath, gitDir, branch };

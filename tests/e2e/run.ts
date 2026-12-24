@@ -3029,6 +3029,8 @@ async function reorderMenuDragTest() {
   await row(0).locator('.item').click({ button: 'right' });
   const item = row(0).getByRole('menuitem', { name: 'Delete' });
   await item.waitFor();
+  // The menu first shows "Checking…" above Delete. Measure only after it has gone, or Delete moves up and the press lands on a row.
+  await row(0).getByText('Checking…').waitFor({ state: 'detached' });
   const from = (await item.boundingBox())!;
   const to = (await row(before.length - 1).boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);

@@ -330,16 +330,20 @@ export interface Todo {
   id: string; projectId: string; title: string; details: string; position: number;
   /** True when status is 'done'. */
   done: boolean; status: TodoStatus; createdAt: number; completedAt: number | null;
-  /** The agent that last changed it, or null when the user did. */
+  /** The agent that last changed it (its current name), or null when the user did. */
   lastChangedByAgent: string | null;
+  /** That agent's id; null for the user, and for changes recorded before ids were. */
+  lastChangedByAgentId: string | null;
   /** Optional free-text label (max 40 characters), set in the window only. Empty when none. Shown as plain text. */
   subcategory: string;
 }
+/** `name` is the agent's current name; `agentId` is missing for the user and for old records. */
+export interface FileChangeAuthor { kind: 'user' | 'agent'; name: string; agentId?: string }
 /** Files the user keeps for one project, in an app-owned folder (not in the repo). Agents reach them only through gated tools. */
 export interface ProjectFileInfo {
   name: string; size: number;
-  addedBy: { kind: 'user' | 'agent'; name: string };
-  lastChangedBy: { kind: 'user' | 'agent'; name: string };
+  addedBy: FileChangeAuthor;
+  lastChangedBy: FileChangeAuthor;
   createdAt: number; updatedAt: number;
 }
 export interface ProjectFileLimits { maxFileBytes: number; maxTotalBytes: number; maxFiles: number }

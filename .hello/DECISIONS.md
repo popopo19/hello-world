@@ -653,3 +653,8 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - The location comes from the native picker (`pickTeamLocation`); `createOrgTeam` takes it with `newFolder`. Every refusal that can be known runs before the folder is made; an existing folder is never reused.
 - A location inside a git repository is refused: `git init` is never nested.
 - Unchanged: choosing an existing subfolder of a repository as a team folder offers the repository's top folder.
+
+## Change attribution and failed starter-pack adds (2026-12-24, Engineer 4)
+- "Last changed by" on tasks and project files (and "added by") follows the agent id: the current name is shown, "Name (Team)" in the window and "Team/Name" in core-written text where names repeat. Rows without an id, and removed agents, keep the name stored with the change.
+- If a starter pack member cannot be added, that member is removed completely (clones, worktrees, and the branches just made for them). Members added before it stay, later ones are not tried, and the error names both lists. Adding the pack again adds the rest, since names already in the team are skipped. A failed single add or clone likewise deletes the branch it had just made.
+- Exception (review fix): the rollback never discards work. An agent of the failed group that is running, ahead of the default branch, dirty, or cannot be checked is kept (the head too, if anything of the group remains), and the error says what was kept. A branch is deleted on failure only if this attempt created it.
