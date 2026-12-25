@@ -1028,6 +1028,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>A message starting "A question from &lt;name&gt;, another agent on this project (not the user)" with the reason and instructions to work only in its own worktree and finish with a short reply.</li>
 <li>The reply goes back automatically, with a note about commits or uncommitted changes on its branch.</li>
+<li>Across a standalone-to-project connection the opening is different: the sender is "an agent the user connected you with (not the user)", it says that only text passes between the two and neither can open the other's files or branches, and the reply carries no branch note.</li>
 <li>In the receiving agent's chat, such a message is folded away (not written by you).</li>
 </ul>
 <h3>Rules and guards</h3>
