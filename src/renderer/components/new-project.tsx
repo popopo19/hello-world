@@ -81,7 +81,7 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
         </div>
         {way === 'new' && <>
           <div className="field"><span>Location</span>
-            <div className="row"><code className="clip">{location ?? 'None chosen'}</code><button type="button" onClick={chooseLocation} disabled={busy}>Choose location…</button></div>
+            <div className="row"><code className="clip" title={location ?? undefined}>{location ?? 'None chosen'}</code><button type="button" onClick={chooseLocation} disabled={busy}>Choose location…</button></div>
             <small>hello world makes a new folder here and sets up git in it.</small>
           </div>
           <label className="field"><span>Folder name</span>
@@ -90,7 +90,7 @@ export function NewProject({ teams, onClose, onCreated }: { teams: Team[]; onClo
           </label>
         </>}
         {way === 'existing' && <div className="field"><span>Folder</span>
-          <div className="row"><code className="clip">{pick ? (pick.kind === 'repo' ? pick.repo.path : pick.path) : 'None chosen'}</code><button type="button" onClick={chooseExisting} disabled={busy}>Choose folder…</button></div>
+          <div className="row"><code className="clip" title={pick ? (pick.kind === 'repo' ? pick.repo.path : pick.path) : undefined}>{pick ?(pick.kind === 'repo' ? pick.repo.path : pick.path) : 'None chosen'}</code><button type="button" onClick={chooseExisting} disabled={busy}>Choose folder…</button></div>
         </div>}
         {plain && <div className="notice" role="note">
           <p><b>{plain.hasGit ? 'This folder is a git repository with no commits yet.' : 'This folder is not a git repository.'}</b></p>
