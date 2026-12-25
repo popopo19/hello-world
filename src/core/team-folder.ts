@@ -57,8 +57,11 @@ async function verify(repo: string, agents: AgentInstance[]): Promise<Verified> 
   return missing.length ? { ok: false, missing } : { ok: true, admin };
 }
 
-/** Writes each worktree's `.git` link from the app's own records, then lets git repair the rest. Undone if anything fails. */
-async function relink(repo: string, agents: AgentInstance[], admin: Map<string, string>): Promise<() => void> {
+/**
+ * Writes each worktree's `.git` link from the app's own records. Undone if anything fails. Never `git worktree repair`: it writes into
+ * every folder listed in the repository's records, not only the ones given, and a forged record can name any folder.
+ */
+async function relink(agents: AgentInstance[], admin: Map<string, string>): Promise<() => void> {
   const links = agents.filter((a) => fs.lstatSync(a.worktreePath, { throwIfNoEntry: false })?.isDirectory()).map((a) => {
     const file = path.join(a.worktreePath, '.git');
     const st = fs.lstatSync(file, { throwIfNoEntry: false });
@@ -72,7 +75,6 @@ async function relink(repo: string, agents: AgentInstance[], admin: Map<string, 
   const undo = () => { for (const l of links) write(l.file, l.before); };
   try {
     for (const l of links) write(l.file, `gitdir: ${admin.get(l.a.id)}\n`);
-    if (links.length) await git(['worktree', 'repair', ...links.map((l) => l.a.worktreePath)], { cwd: repo });
     for (const l of links) await git([`--git-dir=${admin.get(l.a.id)}`, `--work-tree=${l.a.worktreePath}`, 'status', '--porcelain', '--ignore-submodules=all'], { cwd: l.a.worktreePath });
   } catch (e) {
     undo();
@@ -128,6 +130,12 @@ export async function setTeamFolder(d: TeamFolderDeps, req: { id: string; repoPa
         'Choose the folder the repository was moved to, or remove those agents first (deleting the team removes them).');
     }
 
+    // Diffs and merges are against this branch, and a reconnected team cannot choose its folder again to fix it.
+    if (reconnect && !await git(['rev-parse', '--verify', '--quiet', `refs/heads/${team.defaultBranch}^{commit}`], { cwd: target }).then(() => true, () => false)) {
+      throw new Error(`The team's folder was not changed: the repository at ${target} has no branch "${team.defaultBranch}", which the team merges into. ` +
+        'Rename it back (or create it), then choose the folder again.');
+    }
+
     const project = d.store.getRealProject(team.projectId);
     const followProject = d.store.rootTeamId(team.projectId) === team.id && normalisePath(project.repoPath) === normalisePath(team.repoPath);
     const oldView = d.store.repoForTeam(team.id);
@@ -138,11 +146,11 @@ export async function setTeamFolder(d: TeamFolderDeps, req: { id: string; repoPa
 
     if (reconnect) {
       refuseRunning();
-      const undo = await relink(target, agents, reconnect);
+      const undo = await relink(agents, reconnect);
       try {
         refuseRunning();
         d.store.changeTeamFolder(team.id, {
-          repoPath: target, defaultBranch: team.defaultBranch, resetMergeTargets: false, followProject,
+          repoPath: target, defaultBranch: team.defaultBranch, newRepository: false, followProject,
           agents: agents.map((a) => ({ id: a.id, worktreePath: a.worktreePath, gitDir: reconnect.get(a.id)!, branch: a.branch })),
         });
       } catch (e) { undo(); throw e; }
@@ -172,7 +180,7 @@ export async function setTeamFolder(d: TeamFolderDeps, req: { id: string; repoPa
     try {
       for (const a of agents) made.push({ id: a.id, ...await d.workspaces.create(view, a.name) });
       refuseRunning();
-      d.store.changeTeamFolder(team.id, { repoPath: repo.path, defaultBranch, resetMergeTargets: true, followProject, agents: made });
+      d.store.changeTeamFolder(team.id, { repoPath: repo.path, defaultBranch, newRepository: true, followProject, agents: made });
     } catch (e) {
       const left: string[] = [...((e as { leftover?: string[] }).leftover ?? [])];
       for (const t of made) {

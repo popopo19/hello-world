@@ -45,6 +45,19 @@ describe('changing a team\'s folder to a different repository', () => {
     for (const a of w.group()) expect(sh(a.worktreePath, 'status', '--porcelain')).toBe('');
   });
 
+  it('starts new sessions for moved agents and keeps their history; a reconnect keeps the sessions', async () => {
+    const w = await world();
+    const run = w.app.store.createRun(w.agent.id, w.app.store.getTemplate(w.agent.templateId), 'hi');
+    w.app.store.setRunSession(run.id, 'old-session');
+    w.app.store.finishRun(run.id, 'succeeded', 'done', null);
+    const renamed = path.join(w.dir, 'renamed');
+    fs.renameSync(w.repo, renamed);
+    await w.change(renamed);
+    expect(w.app.store.getRun(run.id).sessionId).toBe('old-session');
+    await w.change(makeRepo(path.join(w.dir, 'next')));
+    expect(w.app.store.listRuns(w.agent.id)).toMatchObject([{ id: run.id, input: 'hi', output: 'done', sessionId: null }]);
+  });
+
   it('refuses work that would be left behind, naming the agents, and changes nothing', async () => {
     const w = await world();
     const [a, b] = w.group();
@@ -144,6 +157,81 @@ describe('reconnecting a moved folder', () => {
     expect(a!.gitDir.startsWith(path.join(w.to, '.git'))).toBe(true);
     await w.app.mergeAsUser(a!.id);
     expect(sh(w.to, 'log', '--format=%s', 'main')).toContain('done.txt');
+  });
+
+  it('replaces a symlink at .git without writing through it', async () => {
+    const w = await moved();
+    const [a, b] = w.group();
+    const outside = path.join(w.dir, 'outside');
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, 'victim'), 'keep');
+    for (const [wt, to] of [[a!.worktreePath, path.join(outside, 'victim')], [b!.worktreePath, outside]] as const) {
+      fs.rmSync(path.join(wt, '.git'));
+      fs.symlinkSync(to, path.join(wt, '.git'));
+    }
+    await w.change(w.to);
+    expect(fs.readdirSync(outside)).toEqual(['victim']);
+    expect(fs.readFileSync(path.join(outside, 'victim'), 'utf8')).toBe('keep');
+    for (const x of w.group()) expect(fs.lstatSync(path.join(x.worktreePath, '.git')).isFile()).toBe(true);
+    expect(sh(w.group()[1]!.worktreePath, 'status', '--porcelain')).toContain('loose.txt');
+  });
+
+  it('refuses a folder at .git, changing nothing', async () => {
+    const w = await moved();
+    const [a, b] = w.group();
+    const link = path.join(a!.worktreePath, '.git');
+    const other = fs.readFileSync(link, 'utf8');
+    fs.rmSync(path.join(b!.worktreePath, '.git'));
+    fs.mkdirSync(path.join(b!.worktreePath, '.git'));
+    const before = w.state();
+    await expect(w.change(w.to)).rejects.toThrow(/folder where its git link should be/);
+    expect(w.state()).toBe(before);
+    expect(fs.readFileSync(link, 'utf8')).toBe(other);
+    expect(fs.readdirSync(path.join(b!.worktreePath, '.git'))).toEqual([]);
+  });
+
+  it('writes nothing for a forged extra worktree record', async () => {
+    const w = await moved();
+    const plain = path.join(w.dir, 'outside-plain');
+    const linked = path.join(w.dir, 'outside-linked');
+    const victim = path.join(w.dir, 'victim');
+    fs.mkdirSync(plain);
+    fs.mkdirSync(linked);
+    fs.writeFileSync(victim, 'keep');
+    fs.symlinkSync(victim, path.join(linked, '.git'));
+    for (const [name, folder] of [['x', plain], ['y', linked]] as const) {
+      const record = path.join(w.to, '.git', 'worktrees', name);
+      fs.mkdirSync(record);
+      fs.writeFileSync(path.join(record, 'gitdir'), `${path.join(folder, '.git')}\n`);
+      fs.writeFileSync(path.join(record, 'commondir'), '../..\n');
+      fs.writeFileSync(path.join(record, 'HEAD'), 'ref: refs/heads/main\n');
+    }
+    await w.change(w.to);
+    expect(fs.readdirSync(plain)).toEqual([]);
+    expect(fs.readFileSync(victim, 'utf8')).toBe('keep');
+    expect(fs.lstatSync(path.join(linked, '.git')).isSymbolicLink()).toBe(true);
+  });
+
+  it('refuses when the default branch was renamed, then works once it is back', async () => {
+    const w = await moved();
+    sh(w.to, 'branch', '-m', 'main', 'trunk');
+    const before = w.state();
+    const link = path.join(w.group()[0]!.worktreePath, '.git');
+    const content = fs.readFileSync(link, 'utf8');
+    await expect(w.change(w.to)).rejects.toThrow(/no branch "main"/);
+    expect(w.state()).toBe(before);
+    expect(fs.readFileSync(link, 'utf8')).toBe(content);
+    sh(w.to, 'branch', '-m', 'trunk', 'main');
+    await w.change(w.to);
+  });
+
+  it('refuses while an agent is paused', async () => {
+    const w = await moved();
+    const paused = w.group()[1]!;
+    w.app.store.setInstanceStatus(paused.id, 'paused');
+    const before = w.state();
+    await expect(w.change(w.to)).rejects.toThrow(/paused/);
+    expect(w.state()).toBe(before);
   });
 
   it('refuses any other folder, without touching it', async () => {

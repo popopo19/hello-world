@@ -227,13 +227,17 @@ export class Store {
       to.teamId, to.teamId === null ? to.repoPath : null, to.teamId === null ? to.repoBranch : null, to.worktreePath, to.gitDir, to.branch, id);
   }
 
-  /** A team's folder changed (team-folder.ts): the team, its agents' worktrees and, if it follows, the project's folder, in one step. */
-  changeTeamFolder(teamId: string, to: { repoPath: string; defaultBranch: string; resetMergeTargets: boolean; followProject: boolean;
+  /** A team's folder changed (team-folder.ts): the team, its agents' worktrees and, if it follows, the project's folder, in one step.
+   *  `newRepository` also resets the merge targets and forgets the agents' session ids (sessions belong to the old worktree folders); runs are kept. */
+  changeTeamFolder(teamId: string, to: { repoPath: string; defaultBranch: string; newRepository: boolean; followProject: boolean;
     agents: { id: string; worktreePath: string; gitDir: string; branch: string }[] }): void {
     this.db.transaction(() => {
       this.exec('UPDATE org_teams SET repo_path = ?, default_branch = ? WHERE id = ?', to.repoPath, to.defaultBranch, teamId);
-      if (to.resetMergeTargets) this.exec("UPDATE org_teams SET merge_targets = '[]' WHERE id = ?", teamId);
-      for (const a of to.agents) this.exec('UPDATE agent_instances SET worktree_path = ?, git_dir = ?, branch = ? WHERE id = ?', a.worktreePath, a.gitDir, a.branch, a.id);
+      if (to.newRepository) this.exec("UPDATE org_teams SET merge_targets = '[]' WHERE id = ?", teamId);
+      for (const a of to.agents) {
+        this.exec('UPDATE agent_instances SET worktree_path = ?, git_dir = ?, branch = ? WHERE id = ?', a.worktreePath, a.gitDir, a.branch, a.id);
+        if (to.newRepository) this.exec('UPDATE runs SET session_id = NULL WHERE instance_id = ?', a.id);
+      }
       if (to.followProject) this.exec('UPDATE projects SET repo_path = ?, default_branch = ? WHERE id = (SELECT project_id FROM org_teams WHERE id = ?)', to.repoPath, to.defaultBranch, teamId);
     })();
   }
