@@ -37,7 +37,7 @@ import { AgentIdentities } from './identity';
 import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
-import { checkParentFolder, checkProjectFolder, checkTeamLocation,folderState, initAndCommit, initEmpty, makeFolder, type LocationRules } from './workspace/new-project';
+import { checkParentFolder, checkProjectFolder, checkTeamLocation, commitEmpty, folderState, initAndCommit, initEmpty, isCommitless, makeFolder, unbornBranch,type LocationRules } from './workspace/new-project';
 import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type DocFileStatus, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
@@ -293,22 +293,28 @@ export class Orchestrator extends EventEmitter<Events> {
   inspectProjectFolder(folder: string): Promise<FolderPick> { return this.inspectFolder(folder, (p) => this.locationRules(false, p)); }
   /** The same for a team's folder, or a floating agent's own (whose stricter rules are checked when the agent is placed). */
   async inspectTeamFolder(folder: string): Promise<FolderPick> {
-    const pick = await this.inspectFolder(folder, () => this.teamLocationRules());
+    const pick = await this.inspectFolder(folder, () => this.teamLocationRules(), true);
     this.orgTeams.refuseTeamFolder(pick.kind === 'repo' ? pick.repo.path : pick.path);
     return pick;
   }
-  private async inspectFolder(folder: string, rules: (candidate: string) => LocationRules): Promise<FolderPick> {
+  /** `forTeam`: a commit-less repository can be used (it gets an empty commit later), and a subfolder is reported as such. Looks only. */
+  private async inspectFolder(folder: string, rules: (candidate: string) => LocationRules, forTeam = false): Promise<FolderPick> {
     const check = checkProjectFolder(folder, rules(folder));
     if (!check.ok) throw new Error(check.reason);
     const state = await folderState(check.path);
     if (!state.git) return { kind: 'plain', path: check.path, hasGit: false };
-    if (!state.commits) {
+    if (!state.commits && !forTeam) {
       if (state.top !== check.path) throw new Error(`${state.top} is a git repository with no commits yet. Choose that folder, or make a first commit.`);
       return { kind: 'plain', path: check.path, hasGit: true };
     }
     const top = checkProjectFolder(state.top, rules(state.top));
     if (!top.ok) throw new Error(top.reason);
-    return { kind: 'repo', repo: await this.workspaces.inspect(check.path) };
+    const picked = forTeam && state.top !== check.path ? { picked: check.path } : {};
+    if (!state.commits && await isCommitless(state.top)) {
+      const branch = await unbornBranch(state.top);
+      return { kind: 'repo', repo: { path: state.top, branches: [branch], current: branch }, emptyCommit: true, ...picked };
+    }
+    return { kind: 'repo', repo: await this.workspaces.inspect(check.path), ...picked };
   }
 
   /** The real path of a place where a new project folder may be made, or an error saying why not. */
@@ -351,9 +357,11 @@ export class Orchestrator extends EventEmitter<Events> {
   private async placeAgent(projectId: string, where?: AgentPlace): Promise<{ view: RepoView; floating: boolean; release?: () => void }> {
     if (where && where.teamId === null) {
       if (!where.repoPath?.trim()) throw new Error('A floating agent needs its own repository folder.');
-      const repo = await this.inspectTeamRepo(where.repoPath);
+      const agentKey = `new-agent-${randomUUID()}`;
+      // The overlap refusal also runs first, so a refused folder gets no commit.
+      const repo = await this.inspectTeamRepo(where.repoPath, undefined, false, (p) => { this.orgTeams.checkAgentFolder(p, projectId, agentKey); });
       // Checked and held in one synchronous step: a second concurrent add or move cannot take the same folder before this record is written.
-      const held = this.orgTeams.reserveAgentFolder(repo.path, projectId, `new-agent-${randomUUID()}`);
+      const held = this.orgTeams.reserveAgentFolder(repo.path, projectId, agentKey);
       const p = this.store.getRealProject(projectId);
       return { view: { ...p, repoPath: held.folder, defaultBranch: repo.defaultBranch, teamId: null, protectedBranches: [], mergeTargets: [] }, floating: true, release: held.release };
     }
@@ -543,14 +551,24 @@ export class Orchestrator extends EventEmitter<Events> {
   }
   listOrgTeams(projectId: string): OrgTeam[] { return this.orgTeams.list(this.store.getRealProject(projectId).id); }
   /** A team folder or floating agent's repo: the same refusals as for a project folder (home, logins, app data, agents' folders), then the git check. Sharing and nesting: org-teams.ts. */
-  private async inspectTeamRepo(repoPath: string, branch?: string, initIfPlain = false, beforeInit?: (folder: string) => void): Promise<{ path: string; defaultBranch: string }> {
+  private async inspectTeamRepo(repoPath: string, branch?: string, initIfPlain = false, beforeInit?: (folder: string) => void | Promise<void>): Promise<{ path: string; defaultBranch: string }> {
     const check = checkProjectFolder(repoPath, this.teamLocationRules());
     if (!check.ok) throw new Error(check.reason);
     let top: string; let defaultBranch: string;
     // A folder that is not a git repository gets `git init` and an empty first commit (never the user's files); see initEmpty for refusals.
-    if (initIfPlain && !(await folderState(check.path)).git) {
-      beforeInit?.(check.path); // every refusal runs before anything is written
-      branch = await initEmpty(check.path, 'Initial commit (created by hello world)');
+    // A repository with no commits gets just the empty commit (commitEmpty), on its top folder. beforeInit runs before anything is written.
+    const state = await folderState(check.path);
+    const message = 'Initial commit (created by hello world)';
+    if (!state.git) {
+      if (initIfPlain) {
+        await beforeInit?.(check.path);
+        branch = await initEmpty(check.path, message);
+      }
+    } else if (!state.commits && await isCommitless(state.top)) {
+      const root = checkProjectFolder(state.top, this.teamLocationRules());
+      if (!root.ok) throw new Error(root.reason);
+      await beforeInit?.(root.path);
+      branch = await commitEmpty(root.path, message);
     }
     if (branch) { top = await this.workspaces.checkRepo(check.path, branch); defaultBranch = branch; }
     else { const info = await this.workspaces.inspect(check.path); top = info.path; defaultBranch = info.current; }

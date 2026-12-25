@@ -658,3 +658,9 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - "Last changed by" on tasks and project files (and "added by") follows the agent id: the current name is shown, "Name (Team)" in the window and "Team/Name" in core-written text where names repeat. Rows without an id, and removed agents, keep the name stored with the change.
 - If a starter pack member cannot be added, that member is removed completely (clones, worktrees, and the branches just made for them). Members added before it stay, later ones are not tried, and the error names both lists. Adding the pack again adds the rest, since names already in the team are skipped. A failed single add or clone likewise deletes the branch it had just made.
 - Exception (review fix): the rollback never discards work. An agent of the failed group that is running, ahead of the default branch, dirty, or cannot be checked is kept (the head too, if anything of the group remains), and the error says what was kept. A branch is deleted on failure only if this attempt created it.
+
+## Commit-less and subfolder team folders (user, 2026-12-25, Engineer 2)
+- A git repository with no commits can be a team's or a floating agent's folder. The app makes an EMPTY first commit (mktree, commit-tree, update-ref, so staged files stay staged and out of it) when the team is created or the agent added or moved, never at pick time. Every refusal, the move's loss warning included, runs first.
+- "Commit-less" means no commit on HEAD or any local branch; an unborn HEAD beside other branches gets no commit.
+- Choosing a subfolder of a repository takes the whole repository, and the dialog says so with the top folder's path.
+- Adding a project is unchanged.

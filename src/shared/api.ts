@@ -74,7 +74,7 @@ export interface Api {
   // Organization teams (window only: no agent tool, MCP call or standalone agent reaches these; all are audit-logged).
   /** A project's teams, parents before children. */
   listOrgTeams(projectId: string): OrgTeam[];
-  /** Opens a folder picker for a team's folder (or a floating agent's own repo). null = cancelled. createOrgTeam and moveAgentToTeam accept only a folder chosen this way. */
+  /** Opens a folder picker for a team's folder (or a floating agent's own repo). null = cancelled. createOrgTeam and moveAgentToTeam accept only a folder chosen this way. A repository with no commits, or a subfolder of one, comes back as 'repo' (see FolderPick); nothing changes at pick time. */
   pickTeamFolder(): FolderPick | null;
   /** Opens a folder picker for the place to make a team's new folder in. null = cancelled. Refused inside a git repository. Returns the real path. */
   pickTeamLocation(): string | null;
