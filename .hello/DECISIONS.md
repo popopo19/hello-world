@@ -658,3 +658,6 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - "Last changed by" on tasks and project files (and "added by") follows the agent id: the current name is shown, "Name (Team)" in the window and "Team/Name" in core-written text where names repeat. Rows without an id, and removed agents, keep the name stored with the change.
 - If a starter pack member cannot be added, that member is removed completely (clones, worktrees, and the branches just made for them). Members added before it stay, later ones are not tried, and the error names both lists. Adding the pack again adds the rest, since names already in the team are skipped. A failed single add or clone likewise deletes the branch it had just made.
 - Exception (review fix): the rollback never discards work. An agent of the failed group that is running, ahead of the default branch, dirty, or cannot be checked is kept (the head too, if anything of the group remains), and the error says what was kept. A branch is deleted on failure only if this attempt created it.
+
+## Full paths on hover (user, 2026-12-25, Engineer 3)
+- Every place a folder or file path is shortened (CSS cut, or in code such as `shorten` in `labels.ts`) shows the full path on hover, as a plain-text `title` attribute, never HTML. New places must do the same.
