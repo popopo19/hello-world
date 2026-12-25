@@ -322,17 +322,55 @@ export class Workspaces {
     const inRepo = (args: string[]) => git(args, { cwd: project.repoPath });
     const target = ref ?? `refs/heads/${project.defaultBranch}`;
     // A branch that is checked out must be moved by updating those files too.
-    const checkout = (await inRepo(['worktree', 'list', '--porcelain'])).split('\n\n')
-      .find((w) => w.split('\n').includes(`branch ${target}`))?.split('\n')[0]?.slice('worktree '.length);
+    const checkout = await this.checkoutOf(project, target);
     if (checkout) {
+      const { workTree, gitDir, common } = checkout;
       // git itself refuses, changing nothing, if this would touch a file with uncommitted changes. Other changes can stay.
-      try { await git(['merge', '--ff-only', '--no-autostash', '--quiet', commit], { cwd: checkout }); } catch (e) {
+      try {
+        await git([`--git-dir=${gitDir}`, `--work-tree=${workTree}`, 'merge', '--ff-only', '--no-autostash', '--quiet', commit],
+          { cwd: workTree, env: { GIT_COMMON_DIR: common } });
+      } catch (e) {
         if (!/would be overwritten|not uptodate|local changes/i.test((e as Error).message)) throw e;
-        throw new Error(`${checkout} has uncommitted changes to files this merge changes. Commit or stash them, then try again. ${(e as Error).message}`);
+        throw new Error(`${workTree} has uncommitted changes to files this merge changes. Commit or stash them, then try again. ${(e as Error).message}`);
       }
     } else {
       await inRepo(['update-ref', target, commit, base]);
     }
+  }
+
+  /**
+   * Where `target` is checked out, or null. The folder comes from records in the repository, which can be stale or forged: git run there
+   * by discovery could use another repository, with its own config (filters run programs) and refs. So the folder must prove, read from
+   * disk without running git in it, that it is a checkout of this repository; otherwise this throws and nothing changes.
+   */
+  private async checkoutOf(project: Project, target: string): Promise<{ workTree: string; gitDir: string; common: string } | null> {
+    const records = (await git(['worktree', 'list', '--porcelain', '-z'], { cwd: project.repoPath })).split('\0\0').map((r) => r.split('\0'));
+    const at = records.findIndex((r) => r.includes(`branch ${target}`));
+    if (at < 0) return null;
+    const listed = records[at]![0]!.slice('worktree '.length);
+    const common = fs.realpathSync(await this.commonDir(project));
+    const real = (p: string) => { try { return fs.realpathSync(p); } catch { return null; } };
+    // The main worktree (listed first) of a submodule or a --separate-git-dir repository is listed as its git folder.
+    const workTree = at === 0 && real(listed) === common ? project.repoPath : listed;
+    const gitDir = gitDirOf(workTree);
+    let ok = false;
+    if (at === 0) ok = gitDir === common;
+    else if (gitDir && path.dirname(gitDir) === path.join(common, 'worktrees')) {
+      // A linked worktree: its record must point back at this very folder.
+      try {
+        const back = fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').replace(/[\r\n]+$/, '');
+        ok = real(path.resolve(gitDir, back)) === real(path.join(workTree, '.git'));
+      } catch { /* no back pointer */ }
+    }
+    // Another record may be the folder's current one, on another branch.
+    ok = ok && (await git([`--git-dir=${gitDir}`, 'symbolic-ref', '--quiet', 'HEAD'], { cwd: common, env: { GIT_COMMON_DIR: common } })
+      .then((head) => head.trim() === target, () => false));
+    if (!ok) {
+      throw new Error(`Nothing was changed: ${target.slice('refs/heads/'.length)} is recorded as checked out in ${listed}, but that folder is not a ` +
+        `checkout of it from this repository. If it was deleted or moved, run "git worktree prune" in ${project.repoPath}; ` +
+        'if something else is there now, move that away first.');
+    }
+    return { workTree, gitDir: gitDir!, common };
   }
 
   /**
@@ -391,6 +429,18 @@ export class Workspaces {
       throw new Error('This agent has uncommitted changes. Confirm that you want to discard them.');
     }
     await git(['worktree', 'remove', '--force', t.worktreePath], { cwd: project.repoPath });
+  }
+}
+
+/** The git folder a work tree's `.git` leads to, read from disk. null if there is none. */
+function gitDirOf(workTree: string): string | null {
+  try {
+    const dot = path.join(workTree, '.git');
+    if (fs.statSync(dot).isDirectory()) return fs.realpathSync(dot);
+    const to = /^gitdir: (.+?)[\r\n]*$/.exec(fs.readFileSync(dot, 'utf8'))?.[1];
+    return to ? fs.realpathSync(path.resolve(workTree, to)) : null;
+  } catch {
+    return null;
   }
 }
 

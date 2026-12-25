@@ -696,3 +696,6 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - Old folder gone and the chosen one is not it: refused while the team has agents.
 - The root team takes `projects.repo_path` with it if they were the same folder. Other folders, permissions and read grants are never changed.
 - The doc copy is not written when its folder is missing (it used to recreate a moved folder).
+## Worktree records are not trusted (2026-12-25, Engineer 3, board 4211c9da)
+- Records in `.git/worktrees/*/gitdir` can be stale or forged, and git run in the folder they name discovers whatever repository is there, with its config (filters run programs) and refs. Before a merge moves a checked-out branch, `Workspaces.checkoutOf` proves from disk that the folder is a checkout of this repository on that branch, then names `--git-dir`, `--work-tree` and `GIT_COMMON_DIR`. Otherwise it refuses and changes nothing (it never falls back to moving only the ref).
+- Any new code that runs git in a folder taken from `git worktree list` must do the same.
