@@ -695,6 +695,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Built-in protected branches (main, master and the project's default branch) are locked and cannot be removed. You can add more protected branches and remove the ones you added.</li>
 <li><b>Pre-approved merge targets</b>: existing branches an agent with Merge may merge into without asking. For any other existing branch it asks you each time. A protected branch cannot be a target.</li>
 <li>Merges into a target are fast-forward only (a squash only when it can be one); no branch is created and no history is rewritten. Merging into main is unchanged.</li>
+<li>If a branch is recorded as checked out in a folder that is no longer a checkout of it, merging is refused and nothing changes; run <code>git worktree prune</code> in the repository, or move whatever is now in that folder away.</li>
 <li>YOLO auto-allows what would ask, but never overrides protection. Only the window edits these lists; agents cannot.</li>
 </ul>
 </section>
