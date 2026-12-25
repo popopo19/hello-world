@@ -12,6 +12,7 @@ import { transferTest } from './transfer';
 import { firstTeam } from './first-team';
 import { projectDeleteTest } from './project-delete';
 import { orgTeamsTest } from './org-teams';
+import { terminalTest } from './terminal';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -157,6 +158,7 @@ try {
     await shot('changes');
     await page.getByRole('tab', { name: 'Activity' }).click();
   });
+  await step('the terminal panel runs the user\'s shell in the project folder', () => terminalTest(app, page, repo, shot));
   await step('a follow-up continues the conversation, and can be stopped', async () => {
     await page.locator('.dot[data-state=idle]').waitFor();
     await send('wait');

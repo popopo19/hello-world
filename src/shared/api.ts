@@ -269,7 +269,18 @@ export interface Api {
   importCommit(req: { token: string; choice: { action: 'import' | 'skip'; name?: string }; confirm: true }): ImportResult;
   /** Window-only. Deletes the project's app data, Files copies, worktrees and agent branches; never the user's repository folder. Refused while an agent runs. Needs confirm === true. */
   deleteProject(req: { projectId: string; confirm: true }): Promise<ProjectDeleteResult>;
+  // The terminal panel: the user's own shell, not sandboxed. Window only, and never to be offered to agents.
+  /** Starts the project's shell in the project's folder unless one is running, and returns what it has printed. Output then arrives as 'terminal:data' events. */
+  terminalOpen(projectId: string, cols: number, rows: number): TerminalView;
+  /** What the user typed or pasted (at most 1,000,000 characters). Ignored if no shell is running. */
+  terminalWrite(projectId: string, data: string): void;
+  terminalResize(projectId: string, cols: number, rows: number): void;
+  /** While true, the app menu's shortcuts (Ctrl+W, Ctrl+R and so on) do nothing, so they reach the shell. */
+  terminalFocus(focused: boolean): void;
 }
+
+/** `end` counts the characters the shell had printed by the end of `replay`; a data event with a higher one is new. */
+export interface TerminalView { session: number; replay: string; end: number }
 
 export interface ExportResult { saved: boolean; path?: string }
 /** What a project delete did. The user's repository folder always remains. */
@@ -313,6 +324,8 @@ export type AppEvent =
   | { type: 'run-event'; runId: string; stored: StoredEvent }
   /** The projects with YOLO mode on. */
   | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] }
+  | { type: 'terminal:data'; projectId: string; session: number; data: string; end: number }
+  | { type: 'terminal:exit'; projectId: string; session: number }
   /** Progress of a .gguf import (hashing, uploading, then Ollama's own steps). */
   | { type: 'ollama:import-progress'; progress: OllamaImportProgress };
 

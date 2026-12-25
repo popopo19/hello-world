@@ -658,3 +658,10 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - "Last changed by" on tasks and project files (and "added by") follows the agent id: the current name is shown, "Name (Team)" in the window and "Team/Name" in core-written text where names repeat. Rows without an id, and removed agents, keep the name stored with the change.
 - If a starter pack member cannot be added, that member is removed completely (clones, worktrees, and the branches just made for them). Members added before it stay, later ones are not tried, and the error names both lists. Adding the pack again adds the rest, since names already in the team are skipped. A failed single add or clone likewise deletes the branch it had just made.
 - Exception (review fix): the rollback never discards work. An agent of the failed group that is running, ahead of the default branch, dirty, or cannot be checked is kept (the head too, if anything of the group remains), and the error says what was kept. A branch is deleted on failure only if this attempt created it.
+
+## Terminal panel (user, 2026-12-25)
+- The user's decisions: a terminal **panel inside the app window** (not the system terminal), one per project, **started in the project's folder**. It is the user's own shell, not sandboxed; agents have no access to it.
+- The PTY is in `src/main/terminal.ts`, never in `src/core`: no MCP tool, chat path or permission reaches it (a test checks this). The window sends only a project id, typing and a size; main picks the folder.
+- The environment is the user's, minus `HELLO_WORLD_*`, `ELECTRON_*` and what Electron rewrites. Electron leaves many files and sockets open in child processes, so a `bash` step closes every descriptor above 2 before it becomes the shell.
+- The session ends on quit or project deletion: every process in the shell's session gets SIGHUP, then SIGKILL unless it ignores SIGHUP (`nohup`). The same after `exit`. A process that starts its own session (`setsid`, tmux) is left alone.
+- No link or clipboard addons; OSC 8 and OSC 52 are swallowed. The permission request handler still denies everything.

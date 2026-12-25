@@ -20,6 +20,7 @@ import { groupInstances } from '../shared/groups';
 import { setCloneCount } from '../core/clones';
 import { checkTeamLocation } from '../core/workspace/new-project';
 import type { ApiKeys } from './keys';
+import type { Terminals } from './terminal';
 import type { Api, ApiResult, ExportResult } from '../shared/api';
 
 type OllamaInstaller = ReturnType<typeof createOllamaInstaller>;
@@ -53,6 +54,8 @@ export function createHandlers(app: Orchestrator, opts: {
   ollamaInstaller?: OllamaInstaller;
   ollamaModels?: OllamaModelManager;
   ollamaRemover?: OllamaRemover;
+  terminals?: Terminals;
+  terminalFocus?: (focused: boolean) => void;
 }): Handlers {
   const modelName = z.string().min(1).max(200);
   const modelArg = z.strictObject({ name: modelName });
@@ -120,6 +123,13 @@ export function createHandlers(app: Orchestrator, opts: {
     fs.writeFileSync(target, file.json, { encoding: 'utf8', mode: 0o600 });
     return { saved: true, path: target };
   };
+  const terminals = () => {
+    if (!opts.terminals) throw new Error('The terminal is not available here.');
+    return opts.terminals;
+  };
+  const projectArg = z.string().min(1).max(200);
+  const colsArg = z.number().int().min(2).max(1000);
+  const rowsArg = z.number().int().min(1).max(1000);
   const cloneCount = z.number().int().min(1).max(1000);
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
   const providerIds = () => [...Object.keys(PROVIDERS), ...app.settings.get().servers.map((s) => s.id)];
@@ -191,8 +201,15 @@ export function createHandlers(app: Orchestrator, opts: {
     },
     deleteProject: async (req) => {
       const r = z.strictObject({ projectId: str, confirm: z.literal(true) }).parse(req);
-      return thenChanged(await app.deleteProject(real(r.projectId), r.confirm));
+      const id = real(r.projectId);
+      const result = await app.deleteProject(id, r.confirm);
+      await opts.terminals?.kill(id);
+      return thenChanged(result);
     },
+    terminalOpen: (...a) => { const [id, cols, rows] = z.tuple([projectArg, colsArg, rowsArg]).parse(a); return terminals().open(real(id), cols, rows); },
+    terminalWrite: (...a) => { const [id, data] = z.tuple([projectArg, z.string().max(1_000_000)]).parse(a); terminals().write(real(id), data); },
+    terminalResize: (...a) => { const [id, cols, rows] = z.tuple([projectArg, colsArg, rowsArg]).parse(a); terminals().resize(real(id), cols, rows); },
+    terminalFocus: (...a) => { const [focused] = z.tuple([z.boolean()]).parse(a); opts.terminalFocus?.(focused); },
     addAgent: async (projectId, templateId, name, where, clones) => {
       const n = cloneCount.optional().parse(clones);
       try {

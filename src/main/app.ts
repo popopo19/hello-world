@@ -19,6 +19,7 @@ import { findBinary } from '../core/runtime/install';
 import { createHandlers, dispatch } from './handlers';
 import { ApiKeys, type Cipher } from './keys';
 import { seedTemplates } from './seed';
+import { Terminals } from './terminal';
 
 const here = import.meta.dirname;
 
@@ -123,7 +124,9 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     modelsDir: (own) => (own ? ollamaModelsDir() : path.join(dataDir, 'ollama', 'models')),
     onProgress: (progress) => send({ type: 'ollama:import-progress', progress }),
   });
+  const terminals = new Terminals({ folder: (id) => core.store.getRealProject(id).repoPath, emit: send });
   const handlers = createHandlers(core, {
+    terminals, terminalFocus: (focused) => { if (!win.isDestroyed()) win.webContents.setIgnoreMenuShortcuts(focused); },
     // Window tests (HELLO_WORLD_E2E=1 only): record the path in <data dir>/e2e-opened.log instead of opening a browser; fail if <data dir>/e2e-open-fail exists.
     openPath: process.env.HELLO_WORLD_E2E === '1'
       ? async (p) => {
@@ -181,7 +184,7 @@ export async function startApp(opts: AppOptions = {}): Promise<void> {
     ollamaInstaller.cancel();
     ollamaModels.pullCancel();
     ollamaImporter.cancel();
-    void core.shutdown().then(() => localServer.stop().catch(() => {})).finally(() => { stopped = true; app.quit(); });
+    void Promise.all([core.shutdown(), terminals.killAll()]).then(() => localServer.stop().catch(() => {})).finally(() => { stopped = true; app.quit(); });
   });
   app.on('window-all-closed', () => app.quit());
   await win.loadFile(path.join(here, '../renderer/index.html'));
