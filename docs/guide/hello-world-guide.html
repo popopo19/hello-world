@@ -303,6 +303,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>The window has no access to Node. API keys never leave the main process.</li>
 <li>What agents write is shown as Markdown, with no images loaded and no raw HTML.</li>
 <li>Extra read access: read-only folders or files you pick for one agent; secret-looking files and <code>.git</code> are hidden inside.</li>
+<li>Programs started for agents (commands, agent runtimes, git) get none of the files or connections the app itself has open. A sandbox alone would not stop them being used.</li>
 <li>An audit log records each decision (the "auto-allowed" mark is in the database only).</li>
 <li>Removed features: the activity graph and checkpoints, and the message board.</li>
 </ul>

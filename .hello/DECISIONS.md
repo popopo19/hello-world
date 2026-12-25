@@ -674,3 +674,9 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 
 ## Full paths on hover (user, 2026-12-25, Engineer 3)
 - Every place a folder or file path is shortened (CSS cut, or in code such as `shorten` in `labels.ts`) shows the full path on hover, as a plain-text `title` attribute, never HTML. New places must do the same.
+
+## Inherited descriptors (board 709b810a, 2026-12-25, Engineer 1)
+- Electron leaves the app's files and sockets open in every program it starts. **Every new launch in `src/core` must go through `closedFds` (`sandbox/close-fds.ts`)**, naming in `keep` any descriptor above 2 that is passed on purpose. `tests/close-fds.test.ts` covers the launch sites.
+- The sandbox is no protection (tried on throwaway files, `--unshare-all`): a read-only handle can be reopened for writing through `/proc/self/fd`, an appendable one written to, and a connected socket used despite "no network".
+- It is a `bash --norc -p` step that closes, then `exec`s the program (same pid). A program that cannot be found is spawned directly, so ENOENT is still reported.
+- Not covered: what Electron itself starts (its helper processes, `shell.openPath`/`openExternal`). The terminal has its own wrapper in `src/main/terminal.ts`.

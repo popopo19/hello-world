@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AgentInstance, Project, RepoInfo } from '../../shared/types';
+import { closedFds } from '../sandbox/close-fds';
 
 export const slugify = (s: string): string =>
   s.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'unnamed';
@@ -25,16 +26,14 @@ export class GitError extends Error {
 
 export function git(args: string[], opts: { cwd: string; input?: string; env?: Record<string, string> }): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', [
+    const env = {
+      PATH: '/usr/bin', LC_ALL: 'C.UTF-8', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', ...opts.env,
+    };
+    const child = spawn(...closedFds('git', [
       '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false',
       '-c', 'core.quotePath=false', ...args,
-    ], {
-      cwd: opts.cwd,
-      env: {
-        PATH: '/usr/bin', LC_ALL: 'C.UTF-8', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-        GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', ...opts.env,
-      },
-    });
+    ], { env, cwd: opts.cwd }), { cwd: opts.cwd, env });
     let out = '', err = '';
     child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
     child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
@@ -59,7 +58,7 @@ export const agentIdentity = (name: string, id: string): Identity =>
 /** The user's own git name, for things they do themselves. Only these two values are read from their config. */
 export function userIdentity(repoPath: string): Identity {
   const get = (key: string) => {
-    try { return execFileSync('git', ['config', '--get', key], { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+    try { return execFileSync(...closedFds('git', ['config', '--get', key], { cwd: repoPath }), { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
   };
   return { name: get('user.name') || 'hello world', email: get('user.email') || 'user@hello-world.invalid' };
 }
