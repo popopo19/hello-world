@@ -696,3 +696,13 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - Old folder gone and the chosen one is not it: refused while the team has agents.
 - The root team takes `projects.repo_path` with it if they were the same folder. Other folders, permissions and read grants are never changed.
 - The doc copy is not written when its folder is missing (it used to recreate a moved folder).
+## Standalone agents and project agents talking (user, 2026-12-25, board b790e105, Engineer 1)
+- The user connects each standalone agent to the projects they pick (`standaloneSetLinks`, window only, table `standalone_links`). Off by default; both directions; questions and tasks. Unconnected looks the same as missing.
+- A connected standalone agent sees every agent of the project, and every project agent sees it, whatever their Reach. It gets `list_agents`, `ask_agent`, `assign_task`, `get_task_status` and nothing else a project needs.
+- Text only. `Calls.reachable()` (peers, branch tools) never holds linked agents; they are added on the list and call path only. No branch or work note crosses.
+- Every `ask_agent` / `assign_task` across a connection asks the user, even with Allow or YOLO. There is no "always"; Never still blocks.
+- No chaining: a standalone run that serves a call from project A, or reports on replies from A, may only call into A. A run the user starts has all connections.
+- Names across a connection say where they belong: "Name (project P)", "Name (standalone)". A name that fits more than one is refused; own team is not preferred over an agent across a connection.
+- The agent doing the work is charged. A cross call is stored under the project (its timeline) and audit-logged.
+- Removing a connection, agent or project cancels the calls under way across it.
+- Known indirect paths between two connected projects, accepted as unclosed: the standalone agent's memory and end-of-run memory notes, files in its folder, a session the user (or a report-back to a user-started run) resumes, results prepended to the user's next message, and a run the user starts, which can call every connected project. A standalone agent's own extra read or write grant (for example on project B's folder) also still works while it serves project A, so B's content can reach A in a reply.

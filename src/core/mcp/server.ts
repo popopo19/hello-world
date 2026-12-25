@@ -158,6 +158,8 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   // A standalone agent has no project: it is not offered git, doc or agent-to-agent tools (the gate and calls refuse them too).
   const standalone = !!instance.folderKind;
   const projectTool: typeof tool = (name, o) => { if (!standalone) tool(name, o); };
+  // Talking to agents: also for a standalone agent the user has connected to a project.
+  const agentTool: typeof tool = (name, o) => { if (!standalone || app.store.linksOf(instance.id).length) tool(name, o); };
   const sharedFolder = () => (standalone ? undefined : projectFolder(project.repoPath, instance.worktreePath) ?? undefined);
   const capability = (c: Capability, summary: string, reason = ''): Action => ({ kind: 'capability', capability: c, summary, reason });
   const why = z.string().min(1).describe('Why. Shown to the user if permission is needed.');
@@ -214,8 +216,12 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   const label = (id: string) => app.calls.displayName(id);
   const targetOf = (args: object, name: string) => {
     let t = targets.get(args);
-    if (!t) targets.set(args, t = app.calls.target(instance, name));
+    if (!t) targets.set(args, t = app.calls.target(instance, name, s.runId));
     return t;
+  };
+  const callAction = (c: 'ask_agent' | 'assign_task', verb: (who: string) => string, t: CallTarget, reason: string): Action => {
+    const across = app.calls.across(instance, t);
+    return { kind: 'capability', capability: c, summary: verb(app.calls.targetName(t, instance.id)), reason, ...(across ? { across } : {}) };
   };
   projectTool('update_branch', {
     description: `Bring ${project.defaultBranch} (or another agent's branch) into your own branch, so you work on the latest code. Commit first. ` +
@@ -301,29 +307,29 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     },
   });
 
-  projectTool('list_agents', {
+  agentTool('list_agents', {
     description: 'See the other agents you can reach: id, name (use it, or the id, to call or read them), team, what they do, and whether they are busy. Agents outside your reach are not shown, and you cannot call or read them.', input: {}, off: 'list_agents',
     needs: () => capability('list_agents', 'list the other agents'),
-    run: async () => JSON.stringify(app.calls.listAgents(project.id, instance.id), null, 1),
+    run: async () => JSON.stringify(app.calls.listAgents(project.id, instance.id, s.runId), null, 1),
   });
-  projectTool('ask_agent', {
+  agentTool('ask_agent', {
     description: 'Send another agent a message and wait for its reply. If it is busy, the user decides whether to interrupt it.',
     input: { name: z.string(), message: z.string().min(1), reason: why }, off: 'ask_agent',
-    needs: (a) => capability('ask_agent', `ask ${app.calls.targetName(targetOf(a, a.name))}: ${a.message}`, a.reason),
+    needs: (a) => callAction('ask_agent', (who) => `ask ${who}: ${a.message}`, targetOf(a, a.name), a.reason),
     run: async (a, signal) => {
       return await app.calls.ask(s.runId, targetOf(a, a.name), a.message, a.reason, signal);
     },
   });
-  projectTool('assign_task', {
+  agentTool('assign_task', {
     description: 'Give another agent a task to do in the background. You are sent the result when it ends, so finish your turn instead of waiting.',
     input: { name: z.string(), task: z.string().min(1), reason: why }, off: 'assign_task',
-    needs: (a) => capability('assign_task', `give ${app.calls.targetName(targetOf(a, a.name))} a task: ${a.task}`, a.reason),
+    needs: (a) => callAction('assign_task', (who) => `give ${who} a task: ${a.task}`, targetOf(a, a.name), a.reason),
     run: async (a) => `Task id: ${app.calls.assign(s.runId, targetOf(a, a.name),a.task, a.reason)}\nYou will be sent the result when it ends. Do not wait or poll for it.`,
   });
-  projectTool('get_task_status', {
+  agentTool('get_task_status', {
     description: 'Check on a task you assigned.', input: { taskId: z.string() }, off: 'get_task_status',
     needs: () => capability('get_task_status', 'check on a task it assigned'),
-    run: async (a) => JSON.stringify(app.calls.taskStatus(instance.id, a.taskId)),
+    run: async (a) => JSON.stringify(app.calls.taskStatus(instance.id, a.taskId, s.runId)),
   });
 
   tool('remember', {

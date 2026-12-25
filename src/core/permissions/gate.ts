@@ -12,7 +12,9 @@ export type Action =
   | { kind: 'file'; op: 'read' | 'write'; path: string; tool: string }
   | { kind: 'command'; command: string; network: boolean; reason: string }
   /** preApproved: the user's own allow-list covers it, so "ask" passes without a prompt. "Never" still blocks. */
-  | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean; /** merge_branch with a target: the branch merged into */ target?: string }
+  /** across: a call between a standalone agent and a project agent. It asks the user every time, whatever is allowed, YOLO or not. */
+  | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean; /** merge_branch with a target: the branch merged into */ target?: string;
+    across?: { standaloneId: string; projectId: string; caller: string; callee: string } }
   /** Asking to use a folder or file outside the sandbox. Approved once, it is remembered. */
   | { kind: 'access'; path: string; write: boolean; reason: string };
 
@@ -24,6 +26,9 @@ export const NEEDS_A_PROJECT: Capability[] = [
   'merge', 'git_commit', 'read_default_branch', 'list_agents', 'ask_agent', 'assign_task', 'get_task_status', 'update_project_doc', 'read_todos',
   'read_project_files', 'write_project_files', 'edit_todos',
 ];
+
+/** Of those, what a standalone agent can do once it is connected to a project. */
+export const LINKABLE: Capability[] = ['list_agents', 'ask_agent', 'assign_task', 'get_task_status'];
 
 /**
  * The single place that decides whether an agent may do something.
@@ -68,7 +73,9 @@ export class PermissionGate {
     const refuse = (v: Verdict & { ok: false }) => { log('blocked', v.message); return v; };
 
     // A standalone agent has no project: nothing here can be granted, not by the user and not by YOLO.
-    if (instance.folderKind && action.kind === 'capability' && NEEDS_A_PROJECT.includes(action.capability)) {
+    // Except talking to agents, once the user has connected it to a project.
+    const linked = action.kind === 'capability' && LINKABLE.includes(action.capability) && this.store.linksOf(instance.id).length > 0;
+    if (instance.folderKind && action.kind === 'capability' && NEEDS_A_PROJECT.includes(action.capability) && !linked) {
       return refuse({ ok: false, message: `Blocked: ${action.capability.replaceAll('_', ' ')} is not available to a standalone agent (it has no project, branches or other agents).` });
     }
     const early = stop();
@@ -83,7 +90,8 @@ export class PermissionGate {
       return { ok: true };
     }
 
-    if (this.yolo.has(instance.projectId) && yoloCovers(needs)) {
+    const across = action.kind === 'capability' ? action.across : undefined;
+    if (!across && this.yolo.has(instance.projectId) && yoloCovers(needs)) {
       const late = stop(); // decided; check again that nothing was revoked meanwhile
       if (late && !late.ok) return refuse(late);
       log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
@@ -96,6 +104,7 @@ export class PermissionGate {
       reason: 'reason' in action ? action.reason : '',
       payload: {
         missing, action: target,
+        ...(across ? { caller: across.caller, callee: across.callee, onceOnly: true } : {}),
         ...(target.kind === 'command' ? { programs: programsToAllow(this.permissions(runId).commands, target.command) } : {}),
       },
     }, signal);
@@ -123,7 +132,7 @@ export class PermissionGate {
       this.recheckPending();
       return { ok: true };
     }
-    if (decision.scope === 'always') this.remember(instance.id, runId, action, missing);
+    if (decision.scope === 'always' && !across) this.remember(instance.id, runId, action, missing);
     if (decision.addCommand && action.kind === 'command') this.addCommand(instance.id, decision.addCommand);
     log('approved', `${decision.scope}: ${missing.join(', ')}${decision.addCommand ? `; added command: ${decision.addCommand}` : ''}`);
     return { ok: true };
@@ -143,7 +152,7 @@ export class PermissionGate {
         const instance = this.store.getInstance(run.instanceId);
         if (action.kind === 'file' && !this.checkFile(instance, action, r.runId).ok) continue;
         const needs = this.missing(r.runId, action);
-        if (needs.length && yoloCovers(needs)) this.approvals.resolve(r.id, { approved: true, scope: 'once', auto: true });
+        if (needs.length && yoloCovers(needs) && !(action.kind === 'capability' && action.across)) this.approvals.resolve(r.id, { approved: true, scope: 'once', auto: true });
       } catch { /* leave it for the user */ }
     }
   }
@@ -216,8 +225,11 @@ export class PermissionGate {
         needs.push({ capability: 'run_commands', access: commandAccess(p, action.command) });
         if (action.network) needs.push({ capability: 'network', access: access(p, 'network') });
         break;
-      case 'capability':
-        needs.push({ capability: action.capability, access: access(p, action.capability) });
+      case 'capability': {
+        const mode = access(p, action.capability);
+        // Never "allow" across a connection, so no grant and no recheck can answer for the user.
+        needs.push({ capability: action.capability, access: action.across && mode === 'allow' ? 'ask' : mode });
+      }
     }
     return needs.filter((n) => n.access !== 'allow');
   }

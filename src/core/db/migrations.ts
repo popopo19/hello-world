@@ -367,4 +367,8 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE todos ADD COLUMN last_changed_agent_id TEXT;
   ALTER TABLE project_files ADD COLUMN last_changed_agent_id TEXT;
   `,
+  // Which projects the user has connected each standalone agent to (text-only calls in both directions). Off until the user adds one.
+  `
+  CREATE TABLE standalone_links (agent_id TEXT NOT NULL, project_id TEXT NOT NULL, PRIMARY KEY (agent_id, project_id));
+  `,
 ];

@@ -55,7 +55,11 @@ export interface CallTarget {
 }
 
 /** One agent or group a caller can name. `self` entries are the caller and its own group: resolvable, never callable. */
-interface Callable { target: AgentInstance; group: boolean; self: boolean; plain: string[]; path: string[] }
+interface Callable {
+  target: AgentInstance; group: boolean; self: boolean; plain: string[]; path: string[];
+  /** Set for an agent on the other side of a standalone connection: its name saying where it belongs. */
+  across?: string;
+}
 
 const exactKey = (s: string) => s.split('/').map((p) => p.trim().toLowerCase()).join('/');
 /**
@@ -78,16 +82,17 @@ const forms = (path: string[], name: string) => [...qualified(path, name), ['', 
  */
 function lookup(all: Callable[], ownTeam: string | null, name: string): Callable[] {
   const id = name.trim();
-  const byId = all.filter((c) => c.target.id === id || c.target.branch === id); // both are one agent's alone
+  const byId = all.filter((c) => c.target.id === id || (!c.across && c.target.branch === id)); // both are one agent's alone
   if (byId.length) return [byId.find((c) => !c.group) ?? byId[0]!]; // a grouped head's id means that clone, not the group
   for (const key of [exactKey, looseKey]) {
     const wanted = key(name);
     if (wanted === null) continue;
     const plain = all.filter((c) => c.plain.some((n) => key(n) === wanted));
-    const own = plain.filter((c) => (c.target.teamId ?? null) === ownTeam);
+    const own = plain.filter((c) => !c.across && (c.target.teamId ?? null) === ownTeam);
     const longer = all.filter((c) => !plain.includes(c) && c.plain.some((n) => forms(c.path, n).some((q) => key(q) === wanted)));
     const clash = name.includes('/') && longer.length > 0;
-    const hits = own.length && !clash ? own : [...plain, ...longer];
+    // Across a connection a name is never settled by preferring one's own team.
+    const hits = own.length && !clash && !plain.some((c) => c.across) && !longer.some((c) => c.across) ? own : [...plain, ...longer];
     if (hits.length) return hits;
   }
   return [];
@@ -115,6 +120,11 @@ export class Calls {
   /** Calls being delivered, so a rewind can cancel them, and why one was cancelled. */
   private controllers = new Map<string, AbortController>();
   private cancelled = new Map<string, string>();
+  /**
+   * Standalone runs that serve a chain from one project (run id to project id): they may only call into that project, whatever
+   * other connections the agent has. A run the user started is not in here. Memory only: no such run outlives the app.
+   */
+  private scope = new Map<string, string>();
   /**
    * Work waiting for a clone of a busy group, first in first out per group (by head id). Not kept across a restart:
    * a waiting call dies with the app, like any call being delivered.
@@ -171,10 +181,43 @@ export class Calls {
     const path = pathOf(agent.teamId);
     return forms(path, name).find((q) => !theirs.has(exactKey(q))) ?? qualified(path, name).at(-1)!;
   }
+  /** Whether the two are on different sides of a standalone connection (within a project they never are). */
+  isAcross(a: string, b: string): boolean {
+    return this.store.instanceHome(a)?.projectId !== this.store.instanceHome(b)?.projectId;
+  }
+  /** The name of an agent saying where it belongs. */
+  private crossName(id: string, name?: string): string {
+    const home = this.store.instanceHome(id);
+    if (!home) return 'a deleted agent';
+    if (home.standalone) return `${this.store.instanceName(id)} (standalone)`;
+    return `${name ?? this.displayName(id)} (project ${this.store.getProject(home.projectId).name})`;
+  }
+  /** How `id` is named in anything that concerns it and `other`. */
+  shown(id: string, other: string): string {
+    return this.isAcross(id, other) ? this.crossName(id) : this.displayName(id);
+  }
   /** Who answered a call: the clone that ran it, once there is one. */
   private calleeName(c: Call): string {
-    try { if (c.runId) return this.displayName(this.store.getRun(c.runId).instanceId); } catch { /* the run is gone */ }
-    return this.displayName(c.calleeId);
+    try { if (c.runId) return this.shown(this.store.getRun(c.runId).instanceId, c.callerId); } catch { /* the run is gone */ }
+    return this.shown(c.calleeId, c.callerId);
+  }
+  /** A call across a connection that the user has since removed (or whose standalone agent or project is gone). */
+  private severed(c: Call): boolean {
+    if (!this.isAcross(c.callerId, c.calleeId)) return false;
+    const standalone = this.store.instanceHome(c.callerId)?.standalone ? c.callerId : c.calleeId;
+    return !this.store.linksOf(standalone).includes(c.projectId);
+  }
+  /**
+   * The agents on the other side of the caller's connections. Kept apart from reachable(), which also feeds branch and
+   * worktree access: across a connection there is only text. `runId`: the run asking, whose chain may narrow them.
+   */
+  private linked(caller: AgentInstance, runId?: string): AgentInstance[] {
+    if (caller.folderKind) {
+      const only = runId === undefined ? undefined : this.scope.get(runId);
+      const projects = new Set(this.store.linksOf(caller.id).filter((p) => only === undefined || p === only));
+      return projects.size ? this.store.listInstances().filter((i) => projects.has(i.projectId)) : [];
+    }
+    return this.store.linkedTo(this.store.getInstance(caller.id).projectId).map((id) => this.store.getInstance(id));
   }
 
   /**
@@ -197,17 +240,26 @@ export class Calls {
   }
 
   /** Every agent and group `caller` can name (reachable ones and itself): a group name goes to its first idle clone, a clone's own name to that clone. */
-  private callables(caller: AgentInstance): Callable[] {
+  private callables(caller: AgentInstance, link?: { runId?: string }): Callable[] {
     const me = this.store.getInstance(caller.id);
     const own = this.head(me.id);
-    const pathOf = this.teamPaths(me.projectId);
+    const paths = new Map<string, ReturnType<Calls['teamPaths']>>();
+    const pathOf = (a: AgentInstance) => {
+      if (a.folderKind && a.id !== me.id) return ['standalone'];
+      if (!paths.has(a.projectId)) paths.set(a.projectId, this.teamPaths(a.projectId));
+      return paths.get(a.projectId)!(a.teamId);
+    };
     const out: Callable[] = [];
-    const add = (target: AgentInstance, group: boolean, self: boolean, ...plain: string[]) => out.push({ target, group, self, plain, path: pathOf(target.teamId) });
+    const add = (target: AgentInstance, group: boolean, self: boolean, ...plain: string[]) => {
+      // The group entry carries the group's name, not one clone's.
+      const across = target.projectId === me.projectId ? undefined : this.crossName(target.id, group ? this.label(target.id, target.name) : undefined);
+      out.push({ target, group, self, plain: across ? [...plain, across] : plain, path: pathOf(target), ...(across ? { across } : {}) });
+    };
     const grouped = this.clones().listGroup(own.id).length > 1;
     add(me, !grouped, true, this.rawName(me.id), ...(grouped && me.id === own.id ? [] : [me.name])); // a head's stored name is the group's
     if (grouped) add(own, true, true, own.name);
     const seen = new Set([own.id]);
-    for (const m of this.reachable(me)) {
+    for (const m of [...this.reachable(me), ...(link ? this.linked(me, link.runId) : [])]) {
       const h = this.head(m.id);
       if (this.clones().listGroup(h.id).length < 2) { add(m, true, false, m.name); continue; }
       add(m, false, false, this.rawName(m.id));
@@ -219,26 +271,26 @@ export class Calls {
   /** The shortest way for this caller to name exactly `entry`: the plain name, else a qualified one, else the id. */
   private reference(all: Callable[], ownTeam: string | null, entry: Callable): string {
     const name = entry.plain[0]!;
-    return [name, ...forms(entry.path, name)].find((r) => { const hits = lookup(all, ownTeam, r); return hits.length === 1 && hits[0] === entry; }) ?? entry.target.id;
+    return [...(entry.across ? [entry.across] : [name, ...forms(entry.path, name)])].find((r) => { const hits = lookup(all, ownTeam, r); return hits.length === 1 && hits[0] === entry; }) ?? entry.target.id;
   }
 
   /** Who a name means (see lookup). A name that fits more than one agent is refused, never guessed. Only reachable agents are considered. */
-  resolve(caller: AgentInstance, name: string): { agent: AgentInstance; group: boolean; self: boolean } | undefined {
-    const all = this.callables(caller);
+  resolve(caller: AgentInstance, name: string, link?: { runId?: string }): { agent: AgentInstance; group: boolean; self: boolean } | undefined {
+    const all = this.callables(caller, link);
     const ownTeam = this.head(caller.id).teamId ?? null;
     const hits = lookup(all, ownTeam, name);
     if (hits.length > 1) {
-      const list = hits.map((h) => `${forms(h.path, h.plain[0]!).find((q) => lookup(all, ownTeam, q).length === 1) ?? qualified(h.path, h.plain[0]!).at(-1)}${h.group && this.clones().listGroup(h.target.id).length > 1 ? ' (group)' : ''}, id ${h.target.id}`);
+      const list = hits.map((h) => `${h.across ?? forms(h.path, h.plain[0]!).find((q) => lookup(all, ownTeam, q).length === 1) ?? qualified(h.path, h.plain[0]!).at(-1)}${h.group && this.clones().listGroup(h.target.id).length > 1 ? ' (group)' : ''}, id ${h.target.id}`);
       throw new Error(`"${name}" fits more than one agent you can reach: ${list.join('; ')}. Use one of those names or ids to say which.`);
     }
     return hits[0] && { agent: hits[0].target, group: hits[0].group, self: hits[0].self };
   }
 
   /** The agent to call by this name, fixed by id from here on. */
-  target(caller: AgentInstance, name: string): CallTarget {
-    // Standalone agents neither call nor can be called, whatever the permissions say.
-    if (caller.folderKind) throw new Error('A standalone agent has no other agents to call.');
-    const found = this.resolve(caller, name);
+  target(caller: AgentInstance, name: string, runId?: string): CallTarget {
+    // A standalone agent the user has connected to nothing has nobody, whatever the permissions say.
+    if (caller.folderKind && !this.store.linksOf(caller.id).length) throw new Error('A standalone agent has no other agents to call.');
+    const found = this.resolve(caller, name, { runId });
     // The same message whether the agent does not exist or is out of reach, so a name never leaks.
     if (!found) throw this.notCallable(name);
     // A clone calling its own group name (or its own name) is calling itself; a sibling clone by its own name is fine.
@@ -249,16 +301,18 @@ export class Calls {
     return new Error(`There is no agent named "${name}" that you can call. Use list_agents to see who you can call.`);
   }
   /** A resolved target as it is now: refused if it is gone or out of reach. */
-  private current(caller: AgentInstance, t: CallTarget): { agent: AgentInstance; group: boolean } {
-    const hits = this.callables(caller).filter((c) => !c.self && c.target.id === t.id);
+  private current(caller: AgentInstance, t: CallTarget, runId: string): { agent: AgentInstance; group: boolean } {
+    const hits = this.callables(caller, { runId }).filter((c) => !c.self && c.target.id === t.id);
     const hit = hits.find((c) => c.group === t.group) ?? hits[0];
     if (!hit) throw this.notCallable(t.name);
     return { agent: hit.target, group: hit.group };
   }
   /** Who the user is told is meant. */
-  targetName(t: CallTarget): string {
+  targetName(t: CallTarget, callerId: string): string {
     const head = this.head(t.id);
-    return t.group && this.clones().listGroup(head.id).length > 1 ? this.label(head.id, head.name) : this.displayName(t.id);
+    if (!(t.group && this.clones().listGroup(head.id).length > 1)) return this.shown(t.id, callerId);
+    const name = this.label(head.id, head.name);
+    return this.isAcross(head.id, callerId) ? this.crossName(head.id, name) : name;
   }
 
   /**
@@ -307,10 +361,11 @@ export class Calls {
   }
 
   /** Each reachable clone is its own entry with its own name and status; `group` is the name that reaches the whole group. */
-  listAgents(projectId: string, exceptId: string): { id: string; name: string; group: string | null; description: string; status: string; team: string | null }[] {
+  listAgents(projectId: string, exceptId: string, runId?: string): { id: string; name: string; group: string | null; description: string; status: string; team: string | null }[] {
     const caller = this.store.getInstance(exceptId);
-    const teams = new Map(this.app.orgTeams.list(projectId).map((t) => [t.id, t.name]));
-    const all = this.callables(caller);
+    const all = this.callables(caller, { runId });
+    const ids = new Set([projectId, ...all.filter((c) => !c.target.folderKind).map((c) => c.target.projectId)]);
+    const teams = new Map([...ids].flatMap((p) => this.app.orgTeams.list(p)).map((t) => [t.id, t.name]));
     const ownTeam = this.head(caller.id).teamId ?? null;
     return all.filter((c) => !c.self && (!c.group || this.clones().listGroup(c.target.id).length < 2)).map((entry) => {
       const i = entry.target;
@@ -339,9 +394,10 @@ export class Calls {
     return call.id;
   }
 
-  taskStatus(callerId: string, taskId: string): Pick<Call, 'status' | 'reply' | 'error'> {
+  taskStatus(callerId: string, taskId: string, runId?: string): Pick<Call, 'status' | 'reply' | 'error'> {
     const call = this.store.getCall(taskId);
-    if (!call || call.kind !== 'task' || call.callerId !== callerId) throw new Error('You have not assigned a task with that id.');
+    const only = runId === undefined ? undefined : this.scope.get(runId);
+    if (!call || call.kind !== 'task' || call.callerId !== callerId || (only !== undefined && call.projectId !== only)) throw new Error('You have not assigned a task with that id.');
     if (call.endedAt !== null) this.store.setReport(call.id, 'given'); // it knows now
     return { status: call.status, reply: call.reply, error: call.error };
   }
@@ -349,20 +405,15 @@ export class Calls {
   /** What the user sees: who called whom, and how much they have been talking. */
   timeline(projectId: string): CallTimeline {
     this.store.getRealProject(projectId);
-    const names = new Map<string, string>();
-    const name = (id: string) => {
-      if (!names.has(id)) names.set(id, this.displayName(id));
-      return names.get(id)!;
-    };
     const { commWindowMin } = this.settings.get();
     const pairs = new Map<string, CallTimeline['pairs'][number]>();
     for (const p of this.store.commPairs(projectId, Date.now() - commWindowMin * 60_000)) {
       const ids = [p.callerId, p.calleeId].sort() as [string, string];
-      const pair = pairs.get(ids.join()) ?? { names: [name(ids[0]), name(ids[1])], messages: 0, tokens: 0 };
-      pairs.set(ids.join(), { ...pair, messages: pair.messages + p.messages, tokens: pair.tokens + p.tokens });
+      const pair = pairs.get(ids.join()) ?? { messages: 0, tokens: 0 };
+      pairs.set(ids.join(), { ...pair, names: [this.shown(ids[0], ids[1]), this.shown(ids[1], ids[0])], messages: pair.messages + p.messages, tokens: pair.tokens + p.tokens });
     }
     return {
-      calls: this.store.listCalls(projectId).map((c) => ({ ...c, caller: name(c.callerId), callee: this.calleeName(c) })),
+      calls: this.store.listCalls(projectId).map((c) => ({ ...c, caller: this.shown(c.callerId, c.calleeId), callee: this.calleeName(c) })),
       agents: this.store.listInstances().filter((i) => i.projectId === projectId).map((i) => {
         const { factor: _, ...talk } = this.talk(i);
         return { id: i.id, name: this.displayName(i.id), ...talk };
@@ -385,7 +436,7 @@ export class Calls {
     const callerRun = this.store.getRun(callerRunId);
     const caller = this.store.getInstance(callerRun.instanceId);
     const own = this.head(caller.id);
-    const found = this.current(caller, typeof to === 'string' ? this.target(caller, to) : to);
+    const found = this.current(caller, typeof to === 'string' ? this.target(caller, to, callerRunId) : to, callerRunId);
     const callee = found.agent;
     const calleeGroup = this.head(callee.id).id;
     const sibling = calleeGroup === own.id; // a clone of the caller's own group, called by its own name
@@ -393,11 +444,17 @@ export class Calls {
     const parent = this.store.callForRun(callerRunId);
     const depth = (parent?.depth ?? 0) + 1;
     const call = this.store.createCall({
-      projectId: caller.projectId, callerId: caller.id, calleeId: callee.id, kind, message, reason, depth,
+      // Across a connection the call belongs to the project, whichever side it is on, so the project's timeline has it.
+      projectId: caller.folderKind ? callee.projectId : caller.projectId, callerId: caller.id, calleeId: callee.id, kind, message, reason, depth,
       parentCallId: parent?.id ?? null, callerRunId,
     });
     if (!found.group) this.direct.add(call.id);
-    const who = this.displayName(callee.id);
+    const who = this.shown(callee.id, caller.id);
+    const audit = (outcome: 'allowed' | 'blocked', detail: string) => {
+      if (!this.isAcross(caller.id, callee.id)) return;
+      this.store.audit({ instanceId: caller.id, runId: callerRunId, outcome, detail: detail.slice(0, 500),
+        action: `${this.shown(caller.id, callee.id)} ${kind === 'ask' ? 'asks' : 'gives a task to'} ${who}` });
+    };
     const { maxCallDepth } = this.settings.get();
     try {
       for (let c = parent; c; c = c.parentCallId ? this.store.getCall(c.parentCallId) : undefined) {
@@ -407,9 +464,11 @@ export class Calls {
       if (depth > maxCallDepth) throw new Error(`Refused: calls can only be ${maxCallDepth} deep. Do this part yourself, or finish and report what is left.`);
     } catch (e) {
       this.direct.delete(call.id);
+      audit('blocked', (e as Error).message);
       this.fail(call, e as Error);
       throw e;
     }
+    audit('allowed', message);
     this.app.changed();
     return call;
   }
@@ -421,6 +480,35 @@ export class Calls {
       if (live) { this.cancelled.set(c.id, reason); live.abort(); }
       else this.fail(c, new Error(reason)); // not being delivered by this process
     }
+  }
+
+  /** Calls across a connection that are being delivered now and match. Take them before deleting what they are matched by. */
+  crossing(match: (c: Call) => boolean): Call[] {
+    return [...this.controllers.keys()].flatMap((id) => {
+      const c = this.store.getCall(id);
+      return c && this.isAcross(c.callerId, c.calleeId) && match(c) ? [c] : [];
+    });
+  }
+  /** The connection these used is gone: they are cancelled, and requests still waiting on the user for it are refused. */
+  disconnected(calls: Call[], gone: (standaloneId: string, projectId: string) => boolean): void {
+    const reason = 'The user removed the connection between these agents.';
+    this.cancel(calls, reason);
+    for (const r of this.approvals.list()) {
+      const across = (r.payload.action as { across?: { standaloneId: string; projectId: string } } | undefined)?.across;
+      if (r.kind === 'permission' && across && gone(across.standaloneId, across.projectId)) this.approvals.resolve(r.id, { approved: false, message: reason });
+    }
+  }
+  /** An agent is being removed. */
+  forget(agentId: string): void {
+    const home = this.store.instanceHome(agentId);
+    this.disconnected(this.crossing((c) => c.callerId === agentId || c.calleeId === agentId), (standaloneId) => !!home?.standalone && standaloneId === agentId);
+  }
+  /** What the permission gate needs to know about a call across a connection; undefined for one within a project. */
+  across(caller: AgentInstance, t: CallTarget): { standaloneId: string; projectId: string; caller: string; callee: string } | undefined {
+    if (!this.isAcross(caller.id, t.id)) return undefined;
+    const other = this.store.getInstance(t.id);
+    const [standalone, member] = caller.folderKind ? [caller, other] : [other, caller];
+    return { standaloneId: standalone.id, projectId: member.projectId, caller: this.shown(caller.id, t.id), callee: this.targetName(t, caller.id) };
   }
 
   private async deliver(call: Call, callerSignal: AbortSignal): Promise<string> {
@@ -441,7 +529,7 @@ export class Calls {
     const callerGroup = this.head(caller.id).id;
     // Time spent waiting for the user, or for a clone to be free, does not count.
     const clock = call.kind === 'ask' ? setInterval(() => {
-      if (askingUser || this.waitingOnUser(head.id)) return;
+      if (cancel.signal.aborted || askingUser || this.waitingOnUser(head.id)) return; // cancelled: its agents may be gone
       elapsed += 1;
       if (elapsed >= callTimeoutMin * 60) timeout.abort();
     }, 1000) : undefined;
@@ -464,14 +552,16 @@ export class Calls {
       });
       const runs = [await this.reach(call, caller, callee, signal, asking, release)];
       if (call.kind === 'task') await this.followUp(call, callee, runs, signal);
+      // A reply finished just as the connection was removed does not cross it.
+      if (cancel.signal.aborted) throw new Error('The call was cancelled.');
       const run = runs.at(-1)!;
       const tokens = runs.reduce((n, r) => n + this.store.runTokens(r.id), 0);
       this.store.updateCall(call.id, { tokens });
-      const who = this.displayName(callee.id);
+      const who = this.shown(callee.id, caller.id);
       if (timeout.signal.aborted) throw new Error(`${who} did not finish within ${callTimeoutMin} minutes, so it was stopped.`);
       if (run.status === 'cancelled') throw new StoppedByUser(`${who} was stopped.`);
       if (run.status !== 'succeeded') throw new Error(`${who} failed${run.error ? `: ${run.error}` : '.'}`);
-      const reply = [run.output?.trim() || '(no reply)', await this.workNote(callee)].filter(Boolean).join('\n\n');
+      const reply = [run.output?.trim() || '(no reply)', await this.workNote(callee, caller.id)].filter(Boolean).join('\n\n');
       if (call.kind === 'ask' && this.store.getReport(call.id) !== null) {
         // The real answer was already passed up while the work note was read; the early one must not overwrite it.
         if (this.store.getCall(call.id)?.endedAt == null) this.store.updateCall(call.id, { endedAt: Date.now() });
@@ -482,7 +572,7 @@ export class Calls {
       return reply;
     } catch (e) {
       const rewound = this.cancelled.get(call.id);
-      const error = rewound ? new StoppedByUser(rewound) : timeout.signal.aborted ? new Error(`Timed out: ${this.displayName(callee.id)} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
+      const error = rewound ? new StoppedByUser(rewound) : timeout.signal.aborted ? new Error(`Timed out: ${this.shown(callee.id, caller.id)} did not answer within ${callTimeoutMin} minutes.`) : e as Error;
       this.fail(call, error);
       if (call.kind === 'task') this.store.setReport(call.id, rewound || e instanceof StoppedByUser ? 'later' : 'due');
       throw error;
@@ -532,8 +622,9 @@ export class Calls {
         const due = this.wakeFor(agentId);
         if (!due.length) return;
         if (this.app.isBusy(agentId)) { await this.app.whenFree(agentId, this.app.closing); continue; }
-        const { parentCallId } = due[0]!;
-        const run = await this.tell(agentId, due.filter((c) => c.parentCallId === parentCallId), this.app.closing, parentCallId);
+        // One project at a time, so a standalone agent's report run holds one project's replies and may call only into it.
+        const { parentCallId, projectId } = due[0]!;
+        const run = await this.tell(agentId, due.filter((c) => c.parentCallId === parentCallId && c.projectId === projectId), this.app.closing, parentCallId);
         if (parentCallId && run.status === 'succeeded' && !this.store.openTasks(parentCallId).length) await this.passUp(parentCallId, run);
       }
     } catch { /* it is told at the start of its next task instead */ } finally {
@@ -544,7 +635,8 @@ export class Calls {
   private wakeFor(agentId: string): Call[] {
     return this.store.untold(agentId, 'due').filter((c) => {
       if (c.parentCallId && this.held.has(c.parentCallId)) return false; // followUp tells it
-      if (c.callerRunId && this.store.getRun(c.callerRunId).status === 'cancelled') { // the user stopped it
+      // The user stopped it, or removed the connection since: it is not woken for this.
+      if (this.severed(c) || (c.callerRunId && this.store.getRun(c.callerRunId).status === 'cancelled')) {
         this.store.setReport(c.id, 'later');
         return false;
       }
@@ -555,8 +647,9 @@ export class Calls {
   /** The call was answered before all the work was done: tell its caller how the rest went. */
   private async passUp(callId: string, run: Run): Promise<void> {
     if (this.store.getReport(callId) === 'later') return;
-    const call = this.store.getCall(callId)!;
-    const reply = [run.output?.trim() || '(no reply)', await this.workNote(this.store.getInstance(call.calleeId))].filter(Boolean).join('\n\n');
+    const call = this.store.getCall(callId);
+    if (!call || this.severed(call)) return;
+    const reply = [run.output?.trim() || '(no reply)', await this.workNote(this.store.getInstance(call.calleeId), call.callerId)].filter(Boolean).join('\n\n');
     this.store.updateCall(callId, { status: 'done', reply, error: null });
     this.store.setReport(callId, 'due');
     this.app.changed();
@@ -566,11 +659,13 @@ export class Calls {
   /** Continues the conversation the work was given out in. */
   private tell(agentId: string, calls: Call[], signal: AbortSignal, answering: string | null): Promise<Run> {
     const { callerRunId } = calls.at(-1)!;
-    const boss = answering ? this.displayName(this.store.getCall(answering)!.callerId) : 'the user';
+    const boss = answering ? this.shown(this.store.getCall(answering)!.callerId, agentId) : 'the user';
+    const standalone = !!this.store.getInstance(agentId).folderKind;
     return this.app.runForCall(agentId, `${this.describe(calls)}\n\n` +
       `Check the result and carry on with what you were asked to do. Finish with a short report for ${boss}, which is delivered automatically.`, {
       interrupt: false, signal, sessionId: (callerRunId && this.store.getRun(callerRunId).sessionId) || undefined,
       onRun: (runId) => {
+        if (standalone) this.scope.set(runId, calls[0]!.projectId); // these replies came from there
         for (const c of calls) this.store.setReport(c.id, 'given');
         if (answering) this.store.updateCall(answering, { runId });
         this.app.changed();
@@ -586,21 +681,23 @@ export class Calls {
 
   /** Results an agent has missed, to go with the user's next message. Call given() once it has them. */
   missed(agentId: string): { text: string; given: () => void } | null {
-    const calls = [...this.store.untold(agentId, 'later'), ...this.store.untold(agentId, 'due').filter((c) => !c.parentCallId)];
+    const calls = [...this.store.untold(agentId, 'later'), ...this.store.untold(agentId, 'due').filter((c) => !c.parentCallId)]
+      .filter((c) => !this.severed(c)); // nothing comes across a connection the user has removed
     if (!calls.length) return null;
     return { text: `${this.describe(calls)}\n\n---\n\nThe user's message:\n\n`, given: () => { for (const c of calls) this.store.setReport(c.id, 'given'); } };
   }
 
   /** Gets the callee working on it: at once if free, otherwise however the user decides. */
   private async reach(call: Call, callerAgent: AgentInstance, calleeAgent: AgentInstance, signal: AbortSignal, asking: <T>(fn: () => Promise<T>) => Promise<T>, release: () => void = () => {}): Promise<Run> {
-    const caller = { ...callerAgent, name: this.displayName(callerAgent.id) };
-    const callee = { ...calleeAgent, name: this.displayName(calleeAgent.id) };
-    const prompt = `${call.kind === 'ask' ? 'A question' : 'A task'} from ${caller.name}, another agent on this project (not the user):\n\n${call.message}\n\n` +
-      `Why: ${call.reason}\n\nWork only in your own worktree. Finish with a short reply for ${caller.name}: what you did or found, and whether you changed code. ` +
+    const caller = { ...callerAgent, name: this.shown(callerAgent.id, calleeAgent.id) };
+    const callee = { ...calleeAgent, name: this.shown(calleeAgent.id, callerAgent.id) };
+    const from = this.isAcross(caller.id, callee.id) ? 'an agent the user connected you with (not the user). Only text passes between you: neither can open the other\'s files or branches' : 'another agent on this project (not the user)';
+    const prompt = `${call.kind === 'ask' ? 'A question' : 'A task'} from ${caller.name}, ${from}:\n\n${call.message}\n\n` +
+      `Why: ${call.reason}\n\nWork only in your own ${callee.folderKind ? 'folder' : 'worktree'}. Finish with a short reply for ${caller.name}: what you did or found, and whether you changed ${callee.folderKind ? 'files' : 'code'}. ` +
       `That reply is delivered automatically, so do not message ${caller.name} to report.`;
     const start = (interrupt: boolean) => this.app.runForCall(callee.id, prompt, {
       interrupt, signal,
-      onRun: (runId) => { release(); this.store.updateCall(call.id, { status: 'running', runId }); this.app.changed(); },
+      onRun: (runId) => { if (callee.folderKind) this.scope.set(runId, call.projectId); release(); this.store.updateCall(call.id, { status: 'running', runId }); this.app.changed(); },
     });
     let queued = false;
     for (;;) {
@@ -612,7 +709,7 @@ export class Calls {
       const stop = new AbortController();
       void this.app.whenFree(callee.id, AbortSignal.any([signal, stop.signal])).then(() => freed.abort(), () => {});
       const decision = await asking(() => this.approvals.request({
-        kind: 'interrupt', projectId: call.projectId, instanceId: caller.id, runId: call.kind === 'ask' ? call.callerRunId : null,
+        kind: 'interrupt', projectId: caller.projectId, instanceId: caller.id, runId: call.kind === 'ask' ? call.callerRunId : null,
         summary: `${caller.name} wants to interrupt ${callee.name}`, reason: call.reason,
         payload: { caller: caller.name, callee: callee.name, message: call.message, callId: call.id },
       }, AbortSignal.any([signal, freed.signal])));
@@ -630,17 +727,19 @@ export class Calls {
   private async checkTalk(agent: AgentInstance, call: Call, signal: AbortSignal): Promise<void> {
     const { factor, messages, tokens, maxMessages, maxTokens } = this.talk(agent);
     if (messages <= maxMessages && tokens <= maxTokens) return;
+    const who = this.shown(agent.id, agent.id === call.callerId ? call.calleeId : call.callerId);
     const decision = await this.approvals.request({
-      kind: 'communication', projectId: call.projectId, instanceId: call.callerId, runId: call.kind === 'ask' ? call.callerRunId : null,
-      summary: `${this.displayName(agent.id)} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
-      reason: call.reason, payload: { agent: this.displayName(agent.id),messages, tokens, message: call.message },
+      kind: 'communication', projectId: this.store.instanceHome(call.callerId)!.projectId, instanceId: call.callerId, runId: call.kind === 'ask' ? call.callerRunId : null,
+      summary: `${who} has had ${messages} messages (${tokens.toLocaleString('en')} tokens) with other agents recently`,
+      reason: call.reason, payload: { agent: who, messages, tokens, message: call.message },
     }, signal);
     if (!decision.approved) throw new StoppedByUser(`The user stopped this conversation.${decision.message ? ` ${decision.message}` : ''}`);
     if (decision.scope === 'always') this.store.setSetting(`commLimit:${agent.id}`, factor * 2);
     this.commReset.set(agent.id, Date.now());
   }
 
-  private async workNote(callee: AgentInstance): Promise<string> {
+  private async workNote(callee: AgentInstance, callerId?: string): Promise<string> {
+    if (callerId && this.isAcross(callee.id, callerId)) return ''; // text only: no branch or work note
     const project = this.store.repoFor(callee);
     const { ahead, dirty } = await this.app.workspaces.progress(project, callee).catch(() => ({ ahead: 0, dirty: false }));
     if (!ahead && !dirty) return '';
