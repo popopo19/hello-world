@@ -6,6 +6,7 @@ import readline from 'node:readline';
 import { BRIDGE } from '../mcp/bridge-path';
 import { AGENT_TOOLS, FILE_TOOLS } from '../mcp/tools';
 import { runtimeSandboxArgs } from '../sandbox/bwrap';
+import { closedFds } from '../sandbox/close-fds';
 import { findBinary } from './install';
 import { sinceLast } from './running-total';
 import type { Usage } from '../../shared/types';
@@ -106,7 +107,7 @@ function spawnClaude(args: string[], o: {
   // The CLI rewrites ~/.claude.json, so it gets a throwaway copy.
   const globalConfig = fs.openSync(path.join(home, '.claude.json'), 'r');
   try {
-    return spawn('/usr/bin/bwrap', runtimeSandboxArgs({
+    return spawn(...closedFds('/usr/bin/bwrap', runtimeSandboxArgs({
       worktree: o.worktree,
       projectFolder: o.projectFolder,
       readRoots: o.readRoots,
@@ -121,7 +122,7 @@ function spawnClaude(args: string[], o: {
         MCP_TOOL_TIMEOUT: String(2 ** 31 - 1),
         ...(o.apiKey ? { ANTHROPIC_API_KEY: o.apiKey } : {}),
       },
-    }, ['/opt/hello-world/claude', ...args]), { stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {} });
+    }, ['/opt/hello-world/claude', ...args]), { env: {}, keep: [3] }), { stdio: ['pipe', 'pipe', 'pipe', globalConfig], env: {} });
   } finally {
     fs.closeSync(globalConfig);
   }

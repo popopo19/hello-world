@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { OllamaFit, OllamaCuratedModel } from '../shared/types.js';
 import type { OllamaModelManager } from './ollama-models.js';
+import { closedFds } from './sandbox/close-fds.js';
 
 /**
  * Recommended models that support tool calling. Window-only; no agent or MCP path uses this.
@@ -65,7 +66,7 @@ export async function freeDiskBytesFor(dir: string): Promise<number | null> {
 function probe(cmd: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: 3000, windowsHide: true }, (err) => resolve(!err));
+      execFile(...closedFds(cmd, args), { timeout: 3000, windowsHide: true }, (err) => resolve(!err));
     } catch { resolve(false); }
   });
 }

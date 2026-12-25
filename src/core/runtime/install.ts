@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { closedFds } from '../sandbox/close-fds';
 
 /** Where a command-line tool really lives, or null. */
 export function findBinary(name: string): string | null {
@@ -9,7 +10,7 @@ export function findBinary(name: string): string | null {
   const local = path.join(os.homedir(), '.local/bin', name);
   try {
     if (fs.existsSync(local)) return fs.realpathSync(local);
-    return fs.realpathSync(execFileSync('/usr/bin/bash', ['-c', 'command -v -- "$0"', name], { encoding: 'utf8' }).trim());
+    return fs.realpathSync(execFileSync(...closedFds('/usr/bin/bash', ['-c', 'command -v -- "$0"', name]), { encoding: 'utf8' }).trim());
   } catch {
     return null;
   }

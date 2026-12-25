@@ -2,6 +2,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { findBinary as realFindBinary } from './runtime/install';
+import { closedFds } from './sandbox/close-fds';
 import type { SettingsStore } from './settings';
 
 // The local Ollama server. Window-only: no MCP tool, agent, orchestrator or YOLO path uses this, and nothing
@@ -69,7 +70,7 @@ export interface LocalServerOptions {
   killTimeoutMs?: number;
 }
 
-const realSpawn: SpawnFn = (command, args, env) => nodeSpawn(command, args, { env, stdio: 'ignore' });
+const realSpawn: SpawnFn = (command, args, env) => nodeSpawn(...closedFds(command, args, { env }), { env, stdio: 'ignore' });
 
 export class LocalServer {
   private child: ChildLike | null = null;

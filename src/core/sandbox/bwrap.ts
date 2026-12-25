@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { ReadRoot } from '../permissions/paths';
 import { isGrantSecretName } from '../permissions/secrets';
+import { closedFds } from './close-fds';
 
 /** Base for every sandbox: system files read-only, empty home and /tmp, no inherited environment. */
 function base(network: boolean): string[] {
@@ -203,7 +204,7 @@ export function runCommand(
   s: CommandSandbox, command: string, opts: { timeoutMs: number; signal?: AbortSignal },
 ): Promise<{ exitCode: number | null; output: string; note?: string }> {
   return new Promise((resolve, reject) => {
-    const child = spawn('/usr/bin/bwrap', commandSandboxArgs(s, command), { stdio: ['ignore', 'pipe', 'pipe'], env: {} });
+    const child = spawn(...closedFds('/usr/bin/bwrap', commandSandboxArgs(s, command), { env: {} }), { stdio: ['ignore', 'pipe', 'pipe'], env: {} });
     let head = '', tail = '', dropped = 0, note: string | undefined;
     const take = (d: string) => {
       const room = OUTPUT_LIMIT / 2 - head.length;
