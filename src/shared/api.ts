@@ -85,6 +85,12 @@ export interface Api {
    * With newFolder, repoPath is instead a location from pickTeamLocation: that folder is made in it (never reused) and gets git init and an empty first commit.
    */
   createOrgTeam(req: { projectId: string; parentTeamId: string | null; name: string; repoPath: string; defaultBranch?: string; newFolder?: string }): Promise<OrgTeam>;
+  /**
+   * Points a team at another folder (repoPath from pickTeamFolder; with newFolder, a location from pickTeamLocation), or reconnects it
+   * to its own repository after that was moved or renamed. Refused while any of its agents runs, and, for a different repository,
+   * while any holds unmerged, uncommitted or gitignored work. Nothing changes on a refusal.
+   */
+  setOrgTeamFolder(req: { id: string; repoPath: string; newFolder?: string }): Promise<OrgTeam>;
   renameOrgTeam(id: string, name: string): OrgTeam;
   /** Keeps the team's folder and agents. Refused if newParentId is the team or one of its sub-teams. */
   moveOrgTeam(id: string, newParentId: string | null): OrgTeam;

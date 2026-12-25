@@ -1670,6 +1670,16 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Moving an agent</b> also moves its worktree to the new team's folder (or its own folder when it has no team); if it would lose something, the window asks first.</li>
 <li>Each action writes one line in the audit log.</li>
 </ul>
+<h3>Changing a team's folder</h3>
+<p>On the team page, <b>Change folder…</b> offers <b>Choose folder…</b> and <b>New folder…</b>, with the same rules and notices as creating a team (<code>git init</code> in a plain folder, an empty first commit in a repository with none, a subfolder gives the whole repository). It is refused while any agent of the team (clones included) is running, waiting or paused. Agents keep their memory, history, chats, usage and budget.</p>
+<ul>
+<li><b>You moved or renamed the folder</b>: choose where it is now. The app checks that it holds every agent's branch and worktree record, then repairs the links. Branches, commits and uncommitted files stay, so unmerged work does not block this.</li>
+<li><b>A different repository</b>: refused while any agent has unmerged commits, or uncommitted or gitignored files; the message lists what to merge or discard, and there is no "discard anyway". Otherwise each agent gets a fresh worktree and branch there and the old worktrees and branches are removed. Branches of agents deleted earlier stay in the old repository. The default branch comes from the new repository, protected branches are kept and pre-approved merge targets are cleared.</li>
+<li><b>The old folder is missing and the chosen one is not that repository</b>: refused if the team has agents, because their work cannot be checked. Choose the moved folder, or delete the team.</li>
+<li>If the team holds the project's own folder (the first team), the project's folder moves with it: the header, the terminal (new ones; an open one stays where it was), the doc copy and project delete use the new folder. The Files tab does not depend on it.</li>
+<li>Sub-teams, other teams and agents with their own folder keep theirs, even one inside the folder you moved: change each sub-team's folder too. An agent with no team cannot be reconnected this way; move its folder back.</li>
+<li>Permissions and extra read access are not rewritten. "Read your project folder" now means the team's new folder. An extra read grant keeps pointing at the path you granted.</li>
+</ul>
 </section>
 
 <section id="te-db">

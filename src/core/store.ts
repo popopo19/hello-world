@@ -153,7 +153,7 @@ export class Store {
     return this.rootTeamId(projectId)
       ?? this.one('SELECT id FROM org_teams WHERE project_id = ? AND parent_team_id IS NULL ORDER BY created_at, id LIMIT 1', projectId)?.id ?? null;
   }
-  // (There is no syncRootTeam any more: nothing ever changes projects.repo_path after creation, and from Phase 2 on the team row is the
+  // (There is no syncRootTeam any more: projects.repo_path changes only with the root team's folder (changeTeamFolder), and from Phase 2 on the team row is the
   // only source for a team's folder and branch. projects.repo_path / default_branch are the legacy values the root team started from.)
   /** Branch settings of a team (protected extra branches and pre-approved merge targets). */
   setTeamBranchSettings(teamId: string, s: { protectedBranches: string[]; mergeTargets: string[] }): void {
@@ -225,6 +225,17 @@ export class Store {
   relocateInstance(id: string, to: { teamId: string | null; repoPath: string | null; repoBranch: string | null; worktreePath: string; gitDir: string; branch: string }): void {
     this.exec('UPDATE agent_instances SET team_id = ?, repo_path = ?, repo_default_branch = ?, worktree_path = ?, git_dir = ?, branch = ? WHERE id = ?',
       to.teamId, to.teamId === null ? to.repoPath : null, to.teamId === null ? to.repoBranch : null, to.worktreePath, to.gitDir, to.branch, id);
+  }
+
+  /** A team's folder changed (team-folder.ts): the team, its agents' worktrees and, if it follows, the project's folder, in one step. */
+  changeTeamFolder(teamId: string, to: { repoPath: string; defaultBranch: string; resetMergeTargets: boolean; followProject: boolean;
+    agents: { id: string; worktreePath: string; gitDir: string; branch: string }[] }): void {
+    this.db.transaction(() => {
+      this.exec('UPDATE org_teams SET repo_path = ?, default_branch = ? WHERE id = ?', to.repoPath, to.defaultBranch, teamId);
+      if (to.resetMergeTargets) this.exec("UPDATE org_teams SET merge_targets = '[]' WHERE id = ?", teamId);
+      for (const a of to.agents) this.exec('UPDATE agent_instances SET worktree_path = ?, git_dir = ?, branch = ? WHERE id = ?', a.worktreePath, a.gitDir, a.branch, a.id);
+      if (to.followProject) this.exec('UPDATE projects SET repo_path = ?, default_branch = ? WHERE id = (SELECT project_id FROM org_teams WHERE id = ?)', to.repoPath, to.defaultBranch, teamId);
+    })();
   }
 
   // Identity: an agent's own copy of its settings. Window-only; nothing in mcp/ may call these.

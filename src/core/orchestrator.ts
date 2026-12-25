@@ -30,6 +30,7 @@ import { SettingsStore } from './settings';
 import { Store } from './store';
 import { Teams } from './teams';
 import { OrgTeams, MoveNeedsConfirmation } from './org-teams';
+import { setTeamFolder } from './team-folder';
 import { buildDocContext } from './context/team-docs';
 import { type BudgetLevel, NEAR_BUDGET, type TeamUsage, orgTeamSpentUsd, orgTeamUsage, projectUsageByTeam, setOrgTeamBudget, setOrgTeamDoc, teamBudgetLevels } from './team-budget';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
@@ -153,6 +154,7 @@ export class Orchestrator extends EventEmitter<Events> {
     initClones({
       store: this.store, workspaces: this.workspaces, isBusy: (id) => this.isBusy(id),
       onRemoved: (id) => { this.attachments.discardAgent(id); this.emit('free', id); },
+      hold: (a) => this.orgTeams.use(a.teamId),
     });
     this.clones = { headOf, listGroup, pickIdleClone, cloneName };
     this.calls = new Calls(this, this.store, this.approvals, this.settings, () => this.clones);
@@ -221,6 +223,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.deletingProjects.add(projectId);
     let result: ProjectDeleteResult;
     try {
+      for (const t of this.orgTeams.list(projectId)) this.orgTeams.refuseIfChanging(t.id);
       result = await deleteProjectData({
         store: this.store, dataDir: this.opts.dataDir, isBusy: (id) => this.isBusy(id),
         removeProjectFiles: (id) => this.projectFiles.removeAll(id),
@@ -369,7 +372,8 @@ export class Orchestrator extends EventEmitter<Events> {
     if (!teamId) throw new Error('This project has no teams yet. Create a team first, or give the agent its own repository folder.');
     if (this.orgTeams.get(teamId).projectId !== projectId) throw new Error('That team belongs to a different project.');
     if (this.orgTeams.isTeamDeleting(teamId)) throw new Error('That team is being deleted.');
-    return { view: this.store.repoForTeam(teamId), floating: false };
+    const release = this.orgTeams.use(teamId); // until the agent's record is written, so the folder cannot change under it
+    return { view: this.store.repoForTeam(teamId), floating: false, release };
   }
   private createPlaced(projectId: string, templateId: string, name: string, place: { view: RepoView; floating: boolean }, tree: Awaited<ReturnType<Workspaces['create']>>): AgentInstance {
     return this.store.createInstance({ projectId, templateId, name, ...tree, teamId: place.view.teamId, ...(place.floating ? { repoPath: place.view.repoPath } : {}) },
@@ -398,6 +402,7 @@ export class Orchestrator extends EventEmitter<Events> {
   }
 
   private cloneGuard = (a: AgentInstance): string | null =>
+    a.teamId && this.orgTeams.isChanging(a.teamId) ? `The folder of ${a.name}'s team is being changed.` :
     (a.projectId && this.orgTeams.isDeleting(a.projectId)) || (a.teamId && this.orgTeams.isTeamDeleting(a.teamId)) || (a.projectId && this.deletingProjects.has(a.projectId))
       ? `${a.name}'s team or project is being deleted.` : null;
   cloneInfo(agentId: string): Promise<CloneInfo> { return cloneInfo(agentId, this.cloneGuard); }
@@ -599,6 +604,26 @@ export class Orchestrator extends EventEmitter<Events> {
     this.changed();
     return t;
   }
+  /** Points a team at another folder, or reconnects it to its moved or renamed one (team-folder.ts). `newFolder` as in createOrgTeam. */
+  async setOrgTeamFolder(req: { id: string; repoPath: string; newFolder?: string }): Promise<OrgTeam> {
+    const { projectId } = this.orgTeams.get(req.id);
+    if (this.deletingProjects.has(projectId)) throw new Error('This project is being deleted.');
+    const t = await setTeamFolder({
+      store: this.store, orgTeams: this.orgTeams, workspaces: this.workspaces,
+      busy: (a) => busy(this.store.getInstance(a.id)),
+      assess: (id) => this.assessMove(id),
+      checkLocation: (folder) => {
+        const check = checkProjectFolder(folder, this.teamLocationRules());
+        if (!check.ok) throw new Error(check.reason);
+        return check.path;
+      },
+      locationRules: () => this.teamLocationRules(),
+      inspect: (folder) => this.inspectTeamRepo(folder, undefined, true),
+    }, req);
+    await this.syncDoc(projectId);
+    this.changed();
+    return t;
+  }
   renameOrgTeam(id: string, name: string): OrgTeam {
     const t = this.orgTeams.rename(id, name);
     this.changed();
@@ -648,6 +673,10 @@ export class Orchestrator extends EventEmitter<Events> {
     const oldView = this.store.repoFor(inst);
     const back = inst.teamId ? { teamId: inst.teamId, repoPath: null, defaultBranch: null } : { teamId: null, repoPath: oldView.repoPath, defaultBranch: oldView.defaultBranch };
     const moved: AgentInstance[] = [];
+    // Held for the whole group, so neither team's folder changes between the head and its clones.
+    const leftFrom = this.orgTeams.use(inst.teamId);
+    let joining = () => {};
+    try { joining = this.orgTeams.use(req.teamId); } catch (e) { leftFrom(); throw e; }
     // With confirmed loss the forward move discards unmerged/uncommitted work for good; the rollback can only recreate fresh worktrees.
     const lost = req.confirmLoss === true && clones.length ? await this.previewMoveAgent(req.instanceId) : { ahead: 0, dirty: false };
     const discarded = lost.ahead > 0 || lost.dirty;
@@ -672,7 +701,7 @@ export class Orchestrator extends EventEmitter<Events> {
         }
         this.store.syncGroup(req.instanceId);
       }
-    } finally { this.changed(); }
+    } finally { joining(); leftFrom(); this.changed(); }
     return this.store.getInstance(req.instanceId);
   }
   private async cloneLoss(clones: AgentInstance[]): Promise<{ ahead: number; dirty: boolean }> {
@@ -759,9 +788,12 @@ export class Orchestrator extends EventEmitter<Events> {
   private async removeSingleAgent(instanceId: string, opts: { discardUncommitted: boolean }): Promise<void> {
     if (this.active.has(instanceId)) throw new Error('Stop this agent before deleting it.');
     const instance = this.projectAgent(instanceId);
-    // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
-    await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
-    this.store.deleteInstance(instanceId);
+    const release = this.orgTeams.use(instance.teamId);
+    try {
+      // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
+      await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
+      this.store.deleteInstance(instanceId);
+    } finally { release(); }
     this.attachments.discardAgent(instanceId);
     this.emit('free', instanceId);
   }
@@ -972,26 +1004,34 @@ export class Orchestrator extends EventEmitter<Events> {
   /** The user's own git actions on an agent's work. */
   commitAsUser(instanceId: string, message: string): Promise<string> {
     const { instance, me } = this.idleAgent(instanceId);
-    return this.workspaces.commit(instance, me, message);
+    return this.holding(instance.teamId, () => this.workspaces.commit(instance, me, message));
+  }
+  /** Keeps the team's folder from being changed while the user's git action runs. */
+  private holding<T>(teamId: string | null | undefined, work: () => Promise<T>): Promise<T> {
+    const release = this.orgTeams.use(teamId);
+    return work().finally(release);
   }
   mergeAsUser(instanceId: string): Promise<string> {
     const instance = this.projectAgent(instanceId);
     const repo = this.store.repoFor(instance); // the agent's own team repository, and its default branch
-    return this.workspaces.merge(repo, instance.branch, userIdentity(repo.repoPath));
+    return this.holding(instance.teamId, () => this.workspaces.merge(repo, instance.branch, userIdentity(repo.repoPath)));
   }
   /** Commits .hello/PROJECT.md to the default branch of the project's root (first top-level) team's repository; the project's own folder if it has no team. */
   async publishDoc(projectId: string): Promise<string> {
     const project = this.store.getRealProject(projectId);
     const root = this.store.rootTeamId(projectId);
-    const repo = root ? this.store.repoForTeam(root) : project;
-    await this.docFile.clearUntrackedCopy(projectId);
+    const release = this.orgTeams.use(root);
     try {
-      return await this.workspaces.publishFile(repo, DOC_FILE, this.store.getDoc(projectId), userIdentity(repo.repoPath));
-    } finally { await this.syncDoc(projectId); }
+      const repo = root ? this.store.repoForTeam(root) : project;
+      await this.docFile.clearUntrackedCopy(projectId);
+      try {
+        return await this.workspaces.publishFile(repo, DOC_FILE, this.store.getDoc(projectId), userIdentity(repo.repoPath));
+      } finally { await this.syncDoc(projectId); }
+    } finally { release(); }
   }
   rebaseAsUser(instanceId: string): Promise<void> {
     const { instance, project, me } = this.idleAgent(instanceId);
-    return this.workspaces.rebase(project, instance, me);
+    return this.holding(instance.teamId, () => this.workspaces.rebase(project, instance, me));
   }
   private idleAgent(instanceId: string): { instance: AgentInstance; project: RepoView; me: Identity } {
     const instance = this.projectAgent(instanceId);
@@ -1099,6 +1139,7 @@ export class Orchestrator extends EventEmitter<Events> {
     if (instance.projectId && this.deletingProjects.has(instance.projectId)) throw new Error('This project is being deleted.');
     // Every team in a deleted subtree is marked, so the agent's own team is enough to check.
     if (instance.teamId && this.orgTeams.isTeamDeleting(instance.teamId)) throw new Error(`${instance.name}'s team is being deleted.`);
+    if (instance.teamId) this.orgTeams.refuseIfChanging(instance.teamId);
     if (instance.folderKind) this.verifyFolder(instance);
     const template = this.store.getTemplate(instance.templateId);
     const make = this.runtimes[template.runtime];

@@ -85,11 +85,18 @@ export async function cloneOne(agentId: string, guard?: CloneGuard): Promise<{ o
  * access are the group's, already copied to every clone). Nothing is removed if any check fails.
  */
 export async function deleteClone(agentId: string, guard?: CloneGuard): Promise<{ ok: true } | { ok: false; reasons: string[] }> {
-  const { store, workspaces, onRemoved } = clonesContext();
+  const { store, hold } = clonesContext();
   const a = store.getInstance(agentId);
   if (a.folderKind) return { ok: false, reasons: ['A standalone agent has no clones.'] };
   const refusal = guard?.(a);
   if (refusal) return { ok: false, reasons: [refusal] };
+  const release = hold?.(a);
+  try { return await removeOne(a); } finally { release?.(); }
+}
+
+async function removeOne(a: AgentInstance): Promise<{ ok: true } | { ok: false; reasons: string[] }> {
+  const { store, workspaces, onRemoved } = clonesContext();
+  const agentId = a.id;
   const head = headOf(agentId);
   const group = listGroup(head.id);
   if (group.length < 2) return { ok: false, reasons: [`${a.name} is not part of a group; delete the agent instead.`] };

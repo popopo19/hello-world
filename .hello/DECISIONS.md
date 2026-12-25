@@ -685,3 +685,10 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - The project's Add agent dialog has "Start from": From the library, or New agent (`addNewAgent`). An empty library preselects New agent.
 - A new agent exists only in that project: its settings are a hidden template (as for starter pack members), never listed in the library. It is granted only what the user sets in the dialog.
 - As in the library editor, the tool-support block for the built-in runtime is checked in the window only.
+## Changing a team's folder (user, 2026-12-25, board a6110bee, Engineer 4)
+- "Change folder…" on the team page (`setOrgTeamFolder`, `core/team-folder.ts`). Refused while any agent of the team runs, waits or is paused. All refusals come before anything is written; adds, moves, removals, runs and the user's git actions in the team are blocked while it works.
+- Different repository: refused while any agent has unmerged commits, uncommitted or gitignored files (no confirm-to-discard). Otherwise fresh worktrees and branches, records switched in one transaction, old ones removed only if still empty. Protected branches kept, merge targets reset.
+- Reconnect (moved or renamed): only when the old folder is no longer the agents' repository and the new one holds every agent's branch and `.git/worktrees` record pointing at our worktrees. The app rewrites each worktree's `.git` link from its own records (never reading the agent-writable one), then `git worktree repair`. Unmerged and uncommitted work does not block it.
+- Old folder gone and the chosen one is not it: refused while the team has agents.
+- The root team takes `projects.repo_path` with it if they were the same folder. Other folders, permissions and read grants are never changed.
+- The doc copy is not written when its folder is missing (it used to recreate a moved folder).
