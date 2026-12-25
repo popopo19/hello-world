@@ -201,8 +201,11 @@ function RunView({ agent, run, events }: { agent: AgentInstance; run: Run; event
   );
 }
 
+/** How the core opens a call from an agent of the same project, or from one across a connection (see Calls.reach). */
+const CALL_OPENING = /^(A (?:question|task) from .+), (?:another agent on this project \(not the user\)|an agent the user connected you with \(not the user\)\. Only text passes between you: neither can open the other's files or branches):\n/;
+
 /** What the agent was told to do. Other agents' messages are long, and not the user's, so they start folded up. */
-function Task({ input }: { input: string }) {
+export function Task({ input }: { input: string }) {
   const attached = parseAttached(input);
   if (attached) {
     return (
@@ -212,11 +215,12 @@ function Task({ input }: { input: string }) {
       </div>
     );
   }
-  if (!input.startsWith(REPORT_PREFIX) && !/^A (question|task) from .+, another agent on this project \(not the user\):\n/.test(input)) return <div className="task">{input}</div>;
+  const call = CALL_OPENING.exec(input);
+  if (!input.startsWith(REPORT_PREFIX) && !call) return <div className="task">{input}</div>;
   const [first, ...rest] = input.split('\n');
   return (
     <details className="incoming">
-      <summary>{first!.replace(REPORT_PREFIX, '').replace(', another agent on this project (not the user):', '')}</summary>
+      <summary>{call ? call[1] : first!.replace(REPORT_PREFIX, '')}</summary>
       <div className="output"><Markdown text={rest.join('\n').trim()} /></div>
     </details>
   );

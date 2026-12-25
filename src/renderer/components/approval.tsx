@@ -27,8 +27,8 @@ function wording(r: ApprovalRequest, agent?: AgentInstance): Wording {
       const names = missing.map((m) => m === 'run_commands' ? 'run a command' : m === 'read_extra' ? 'read a folder or file you added for it' : (AVAILABLE.find((a) => a.id === m)?.label ?? m.replaceAll('_', ' ')).toLowerCase());
       return {
         title: `${agent?.name ?? 'An agent'} is asking to ${names.join(' and ') || 'continue'}`, deny: 'Deny', note: true,
-        // A command has its own buttons.
-        other: newCommand(r) === null && !targetMerge(r) ? ['Always allow', 'always', 'For this agent'] : undefined, approve: 'Allow once',
+        // A command has its own buttons. onceOnly (a call across a connection): nothing is remembered.
+        other: newCommand(r) === null && !targetMerge(r) && !r.payload.onceOnly ?['Always allow', 'always', 'For this agent'] : undefined, approve: 'Allow once',
       };
     }
   }
