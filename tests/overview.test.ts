@@ -19,7 +19,7 @@ describe('home overview', () => {
     const head: AgentInstance = { ...agent('e', 'p', 'running'), name: 'Engineer', cloneCount: 4, groupStatus: { total: 4, working: 1, waiting: 1, idle: 2 } };
     const o = overview(state([project('p')], [head]), [], [], '2026-12-10');
     expect(o.agentsUp.map((a) => [a.name, a.state, a.words])).toEqual([['Engineer (1/4)', 'working', 'Working, 1 needs you']]);
-    expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 1, waiting: 1 }]);
+    expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 1, waiting: 1, dot: 'waiting' }]);
   });
 
   it('tells agents of the same name in different teams apart', () => {
@@ -43,12 +43,12 @@ describe('home overview', () => {
     expect(o.agentsUp.map((a) => [a.name, a.state, a.place, a.standalone])).toEqual([
       ['s2', 'waiting', 'Standalone', true], ['z', 'waiting', 'Q', false], ['s1', 'working', 'Standalone', true], ['w', 'working', 'P', false],
     ]);
-    expect(o.runningProjects).toEqual([{ id: 'q', name: 'Q', working: 0, waiting: 1 }, { id: 'p', name: 'P', working: 1, waiting: 0 }]);
+    expect(o.runningProjects).toEqual([{ id: 'q', name: 'Q', working: 0, waiting: 1, dot: 'waiting' }, { id: 'p', name: 'P', working: 1, waiting: 0, dot: 'working' }]);
   });
 
   it('counts several agents of one project once, and standalone agents never make a project', () => {
     const o = overview(state([project('p')], [agent('a', 'p', 'running'), agent('b', 'p', 'running'), agent('c', 'p', 'waiting-for-approval')]), [solo('s', 'running')], [], 'd');
-    expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 2, waiting: 1 }]);
+    expect(o.runningProjects).toEqual([{ id: 'p', name: 'P', working: 2, waiting: 1, dot: 'waiting' }]);
     expect(o.agentsUp).toHaveLength(4);
   });
 

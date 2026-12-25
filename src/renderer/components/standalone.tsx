@@ -3,7 +3,7 @@ import type { AppState } from '../../shared/api';
 import type { AgentInstance, StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
-import { statusText, statusTitle } from '../labels';
+import { columnText, shownStatus, statusTitle } from '../labels';
 import { StatusLabel } from './status-label';
 import { Activity } from './activity';
 import { AgentIdentityTab } from './agent-identity';
@@ -79,7 +79,7 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
       <section className="pane agent" aria-label={`Standalone agent ${agent.name}`}>
         <header>
           <div className="agent-head">
-            <div className="row"><h2 className="clip">{agent.name}</h2><StatusLabel status={agent.status} text={statusText(agent)} title={statusTitle(agent)} full /></div>
+            <div className="row"><h2 className="clip">{agent.name}</h2><StatusLabel status={shownStatus(agent)} text={columnText(agent)} title={statusTitle(agent)} full /></div>
             <AgentUsageBar agentId={agent.id} status={agent.status} />
           </div>
           <small className="clip" title={agent.folderLabel}>{folderText(agent)}{agent.blank ? ', Blank agent' : ''}</small>

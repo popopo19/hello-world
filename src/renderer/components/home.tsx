@@ -94,7 +94,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
             {ov.runningProjects.map((p) => (
               <li key={p.id}>
                 <button className="home-row" onClick={() => openProject(p.id)}>
-                  <span className="dot" data-state={p.waiting ? 'waiting' : 'working'} aria-hidden />
+                  <span className="dot" data-state={p.dot} aria-hidden />
                   <span className="clip">{p.name}</span>
                   <small>{[p.working && `${p.working} working`, p.waiting && `${p.waiting} waiting for you`].filter(Boolean).join(', ')}</small>
                 </button>
@@ -108,7 +108,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
             {ov.agentsUp.map((a) => (
               <li key={a.id}>
                 <button className="home-row" onClick={() => goAgent(a)}>
-                  <span className="dot" data-state={a.state} aria-hidden />
+                  <span className="dot" data-state={a.dot} aria-hidden />
                   <span className="clip">{a.name}</span>
                   <small className="clip">{a.place}</small>
                   <span className="status-text clip" data-state={a.state} title={a.title}>{a.words ?? (a.state === 'working' ? 'Working' : 'Needs you')}</span>
