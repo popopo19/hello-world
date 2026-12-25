@@ -20,6 +20,7 @@ import { ProjectFiles } from './project-files';
 import { CloneMergeNotice } from './clone-merge';
 import { CreateTeamForm, FolderField, MoveAgent, TeamDeletedNotice, TeamPane, TeamRow, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder, type Reorder } from './reorder';
+import { TerminalPanel } from './terminal';
 import { Todos } from './todos';
 
 const VIEWS = { calls: 'Calls', todo: 'Tasks', files: 'Files', doc: 'Project' } as const;
@@ -41,6 +42,8 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
   // A team selection whose team is gone (or never existed) counts as no selection.
   const sel = selected?.startsWith('team:') && orgTeams && !teamSel ? undefined : selected;
+  const [terminalFor, setTerminalFor] = useState<string | null>(null); // the project whose terminal panel is open
+  const terminal = terminalFor === project.id;
   const [skipped, setSkipped] = useState<string[] | null>(null);
   const [hintTeam, setHintTeam] = useState<string | null>(null);
   useEffect(() => { if (hintTeam && selected !== `team:${hintTeam}`) setHintTeam(null); }, [selected]);
@@ -114,7 +117,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const hasTeams = teams.length > 0;
   const noTeamAgents = reorder.items.filter((a) => !a.teamId);
   return (
-    <main className="split">
+    <main className={terminal ? 'split with-terminal' : 'split'}>
       <section className="list project-col">
         <div className="project-col-head">
           <h1 className="clip" title={project.name}>{project.name}</h1>
@@ -135,6 +138,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <button className="nav quiet" onClick={() => { setAddOpts({}); setAdding(true); }}>+ Add agent/team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
+        <button className="nav" aria-pressed={terminal} onClick={() => setTerminalFor(terminal ? null : project.id)}><span className="lab"><Icon name="terminal" />Terminal</span></button>
         </div>
       </section>
       {teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
@@ -149,6 +153,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </div>
         </section>
       )}
+      {terminal && <TerminalPanel key={project.id} project={project} onClose={() => setTerminalFor(null)} />}
       {skipped && <TeamDeletedNotice skipped={skipped} onClose={() => setSkipped(null)} />}
       {adding && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)} {...addOpts}
         onTeamCreated={(t) => { setSelected(`team:${t.id}`); setAdding(false); }}

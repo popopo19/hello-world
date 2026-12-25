@@ -11,6 +11,7 @@ const PATHS = {
   doc: <path d="M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4" />,
   todo: <path d="M2.5 4l1.2 1.2L5.8 3M2.5 9l1.2 1.2L5.8 8M8 4.5h5.5M8 9.5h5.5M2.5 13.5h.01M8 13.5h5.5" />,
   teams: <path d="M6 2.5h4v3H6zM1.8 10.5h4v3h-4zM10.2 10.5h4v3h-4zM8 5.5V8M3.8 10.5V8h8.4v2.5" />,
+  terminal: <path d="M2 3h12v10H2zM4.5 6l2 2-2 2M8.5 10.5h3" />,
   files: <path d="M2 4.5V13h12V6H8L6.5 4.5z" />,
   activity:<path d="M1.5 8h3l2-5 3 10 2-5h3" />,
   changes: <path d="M8 3.5v5M5.5 6h5M5.5 12h5" />,

@@ -1122,6 +1122,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Left list: <b>Agents</b> (drag a row, or Alt+Up/Down, to reorder; right-click, the ContextMenu key or Shift+F10 opens a menu with Delete and "Move to team"), then <b>+ Add agent/team</b>. Teams show as a tree here.</li>
 <li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project</b> (the project doc and Branches).</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
+<li>The last item of the Project list, <b>Terminal</b>, opens and closes a terminal panel under the page. It is your own shell (<code>$SHELL</code>), started in the project's folder and <b>not sandboxed</b>. Agents cannot read it, type into it or open it. Each project has its own; closing the panel keeps the session, which ends when the app quits or the project is deleted (background jobs end too, except <code>nohup</code> ones). Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and the app's menu shortcuts are off while you type in it. Printed text cannot make clickable links or write to the clipboard.</li>
 <li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
 </ul>
 <figure>
@@ -1644,7 +1645,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><td><code>src/core/context/</code></td><td><code>doc.ts</code> (project doc), <code>doc-file.ts</code> (the <code>.hello/PROJECT.md</code> copy), <code>memory.ts</code></td></tr>
 <tr><td><code>src/core/db/</code></td><td><code>index.ts</code> (open, migrate), <code>migrations.ts</code></td></tr>
 <tr><td><code>src/core/*.ts</code></td><td><code>store.ts</code>, <code>calls.ts</code>, <code>approvals.ts</code>, <code>questions.ts</code>, <code>teams.ts</code>, <code>todos.ts</code>, <code>project-files.ts</code>, <code>identity.ts</code>, <code>settings.ts</code>, <code>localserver.ts</code>, <code>ollama-*.ts</code> (install, models, curated, import, remove)</td></tr>
-<tr><td><code>src/main/</code></td><td><code>index.ts</code>, <code>app.ts</code> (starts the app), <code>handlers.ts</code>, <code>preload.ts</code>, <code>keys.ts</code>, <code>seed.ts</code>, <code>fake-ollama.ts</code></td></tr>
+<tr><td><code>src/main/</code></td><td><code>index.ts</code>, <code>app.ts</code> (starts the app), <code>handlers.ts</code>, <code>preload.ts</code>, <code>keys.ts</code>, <code>seed.ts</code>, <code>fake-ollama.ts</code>, <code>terminal.ts</code> (the user's shell; kept out of <code>src/core</code>)</td></tr>
 <tr><td><code>src/renderer/</code></td><td><code>app.tsx</code> (side panel, pages), <code>client.ts</code>, <code>style.css</code> (design tokens at the top), <code>theme.ts</code>, <code>labels.ts</code>, <code>components/*.tsx</code></td></tr>
 <tr><td><code>src/shared/</code></td><td><code>api.ts</code>, <code>types.ts</code> (capability list), <code>read-grants.ts</code>, <code>local-ollama.ts</code></td></tr>
 <tr><td><code>tests/</code></td><td>Unit tests (<code>*.test.ts</code>, <code>helpers.ts</code>); window tests in <code>tests/e2e/</code> (<code>run.ts</code>, <code>main.ts</code>)</td></tr>
@@ -1883,6 +1884,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </table>
 <ul>
 <li>Needs Node 24 or later. Arch Linux only for now; <code>bubblewrap</code> must be installed.</li>
+<li><code>npm install</code> compiles <code>node-pty</code> (used by the terminal), so it needs a C++ compiler, <code>make</code> and Python (on Arch: <code>base-devel</code> and <code>python</code>). It then patches <code>node-pty</code> so that agents' processes cannot reach your terminal (<code>scripts/patch-node-pty.mjs</code>). If the patch fails, so does the install.</li>
 </ul>
 </section>
 
