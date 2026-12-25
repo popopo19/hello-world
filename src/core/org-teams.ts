@@ -69,6 +69,36 @@ export class OrgTeams {
   isDeleting(projectId: string): boolean { return [...this.deleting.values()].includes(projectId); }
   isTeamDeleting(teamId: string): boolean { return this.deleting.has(teamId); }
 
+  /** Teams whose folder is being changed, and work under way that such a change must not overlap (in memory only). */
+  private readonly changing = new Set<string>();
+  private readonly using = new Map<symbol, string>();
+  isChanging(teamId: string): boolean { return this.changing.has(teamId); }
+  refuseIfChanging(teamId: string): void {
+    if (this.changing.has(teamId)) throw new Error(`The folder of the team ${this.get(teamId).name} is being changed. Try again in a moment.`);
+  }
+  /** Held while an agent is added, moved, removed or its work handled in a team. Call the returned function when done. */
+  use(teamId: string | null | undefined): () => void {
+    if (!teamId) return () => {};
+    this.refuseIfChanging(teamId);
+    const key = Symbol('use');
+    this.using.set(key, teamId);
+    return () => { this.using.delete(key); };
+  }
+  beginChange(teamId: string): () => void {
+    this.refuseIfChanging(teamId);
+    if (this.deleting.has(teamId)) throw new Error('That team is being deleted.');
+    if ([...this.using.values()].includes(teamId)) throw new Error('Something is still being done in this team (an agent being added, moved or removed). Try again in a moment.');
+    this.changing.add(teamId);
+    return () => { this.changing.delete(teamId); };
+  }
+  /** Checks a team's new folder and holds it, so no other team or agent takes it meanwhile. */
+  reserveTeamFolder(folder: string, projectId: string, teamId: string): () => void {
+    const mine = this.checkFolder(folder, { projectId, forTeam: teamId });
+    const key = Symbol('reservation');
+    this.reserved.set(key, { folder: mine, agent: `team:${teamId}`, team: true });
+    return () => { this.reserved.delete(key); };
+  }
+
   private get db() { return this.store.db; }
   private all(sql: string, ...a: unknown[]): Row[] { return this.db.prepare(sql).all(...a) as Row[]; }
   private one(sql: string, ...a: unknown[]): Row | undefined { return this.db.prepare(sql).get(...a) as Row | undefined; }
@@ -128,8 +158,11 @@ export class OrgTeams {
     for (const r of this.all(`SELECT name, worktree_path FROM agent_instances WHERE deleted_at IS NULL AND folder_kind IS NOT NULL`)) {
       owners.push({ path: r.worktree_path, owner: `the standalone agent ${r.name}` });
     }
-    // Folders promised to a floating agent that is still being placed or moved (not in the database yet).
-    for (const [, r] of this.reserved) if (r.agent !== o.forAgent) owners.push({ path: r.folder, owner: 'a floating agent being set up' });
+    // Folders promised to a floating agent being placed or moved, or a team changing folder (not in the database yet).
+    for (const [, r] of this.reserved) {
+      if (r.agent === o.forAgent || r.agent === `team:${o.forTeam}`) continue;
+      owners.push(r.team ? { path: r.folder, owner: 'a team changing its folder', nests } : { path: r.folder, owner: 'a floating agent being set up' });
+    }
     for (const x of owners) {
       if (!x.path) continue;
       const theirs = normalisePath(x.path);
@@ -155,7 +188,7 @@ export class OrgTeams {
   }
 
   /** Folders held by floating agents that are being added or moved, until their record is written (in memory only). */
-  private readonly reserved = new Map<symbol, { folder: string; agent: string }>();
+  private readonly reserved = new Map<symbol, { folder: string; agent: string; team?: boolean }>();
   /**
    * Checks the folder and, in the same synchronous step, holds it so a concurrent add or move cannot take it too.
    * Call `release()` when the agent's record has been written or the attempt failed.
@@ -281,6 +314,7 @@ export class OrgTeams {
       if (this.deps.isBusy?.(a.instanceId) || (status && status !== 'idle')) throw new Error(`Cannot delete the team: ${a.name} is running or waiting. Stop it first.`);
     }
     const ids = preview.teams.map((t) => t.id);
+    for (const t of ids) this.refuseIfChanging(t);
     // From here on no agent may be added to or moved into these teams.
     for (const t of ids) this.deleting.set(t, team.projectId);
     try {
@@ -346,7 +380,10 @@ export class OrgTeams {
     let folder: string | null = null;
     let branch: string | null = null;
     let release = () => {};
+    const leftFrom = this.use(inst.teamId);
+    let joining = () => {};
     try {
+    joining = this.use(teamId);
     if (teamId !== null) {
       if (this.get(teamId).projectId !== inst.projectId) throw new Error('An agent can only move to a team in its own project.');
       if (this.deleting.has(teamId)) throw new Error('That team is being deleted.');
@@ -380,6 +417,6 @@ export class OrgTeams {
       detail: `By the user. ${inst.name} moved to ${teamId ? `team ${this.get(teamId).name}` : `floating, folder ${folder}`}. ` +
         `${this.deps.relocate ? 'It got a fresh worktree and branch; the old ones were removed' : 'Its worktree is unchanged'}${loss.ahead || loss.dirty ? ` (discarded, as confirmed: ${describeLoss(loss)})` : ''}.` });
     return { instanceId, projectId: inst.projectId, teamId, repoPath: folder };
-    } finally { release(); }
+    } finally { release(); joining(); leftFrom(); }
   }
 }

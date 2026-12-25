@@ -27,7 +27,9 @@ export class DocFile {
 
   /** null if absent; 'blocked' if the folder or file is a symlink or not a regular file. */
   private read(projectId: string): { content: string | null } | 'blocked' {
-    const { dir, file } = this.paths(projectId);
+    const { root, dir, file } = this.paths(projectId);
+    // A missing (moved) folder is never recreated: that would get in the way of reconnecting the team to where it went.
+    if (!fs.existsSync(root)) return 'blocked';
     for (const [p, wantDir] of [[dir, true], [file, false]] as const) {
       let st: fs.Stats;
       try { st = fs.lstatSync(p); } catch { return { content: null }; }

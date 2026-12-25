@@ -42,6 +42,8 @@ export interface ClonesContext {
   isBusy?: (agentId: string) => boolean;
   /** Called after a clone was removed (free its attachments, announce it...). */
   onRemoved?: (agentId: string) => void;
+  /** Keeps the agent's team folder from changing while its group grows or shrinks. Returns the release; throws if it is changing now. */
+  hold?: (agent: Agent) => () => void;
 }
 let ctx: ClonesContext | undefined;
 export function initClones(c: ClonesContext): void { ctx = c; }
@@ -93,6 +95,12 @@ export function syncSharedSettings(headId: string): void {
 
 /** Sets the group to `n` agents (1 or more). Growing adds clones; shrinking removes the highest-index clones, and refuses (throws) if one is running or holds work. */
 export async function setCloneCount(headId: string, n: number): Promise<void> {
+  const { store, hold } = need();
+  const release = hold?.(store.getInstance(headId));
+  try { await resize(headId, n); } finally { release?.(); }
+}
+
+async function resize(headId: string, n: number): Promise<void> {
   const { store, workspaces, onRemoved } = need();
   if (!isValidCloneCount(n)) throw new Error('The number of clones must be a whole number, 1 or more (and at most 1000).');
   const head = store.getInstance(headId);

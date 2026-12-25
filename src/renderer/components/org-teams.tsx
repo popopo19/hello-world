@@ -87,7 +87,7 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
 }
 
 /** Asks for the folder with the native picker. A repository with no commits is fine: it gets an empty one when it is used. */
-export function FolderField({ pick, onPick, label = 'Folder', willInit = false, onNew }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string; willInit?: boolean; onNew?: () => void }) {
+export function FolderField({ pick, onPick, label = 'Folder', willInit = false, onNew, when = 'create the team' }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string; willInit?: boolean; onNew?: () => void; when?: string }) {
   const { busy, act } = useAction();
   return (
     <div className="field"><span>{label}</span>
@@ -95,8 +95,8 @@ export function FolderField({ pick, onPick, label = 'Folder', willInit = false, 
         <button type="button" disabled={busy} onClick={() => act(async () => { const r = await api.pickTeamFolder(); if (r) onPick(r); })}>Choose folder…</button>
         {onNew && <button type="button" onClick={onNew}>New folder…</button>}</div>
       {pick?.kind === 'repo' && pick.picked && <small role="note" className="hint">You chose a folder inside a git repository. The {willInit ? 'team' : 'agent'} gets the whole repository, from its top folder: <code>{pick.repo.path}</code></small>}
-      {pick?.kind === 'repo' && pick.emptyCommit && <small role="note" className="hint">This git repository has no commits yet. When you {willInit ? 'create the team' : 'add or move the agent'}, hello world will make an empty first commit in it. Your existing files are not committed, so agents will not see them.</small>}
-      {pick?.kind === 'plain' && !pick.hasGit && willInit&& <small role="note" className="hint">This folder is not a git repository. When you create the team, hello world will run "git init" in it and make an empty first commit (your files are not committed).</small>}
+      {pick?.kind === 'repo' && pick.emptyCommit && <small role="note" className="hint">This git repository has no commits yet. When you {willInit ? when : 'add or move the agent'}, hello world will make an empty first commit in it. Your existing files are not committed, so agents will not see them.</small>}
+      {pick?.kind === 'plain' && !pick.hasGit && willInit&& <small role="note" className="hint">This folder is not a git repository. When you {when}, hello world will run "git init" in it and make an empty first commit (your files are not committed).</small>}
       {pick?.kind === 'plain' && (pick.hasGit || !willInit) && <small role="alert" className="warn">That folder is not a git repository with commits. Set it up with git first, or choose another folder.</small>}
     </div>
   );
@@ -165,6 +165,50 @@ export function CreateTeamForm({ project, teams, parentId, onClose, onCreated }:
         <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !ready}>Create team</button></div>
       </form>
     </>
+  );
+}
+
+/** Another folder for the team: a different repository, or the same one after it was moved or renamed. */
+function ChangeFolder({ team, onClose }: { team: OrgTeam; onClose: () => void }) {
+  const [pick, setPick] = useState<FolderPick | null>(null);
+  const [location, setLocation] = useState<string | null>(null);
+  const [folderName, setFolderName] = useState('');
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { busy: picking, act } = useAction();
+  const chooseLocation = () => act(async () => {
+    try { const r = await api.pickTeamLocation(); if (r) { setLocation(r); setProblem(''); } }
+    catch (e) { setProblem((e as Error).message); }
+  });
+  // A repository, or a plain folder that will get git init.
+  const chosen = pick && (pick.kind === 'repo' || !pick.hasGit) ? folderOf(pick) : null;
+  const ready = location !== null ? !!folderName.trim() : !!chosen;
+  const submit = async () => {
+    if (!ready) return;
+    setBusy(true); setProblem('');
+    try {
+      await api.setOrgTeamFolder(location !== null ? { id: team.id, repoPath: location, newFolder: folderName } : { id: team.id, repoPath: chosen! });
+      onClose();
+    } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog title={`Change folder of ${team.name}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <p className="hint">Current folder: <code>{team.repoPath}</code></p>
+        {location === null ? <FolderField pick={pick} onPick={(p) => { setPick(p); setProblem(''); }} label="New team folder" willInit when="change the folder" onNew={chooseLocation} /> : <>
+          <div className="field"><span>Location of the new folder</span>
+            <div className="row"><code className="clip" title={location}>{location}</code>
+              <button type="button" disabled={picking} onClick={chooseLocation}>Change location…</button>
+              <button type="button" onClick={() => { setLocation(null); setProblem(''); }}>Use an existing folder</button></div></div>
+          <label className="field"><span>New folder name</span><input required maxLength={100} value={folderName} onChange={(e) => { setFolderName(e.target.value); setProblem(''); }} /></label>
+          <small role="note" className="hint">When you change the folder, hello world makes this folder, runs "git init" in it and makes an empty first commit.</small>
+        </>}
+        <small className="hint">If you moved or renamed this team's folder, choose where it is now: its agents keep their branches and uncommitted files.
+          For a different repository, agents get fresh branches there, so merge or discard their work first. An open terminal stays where it was.</small>
+        {problem && <p className="warn wrap" role="alert" style={{ whiteSpace: 'pre-line' }}>{problem}</p>}
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !ready}>Change folder</button></div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -290,7 +334,7 @@ export function MoveAgent({ agent, name, teams, onClose }: { agent: AgentInstanc
 
 /** One team: its folder, agents, doc, budget and spending. */
 export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, moveHint }: { team: OrgTeam; teams: OrgTeam[]; project: Project; state: AppState; onSelectAgent: (id: string) => void; onGone: (skipped?: string[]) => void; moveHint?: boolean }) {
-  const [dialog, setDialog] = useState<null | 'create' | 'rename' | 'move' | 'delete'>(null);
+  const [dialog, setDialog] = useState<null | 'create' | 'folder' | 'rename' | 'move' | 'delete'>(null);
   const [moving, setMoving] = useState<AgentInstance | null>(null);
   const [ownHint, setHint] = useState('');
   const hint = ownHint || (moveHint ? MOVE_HINT : '');
@@ -307,8 +351,8 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, m
             <button className="danger" onClick={() => setDialog('delete')}>Delete team…</button>
           </span></div>
         <h3>Folder</h3>
-        <div className="row"><code className="clip" title={team.repoPath}>{team.repoPath}</code><small>default branch <code>{team.defaultBranch}</code></small></div>
-        <p className="hint">Every agent in this team works on its own branch of this folder. Moving or renaming the team never changes the folder.</p>
+        <div className="row"><code className="clip" title={team.repoPath}>{team.repoPath}</code><small>default branch <code>{team.defaultBranch}</code></small><button onClick={() => setDialog('folder')}>Change folder…</button></div>
+        <p className="hint">Every agent in this team works on its own branch of this folder. Moving or renaming the team never changes the folder; Change folder does.</p>
         <h3>Agents</h3>
         {hint && <p className="hint" role="status">{hint}</p>}
         {agents.length === 0 ? <p className="hint">No agents in this team.</p> : agents.map((a) => (
@@ -323,6 +367,7 @@ export function TeamPane({ team, teams, project, state, onSelectAgent, onGone, m
         <TeamBudget team={team} />
       </div>
       {dialog === 'create' && <CreateTeam project={project} teams={teams} parentId={team.id} onClose={() => setDialog(null)} onCreated={() => setDialog(null)} />}
+      {dialog === 'folder' && <ChangeFolder team={team} onClose={() => setDialog(null)} />}
       {dialog === 'rename' && <RenameTeam team={team} onClose={() => setDialog(null)} />}
       {dialog === 'move' && <MoveTeam team={team} teams={teams} onClose={() => setDialog(null)} />}
       {dialog === 'delete' && <DeleteTeam team={team} teams={teams} onClose={() => setDialog(null)} onDeleted={(skipped) => { setDialog(null); onGone(skipped); }}
