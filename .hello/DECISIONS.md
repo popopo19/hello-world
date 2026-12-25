@@ -680,3 +680,8 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - The sandbox is no protection (tried on throwaway files, `--unshare-all`): a read-only handle can be reopened for writing through `/proc/self/fd`, an appendable one written to, and a connected socket used despite "no network".
 - It is a `bash --norc -p` step that closes, then `exec`s the program (same pid). A program that cannot be found is spawned directly, so ENOENT is still reported.
 - Not covered: what Electron itself starts (its helper processes, `shell.openPath`/`openExternal`). The terminal has its own wrapper in `src/main/terminal.ts`.
+
+## New agent without a library template (user, 2026-12-25, Engineer 2)
+- The project's Add agent dialog has "Start from": From the library, or New agent (`addNewAgent`). An empty library preselects New agent.
+- A new agent exists only in that project: its settings are a hidden template (as for starter pack members), never listed in the library. It is granted only what the user sets in the dialog.
+- As in the library editor, the tool-support block for the built-in runtime is checked in the window only.

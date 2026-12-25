@@ -1081,6 +1081,25 @@ try {
     await dialog.waitFor({ state: 'detached' });
     await page.locator('.side .nav', { hasText: 'Only' }).waitFor();
   });
+  await step('with an empty library, a new agent can be made straight from a project', async () => {
+    await page.locator('.side .nav', { hasText: 'sample' }).click();
+    await button(/^(\+ )?Add agent\/team$/).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add agent/team' });
+    assert.equal(await dialog.getByRole('radio', { name: 'New agent' }).isChecked(), true);
+    assert.equal(await dialog.getByRole('radio', { name: 'From the library' }).isDisabled(), true);
+    const add = dialog.getByRole('button', { name: 'Add agent', exact: true });
+    assert.equal(await add.isDisabled(), true); // a name is required
+    await dialog.getByLabel('Name', { exact: true }).fill('Fresh');
+    await shot('add-new-agent');
+    await add.click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.locator('.item b', { hasText: 'Fresh' }).waitFor();
+    // Leave the project as it was.
+    await page.evaluate(async () => {
+      const f = (globalThis as any).helloWorld;
+      for (const a of (await f.invoke('getState', [])).value.agents) if (a.name === 'Fresh') await f.invoke('deleteAgent', [a.id, true]);
+    });
+  });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
   await step('project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload', projectBranchesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);

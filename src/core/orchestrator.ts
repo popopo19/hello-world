@@ -41,7 +41,7 @@ import { checkParentFolder, checkProjectFolder, checkTeamLocation, commitEmpty, 
 import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type DocFileStatus, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
-  type RuntimeEvent, type RuntimeInfo, type TemplateConfig, type TeamMember, type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
+  type RuntimeEvent, type RuntimeInfo, type TemplateConfig,type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
 } from '../shared/types';
 
 /** Where a new agent goes: a team of the project, or (teamId null) its own repository. Omitted: the project's first top-level team. */
@@ -433,11 +433,20 @@ export class Orchestrator extends EventEmitter<Events> {
     return this.store.getInstance(head.id);
   }
 
-  /** A team member's own config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
-  private async addAgentFromConfig(projectId: string, member: TeamMember, where?: AgentPlace): Promise<AgentInstance> {
+  /** A new agent made from its own settings, not from the library: it exists only in this project. `clones` works as in addAgent. */
+  async addNewAgent(projectId: string, config: TemplateConfig, where?: AgentPlace, clones?: number): Promise<AgentInstance> {
     this.store.getRealProject(projectId);
     this.refuseIfTeamDeleting(projectId);
-    const { id: _id, ...config } = member;
+    refuseTakenNames(this.store, projectId, this.targetTeam(projectId, where), groupNames(config.name, isValidCloneCount(clones) ? clones : 1));
+    const head = await this.addAgentFromConfig(projectId, config, where);
+    if (clones !== undefined && clones > 1) await setCloneCount(head.id, clones);
+    return this.store.getInstance(head.id);
+  }
+
+  /** The config becomes a hidden template of its own (like a blank agent's), so nothing in the library can change it. */
+  private async addAgentFromConfig(projectId: string, config: TemplateConfig, where?: AgentPlace): Promise<AgentInstance> {
+    this.store.getRealProject(projectId);
+    this.refuseIfTeamDeleting(projectId);
     const name = config.name;
     refuseTakenNames(this.store, projectId, this.targetTeam(projectId, where), [name]);
     const place = await this.placeAgent(projectId, where);
@@ -472,7 +481,7 @@ export class Orchestrator extends EventEmitter<Events> {
     // Every name, clones included, is checked before the first worktree, so a clash never leaves part of the pack behind.
     for (const m of missing) refuseTakenNames(this.store, projectId, target, groupNames(m.name, m.clones ?? 1));
     for (const m of missing) {
-      const { clones, ...member } = m;
+      const { clones, id: _id, ...member } = m;
       let head: AgentInstance | undefined;
       try {
         head = await this.addAgentFromConfig(projectId, member, where);

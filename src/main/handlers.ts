@@ -219,6 +219,15 @@ export function createHandlers(app: Orchestrator, opts: {
         throw e;
       }
     },
+    addNewAgent: async (projectId, config, where, clones) => {
+      const n = cloneCount.optional().parse(clones);
+      try {
+        return thenChanged(await app.addNewAgent(str.parse(projectId), parseTemplate(config), place(where), n));
+      } catch (e) {
+        opts.changed(); // as for addAgent
+        throw e;
+      }
+    },
     setCloneCount: async (...a) => {
       const [id, n] = z.tuple([str.max(200), cloneCount]).parse(a);
       await setCloneCount(id, n);
