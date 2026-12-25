@@ -103,7 +103,7 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
   return (
     <section className="approval" aria-label="Request">
       <b>{w.title}</b>
-      {detail && <pre>{shorten(detail, agent)}</pre>}
+      {detail && <pre title={shorten(detail, agent) === detail ? undefined : detail}>{shorten(detail, agent)}</pre>}
       {agent && missing.includes('network') && <NetworkReadWarning agentId={agent.id} />}
       {request.reason && <p>{request.kind === 'budget' ? 'Task' : 'Why'}: {request.reason}</p>}
       {accessWanted(request) && <p className="hint">If you allow it, it is not asked again: it covers everything in that place, commands included, until you remove it in the agent's Identity tab. Secrets and git data stay hidden.</p>}

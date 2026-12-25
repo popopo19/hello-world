@@ -671,3 +671,6 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - "Commit-less" means no commit on HEAD or any local branch; an unborn HEAD beside other branches gets no commit.
 - Choosing a subfolder of a repository takes the whole repository, and the dialog says so with the top folder's path.
 - Adding a project is unchanged.
+
+## Full paths on hover (user, 2026-12-25, Engineer 3)
+- Every place a folder or file path is shortened (CSS cut, or in code such as `shorten` in `labels.ts`) shows the full path on hover, as a plain-text `title` attribute, never HTML. New places must do the same.

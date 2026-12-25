@@ -244,9 +244,10 @@ function Tool({ agent, use, result }: { agent: AgentInstance; use: Use; result?:
   const input = (use.input ?? {}) as Record<string, unknown>;
   const name = toolName(use);
   const main = [input.command, input.file_path, input.pattern, input.message, input.path].find((v) => typeof v === 'string') as string | undefined;
+  const line = main?.split('\n')[0]; // the tooltip has it whole: the summary drops the worktree prefix and is cut by CSS
   return (
     <details className="tool" data-error={result?.isError || undefined}>
-      <summary><span className="tool-name">{name}</span> <code>{main && shorten(main.split('\n')[0]!, agent)}</code>{!result && <span className="dots">…</span>}</summary>
+      <summary><span className="tool-name">{name}</span> <code title={line}>{line && shorten(line, agent)}</code>{!result && <span className="dots">…</span>}</summary>
       <pre className="output">{Object.entries(input).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}</pre>
       {result && <pre className="output">{result.output || '(no output)'}</pre>}
     </details>
