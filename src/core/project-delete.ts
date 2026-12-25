@@ -99,6 +99,7 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
     `DELETE FROM todo_columns WHERE project_id = :p`,
     `DELETE FROM project_files WHERE project_id = :p`,
     `DELETE FROM org_teams WHERE project_id = :p`, // records only: no team folder is touched
+    `DELETE FROM standalone_links WHERE project_id = :p`,
   ];
   db.transaction(() => {
     busyCheck();
