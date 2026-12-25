@@ -86,15 +86,17 @@ export function TeamRow({ team, teams, depth, expanded, onToggle, selected, onSe
   );
 }
 
-/** Asks for the folder with the native picker; only a git folder with commits can be a team's. */
+/** Asks for the folder with the native picker. A repository with no commits is fine: it gets an empty one when it is used. */
 export function FolderField({ pick, onPick, label = 'Folder', willInit = false, onNew }: { pick: FolderPick | null; onPick: (p: FolderPick) => void; label?: string; willInit?: boolean; onNew?: () => void }) {
   const { busy, act } = useAction();
   return (
     <div className="field"><span>{label}</span>
-      <div className="row"><code className="clip">{pick ? folderOf(pick) : 'None chosen'}</code>
+      <div className="row"><code className="clip" title={pick ? folderOf(pick) : undefined}>{pick ? folderOf(pick) : 'None chosen'}</code>
         <button type="button" disabled={busy} onClick={() => act(async () => { const r = await api.pickTeamFolder(); if (r) onPick(r); })}>Choose folder…</button>
         {onNew && <button type="button" onClick={onNew}>New folder…</button>}</div>
-      {pick?.kind === 'plain' && !pick.hasGit && willInit && <small role="note" className="hint">This folder is not a git repository. When you create the team, hello world will run "git init" in it and make an empty first commit (your files are not committed).</small>}
+      {pick?.kind === 'repo' && pick.picked && <small role="note" className="hint">You chose a folder inside a git repository. The {willInit ? 'team' : 'agent'} gets the whole repository, from its top folder: <code>{pick.repo.path}</code></small>}
+      {pick?.kind === 'repo' && pick.emptyCommit && <small role="note" className="hint">This git repository has no commits yet. When you {willInit ? 'create the team' : 'add or move the agent'}, hello world will make an empty first commit in it. Your existing files are not committed, so agents will not see them.</small>}
+      {pick?.kind === 'plain' && !pick.hasGit && willInit&& <small role="note" className="hint">This folder is not a git repository. When you create the team, hello world will run "git init" in it and make an empty first commit (your files are not committed).</small>}
       {pick?.kind === 'plain' && (pick.hasGit || !willInit) && <small role="alert" className="warn">That folder is not a git repository with commits. Set it up with git first, or choose another folder.</small>}
     </div>
   );
