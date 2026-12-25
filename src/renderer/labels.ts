@@ -1,4 +1,4 @@
-import { groupWords } from '../shared/groups';
+import { groupState, groupWords } from '../shared/groups';
 import type { AccessMode, AgentInstance, CallStatus, Capability, InstanceStatus, RunStatus } from '../shared/types';
 
 export const AVAILABLE: { group: string; id: Capability; label: string; help: string }[] = [
@@ -36,6 +36,12 @@ const reasonOf = (a: Waitable) => (a.status === 'running' || a.status === 'waiti
 export const statusText = (a: Waitable): string => reasonOf(a)?.short ?? STATUS[a.status];
 /** The full reason for a hover or header; undefined when not waiting or no reason is known. */
 export const statusTitle = (a: Waitable): string | undefined => reasonOf(a)?.text;
+/** Blocked on another agent's reply. */
+export const replyWait = (a: Waitable): boolean => reasonOf(a)?.cause === 'call_reply';
+/** The status a dot is coloured by: a reply wait looks like a wait for approval (it is not counted as one). */
+export const shownStatus = (a: Waitable): InstanceStatus => (replyWait(a) ? 'waiting-for-approval' : a.status);
+/** The agent column's words: a reply wait is just "Waiting" (the title and header say for whom). */
+export const columnText = (a: Waitable): string => (replyWait(a) ? 'Waiting' : statusText(a));
 
 /** Rail tooltip for a project that has waiting agents: one with a reason says it; several count; none waiting for approval (for example only paused) says "Waiting for you". */
 export function waitWordsFor(agents: (Waitable & { name: string })[]): string {
@@ -85,6 +91,27 @@ export function groupStatusTitle(head: Pick<AgentInstance, 'groupStatus' | 'stat
   if (!g || g.total < 2) return statusTitle(head);
   const one = onlyReason(head, members);
   return one ? statusTitle(one) : undefined;
+}
+/**
+ * A head's status in the agent column and chat header: the dot's status, the words and the full sentence. `members` = the head and its clones.
+ * It is green only if some member is really working, not just blocked on a reply. The Dashboard keeps groupStatusText for its words.
+ */
+export function shownAgent(head: Pick<AgentInstance, 'status' | 'waiting' | 'groupStatus'>, members: Waitable[]): { status: InstanceStatus; text: string; title?: string } {
+  const g = head.groupStatus;
+  if (!g || g.total < 2) return { status: shownStatus(head), text: columnText(head), title: statusTitle(head) };
+  const replies = members.filter(replyWait);
+  if (!replies.length) {
+    const s = groupState(head);
+    return { status: s === 'working' ? 'running' : s === 'waiting' ? 'waiting-for-approval' : 'idle', text: groupStatusText(head, members), title: groupStatusTitle(head, members) };
+  }
+  const working = g.working - replies.filter((m) => m.status === 'running').length;
+  const asking = g.waiting - replies.filter((m) => m.status === 'waiting-for-approval').length;
+  const status = working > 0 ? 'running' : 'waiting-for-approval';
+  if (asking > 0) return { status, text: groupWords({ status: head.status, groupStatus: { ...g, working } }) };
+  // One sentence for the header only when every reply wait says the same.
+  const title = new Set(replies.map(statusTitle)).size === 1 ? statusTitle(replies[0]!) : undefined;
+  if (working === 0) return { status, text: 'Waiting', title };
+  return replies.length === 1 ? { status, text: 'Working, Waiting', title } : { status, text: 'Working' };
 }
 export const RUN: Record<RunStatus, string> = { running: 'Working', succeeded: 'Done', failed: 'Failed', cancelled: 'Stopped' };
 export const CALL: Record<CallStatus, string> = { waiting: 'Waiting', queued: 'Queued until free', running: 'Working', done: 'Answered', failed: 'Failed' };

@@ -685,3 +685,6 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - The project's Add agent dialog has "Start from": From the library, or New agent (`addNewAgent`). An empty library preselects New agent.
 - A new agent exists only in that project: its settings are a hidden template (as for starter pack members), never listed in the library. It is granted only what the user sets in the dialog.
 - As in the library editor, the tool-support block for the built-in runtime is checked in the window only.
+## Waiting for another agent's reply (user, 2026-12-25, Engineer 3)
+- The agent column says just "Waiting"; the chat header keeps "Waiting for <name> to reply". The dot is the approval-wait colour everywhere, but it is not counted or sorted as "needs you". A project or group is green only if some agent is really working.
+- This is renderer-only (`shownAgent`, `columnText`, `shownStatus` in `labels.ts`); `waitReason` in core is unchanged, so the Dashboard words are too.

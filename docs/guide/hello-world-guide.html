@@ -626,7 +626,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Status when clones differ</h3>
 <ul>
-<li>The row shows the number working out of the total, then any other state: for example <b>(1/4) Working, 1 needs you</b>. When exactly one clone is waiting, the row says what it is waiting for instead (for example <b>Approval: run commands</b>); with several waiting it shows the count. In the expanded list each waiting clone shows its own reason. Long text is cut with "…"; hover for the full sentence.</li>
+<li>The row shows the number working out of the total, then any other state: for example <b>(1/4) Working, 1 needs you</b>. When exactly one clone is waiting, the row says what it is waiting for instead (for example <b>Approval: run commands</b>); with several waiting it shows the count. In the expanded list each waiting clone shows its own reason. Long text is cut with "…"; hover for the full sentence. A clone waiting for another agent's reply reads just <b>Waiting</b> with the yellow dot: the group reads <b>(1/4) Working, Waiting</b> while another clone really works, and <b>Waiting</b> (yellow) when every busy clone is waiting for a reply.</li>
 <li>Expand the row to see each clone's own status.</li>
 </ul>
 <h3>Budgets</h3>
@@ -672,7 +672,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <tr><th>Badge</th><th>Meaning</th></tr>
 <tr><td>Idle</td><td>No run. You can give it a task.</td></tr>
 <tr><td>Working</td><td>A run is in progress.</td></tr>
-<tr><td>Needs you</td><td>The run is waiting for an approval or answer from you. Wherever the status shows (agent list, agent header, side bar tooltips, Dashboard "Agents up"), a waiting agent says what it waits for, for example "Approval: run commands", "Your answer", "Reply from Engineer 2" or "Queued: all clones busy". The header shows the full sentence; lists cut it short and show it in full on hover. "Needs you" appears only when no reason is known.</td></tr>
+<tr><td>Needs you</td><td>The run is waiting for an approval or answer from you. Wherever the status shows (agent list, agent header, side bar tooltips, Dashboard "Agents up"), a waiting agent says what it waits for, for example "Approval: run commands", "Your answer", "Reply from Engineer 2" or "Queued: all clones busy". The header shows the full sentence; lists cut it short and show it in full on hover. "Needs you" appears only when no reason is known. One exception: an agent waiting for another agent's reply reads just "Waiting" in the agent list (hover for who); its chat header still says "Waiting for … to reply", and its status dot is the same yellow as for an approval everywhere, without counting as "needs you".</td></tr>
 <tr><td>Paused</td><td>The agent is paused; starting a run is refused.</td></tr>
 </table>
 <h3>Usage bar</h3>
@@ -1188,7 +1188,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>A note appears when YOLO is on ("YOLO mode is on for N places"); the red bar stays until it is off.</li>
 <li><b>Running projects</b>: projects with at least one agent working or waiting, with "N working, N waiting for you". Click opens the project.</li>
-<li><b>Agents up</b>: agents that are working ("Working") or waiting (shown with what they wait for, such as "Approval: run commands"; "Needs you" if no reason is known), waiting ones first. Idle agents are not listed. Standalone agents show the place "Standalone".</li>
+<li><b>Agents up</b>: agents that are working ("Working") or waiting (shown with what they wait for, such as "Approval: run commands"; "Needs you" if no reason is known), waiting ones first. An agent waiting for another agent's reply keeps its words ("Reply from Engineer 2") and its place in the list, but has a yellow dot. Idle agents are not listed. Standalone agents show the place "Standalone".</li>
 <li>Click an agent to open it (project agent or standalone).</li>
 </ul>
 <h3>Tasks</h3>

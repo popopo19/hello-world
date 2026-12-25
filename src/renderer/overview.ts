@@ -1,16 +1,18 @@
 import type { AppState } from '../shared/api';
 import { labeller } from '../shared/agent-label';
 import { groupCount, groupState, statusCounts } from '../shared/groups';
-import { groupStatusText, groupStatusTitle, statusText, statusTitle } from './labels';
+import { groupStatusText, groupStatusTitle, replyWait, shownAgent, statusText, statusTitle } from './labels';
 import type { InstanceStatus, StandaloneAgent, UsageRow } from '../shared/types';
 
 /** What the home dashboard shows, worked out from the app's state. Pure, so it is unit tested. */
 export interface AgentUp { id: string; name: string; state: 'working' | 'waiting'; standalone: boolean; projectId: string; place: string;
+  /** The dot's colour only: a reply wait is yellow, while `state` (words, sorting) is unchanged. */
+  dot: 'working' | 'waiting';
   /** Set for a group of clones: the status text ("Working, 1 needs you"). Absent = the plain Working / Needs you. */
   words?: string;
   /** The full reason a waiting agent is waiting, for hover. */
   title?: string }
-export interface RunningProject { id: string; name: string; working: number; waiting: number }
+export interface RunningProject { id: string; name: string; working: number; waiting: number; dot: 'working' | 'waiting' }
 export interface SpendLine { key: string; label: string; cost: number; standalone: boolean }
 export interface BudgetWarning { projectId: string; name: string; spent: number; budget: number; over: boolean }
 export interface Overview {
@@ -46,17 +48,20 @@ export function overview(state: AppState, standalone: StandaloneAgent[], usage: 
     const words = count ? groupStatusText(a, members) : a.waiting ? statusText(a) : undefined;
     const title = count ? groupStatusTitle(a, members) : statusTitle(a);
     const name = label(a.id, a.name);
-    agentsUp.push({ id: a.id, name: count ? `${name} ${count}` : name,state: s, standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
+    const dot: AgentUp['dot'] = shownAgent(a, members).status === 'running' ? 'working' : 'waiting';
+    agentsUp.push({ id: a.id, name: count ? `${name} ${count}` : name, state: s, dot,standalone: false, projectId: a.projectId, place: project?.name ?? 'Unknown project', words, ...(title ? { title } : {}) });
     if (project) {
-      const r = projects.get(project.id) ?? { id: project.id, name: project.name, working: 0, waiting: 0 };
+      const r = projects.get(project.id) ?? { id: project.id, name: project.name, working: 0, waiting: 0, dot: 'waiting' as const };
       r.working += g.working;
       r.waiting += g.waiting;
+      // Green needs someone really working, and nobody waiting for the user.
+      r.dot = !r.waiting && (r.dot === 'working' || dot === 'working') ? 'working' : 'waiting';
       projects.set(project.id, r);
     }
   }
   for (const a of standalone) {
     const s = upState(a.status);
-    if (s) agentsUp.push({ id: a.id, name: a.name, state: s, standalone: true, projectId: '', place: STANDALONE_PLACE, ...(a.waiting ? { words: statusText(a), title: statusTitle(a) } : {}) });
+    if (s) agentsUp.push({ id: a.id, name: a.name, state: s, dot: replyWait(a) ? 'waiting' : s,standalone: true, projectId: '', place: STANDALONE_PLACE, ...(a.waiting ? { words: statusText(a), title: statusTitle(a) } : {}) });
   }
   // Waiting first: those need the user.
   agentsUp.sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting') || a.name.localeCompare(b.name));
