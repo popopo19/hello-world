@@ -8,7 +8,7 @@ import { type FakeRuntime, makeRepo, perms, setup, withTools } from './helpers';
 
 const talk = perms({ list_agents: 'allow', ask_agent: 'allow', assign_task: 'allow', get_task_status: 'allow' });
 type Call = (name: string, args: object) => Promise<{ text: string; isError: boolean }>;
-type Behave = (self: FakeRuntime, c: RuntimeContext) => Promise<string>;
+type Behave = (self: FakeRuntime, c: RuntimeContext, sessionId?: string) => Promise<string>;
 
 /** Two projects (Demo with "Worker", Other with "Far") and a standalone agent "Solo". Each agent behaves as `does` says, by name. */
 async function world(permissions = talk) {
@@ -16,9 +16,9 @@ async function world(permissions = talk) {
   const names = new Map<string, string>();
   const s = await setup({
     permissions,
-    loop: (c, self) => {
+    loop: (c, self, sessionId) => {
       const at = names.get(c.worktree)!;
-      return does[at]?.(self, c) ?? Promise.resolve(`${at} says hi`);
+      return does[at]?.(self, c, sessionId) ?? Promise.resolve(`${at} says hi`);
     },
   });
   const other = await s.app.createProject('Other', makeRepo(path.join(s.dir, 'other')), 'main', 'Other');
@@ -226,6 +226,58 @@ describe('standalone connections', () => {
     expect((await second).output).toContain('removed the connection');
     await vi.waitFor(() => expect(w.app.store.getInstance(w.agent.id).status).toBe('idle'));
     expect(w.app.store.listCalls(w.project.id)).toMatchObject([{ status: 'failed' }]);
+  });
+
+  it('do not hand over a finished reply once removed', async () => {
+    const w = await world();
+    w.link(w.project.id);
+    w.does.Worker = async () => 'built';
+    let finish!: () => void;
+    const held = new Promise<void>((r) => (finish = r));
+    let next = '';
+    w.does.Solo = use(async (call) => {
+      await call('assign_task', { name: 'Worker', task: 'build', reason: 'r' });
+      await held; // still busy, so the reply cannot wake it
+      return 'ok';
+    });
+    const run = w.start(w.solo.id);
+    await w.yes();
+    await vi.waitFor(() => expect(w.app.store.listCalls(w.project.id)).toMatchObject([{ status: 'done' }]));
+    w.link();
+    finish();
+    await run;
+    w.does.Solo = async (self) => { next = self.input; return 'ok'; };
+    await w.start(w.solo.id);
+    expect(next).toContain('go');
+    expect(next).not.toContain(REPORT_PREFIX);
+    expect(next).not.toContain('built');
+  });
+
+  it('do not resume the other project\'s session when a call interrupts a busy standalone agent', async () => {
+    const w = await world();
+    w.link(w.project.id, w.other.id);
+    const resumed: { from: string; sessionId: string | undefined }[] = [];
+    w.does.Solo = async (self, _c, sessionId) => {
+      const from = ['Far (project Other)', 'Worker (project Demo)'].find((n) => self.input.includes(`from ${n}, `));
+      if (from) resumed.push({ from, sessionId });
+      if (from === 'Worker (project Demo)') return 'for Demo';
+      if (self.input.includes('interrupted')) return 'for Other';
+      await self.stopped;
+      throw new Error('killed');
+    };
+    w.does.Far = ask('Solo');
+    w.does.Worker = ask('Solo');
+    const theirs = w.start(w.far.id);
+    await w.yes();
+    await vi.waitFor(() => expect(resumed).toHaveLength(1));
+    const mine = w.start(w.agent.id);
+    await w.yes();
+    await w.asks();
+    expect(w.pending()[0]).toMatchObject({ kind: 'interrupt' });
+    w.answer({ approved: true, scope: 'once' });
+    expect((await mine).output).toBe('for Demo');
+    expect((await theirs).output).toBe('for Other');
+    expect(resumed).toEqual([{ from: 'Far (project Other)', sessionId: undefined }, { from: 'Worker (project Demo)', sessionId: undefined }]);
   });
 
   it('tell a linked agent who it can call, and keep the loop guard', async () => {

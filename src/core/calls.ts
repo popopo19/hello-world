@@ -681,7 +681,8 @@ export class Calls {
 
   /** Results an agent has missed, to go with the user's next message. Call given() once it has them. */
   missed(agentId: string): { text: string; given: () => void } | null {
-    const calls = [...this.store.untold(agentId, 'later'), ...this.store.untold(agentId, 'due').filter((c) => !c.parentCallId)];
+    const calls = [...this.store.untold(agentId, 'later'), ...this.store.untold(agentId, 'due').filter((c) => !c.parentCallId)]
+      .filter((c) => !this.severed(c)); // nothing comes across a connection the user has removed
     if (!calls.length) return null;
     return { text: `${this.describe(calls)}\n\n---\n\nThe user's message:\n\n`, given: () => { for (const c of calls) this.store.setReport(c.id, 'given'); } };
   }
