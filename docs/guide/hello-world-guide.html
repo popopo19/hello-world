@@ -230,7 +230,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Agents that belong to no project: no repo, no branches, no worktree.</li>
 <li>Each works in its own folder: an app-made one, or an existing folder you pick (never deleted, never shared).</li>
 <li>Refused folders: the home folder, a login folder, the app data folder, a project repo.</li>
-<li>No project doc, tasks, files, Changes tab, team, or calls with other agents. A standalone agent cannot be granted those.</li>
+<li>No project doc, tasks, files, Changes tab or team. A standalone agent cannot be granted those.</li>
+<li>It can talk with a project's agents only if you connect it to that project (<b>Identity</b> tab, <b>Connected projects</b>).</li>
 <li>"Blank agent": no template, no memory, nothing granted.</li>
 <li>Listed in the side panel under "Standalone agents".</li>
 </ul>
@@ -1003,7 +1004,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <section id="ha-calls">
 <h2>Agent-to-agent calls and handed-off tasks</h2>
-<p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
+<p>Agents in the same project can work together. A standalone agent can call, or be called, only for the projects you connected it to (see <a href="#hb-standalone">Standalone agents</a>).</p>
 <h3>The tools</h3>
 <ul>
 <li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown. <b>Every clone is its own entry</b> ("Engineer 2") with its own busy state, and a clone sees its sibling clones (not itself); a clone is reachable exactly when its group is. A name that fits two agents is refused rather than guessed; <b>Team/Name</b> says which.</li>
@@ -1535,9 +1536,16 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>What they lack</h3>
 <ul>
-<li>No project doc, Tasks or Files tab, no Changes tab (no commit or merge), no team, no calls to other agents, no project budget.</li>
+<li>No project doc, Tasks or Files tab, no Changes tab (no commit or merge), no team, no project budget.</li>
 <li>Project-only tools are blocked by the gate even when granted or under YOLO, and are not offered to them.</li>
 <li>They still have <code>ask_user</code>.</li>
+</ul>
+<h3>Connected projects</h3>
+<ul>
+<li>On the agent's <b>Identity</b> tab, <b>Connected projects</b> lists your projects, each with a checkbox. <b>All are off</b> until you tick one, and each standalone agent has its own choice.</li>
+<li>A connected standalone agent and that project's agents can message each other and give each other tasks, in both directions. It is <b>text only</b>: no files and no branches.</li>
+<li>You are asked before each call.</li>
+<li>A task started from one project cannot reach another project through the standalone agent, even if it is connected to both.</li>
 </ul>
 </section>
 
