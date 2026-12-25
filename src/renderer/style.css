@@ -214,6 +214,7 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 dialog { width: 480px; max-width: 90vw; border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--panel); color: var(--ink); padding: 24px 26px; box-shadow: var(--shadow-menu); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin-bottom: 14px; }
+dialog:has(.new-agent) { width: 920px; }
 /* A modal dialog covers the YOLO bar, so while YOLO is on, leave the bar (its measured height, --yolo-bar-h) undimmed above the dimmed page and a red edge on the dialog. */
 body:has(.yolo-bar) dialog::backdrop { background: linear-gradient(transparent 0 var(--yolo-bar-h, 50px), rgb(0 0 0 / .4) var(--yolo-bar-h, 50px)); }
 body:has(.yolo-bar) dialog { border-top: 4px solid var(--yolo); }

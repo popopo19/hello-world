@@ -3,9 +3,11 @@ import { groupCount, groupState, groupWords } from '../../shared/groups';
 import { labeller, packNames } from '../../shared/agent-label';
 import { CloneSettings } from './clones-field';
 import type { AgentWhere, AppState } from '../../shared/api';
-import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project } from '../../shared/types';
+import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project, TemplateConfig } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, useAction } from '../hooks';
+import { Dialog, useAction, useOnce } from '../hooks';
+import { ConfigFields, useConfigFields } from './config-fields';
+import { blank, loadSetup, type Setup } from './library';
 import { groupStatusText, groupStatusTitle, statusText, statusTitle } from '../labels';
 import { StatusLabel } from './status-label';
 import { Activity } from './activity';
@@ -146,7 +148,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>{orgTeams && !hasTeams ? 'Agents work in teams, and this project has none yet. Create a team first, then add agents or a whole starter pack to it.'
-            : 'Add one from your library, or a whole starter pack at once. Each gets its own copy of the code on its own branch.'}</p>
+            : 'Make a new one, add one from your library, or add a whole starter pack at once. Each gets its own copy of the code on its own branch.'}</p>
           <div className="actions">
             {orgTeams && !hasTeams && <button className="primary" onClick={() => { setAddOpts({ tab: 'new' }); setAdding(true); }}>New team</button>}
             <button className={orgTeams && !hasTeams ? undefined : 'primary'} onClick={() => { setAddOpts({}); setAdding(true); }}>Add agent/team</button>
@@ -231,7 +233,7 @@ function Status({ agent, members, full }: { agent: AgentInstance; members: Pick<
 type AddTab = 'agent' | 'team' | 'new';
 interface AddProps { project: Project; state: AppState; openLibrary: () => void; onClose: () => void; onAdded: (a: AgentInstance) => void; teamId?: string }
 
-/** One dialog for all: a single agent from the library, a whole starter pack, or a new team. */
+/** One dialog for all: a single agent (from the library or new), a whole starter pack, or a new team. */
 function AddDialog(props: AddProps & { tab?: AddTab; parentId?: string; onTeamCreated: (t: OrgTeam) => void }) {
   const [tab, setTab] = useState<AddTab>(props.tab ?? 'agent');
   const teams = useOrgTeams(props.project.id) ?? [];
@@ -280,35 +282,75 @@ function usePlace(projectId: string, initial?: string) {
 
 function AddAgent(props: AddProps) {
   const { templates } = props.state;
+  // An empty library must not be a dead end: New agent is then the only choice.
+  const [kind, setKind] = useState<'library' | 'new'>(templates.length ? 'library' : 'new');
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [name, setName] = useState(templates[0]?.name ?? '');
+  const [draft, setDraft] = useState<TemplateConfig | null>(null); // the new agent's settings, kept while switching
+  const setup = useOnce(loadSetup);
   const { busy, act } = useAction();
   const place = usePlace(props.project.id, props.teamId);
   const [clones, setClones] = useState('1');
   const n = Number(clones);
   const clonesOk = Number.isInteger(n) && n >= 1 && n <= 1000;
-  return (
+  const ready = !busy && !!place.where && clonesOk;
+  const start = (
+    <fieldset className="field">
+      <legend>Start from</legend>
+      <label className="check"><input type="radio" name="add-agent-kind" checked={kind === 'library'} disabled={!templates.length} onChange={() => setKind('library')} /> From the library</label>
+      <label className="check"><input type="radio" name="add-agent-kind" checked={kind === 'new'} onChange={() => setKind('new')} /> New agent</label>
+      <small>{kind === 'new'
+        ? 'Only in this project, not saved to your library. Nothing is allowed until you allow it.'
+        : 'A copy of an agent from your library, with its instructions and permissions.'}</small>
+      {!templates.length && <small>Your library is empty. <button type="button" className="link" onClick={props.openLibrary}>Open agent library</button></small>}
+    </fieldset>
+  );
+  const rest = (
     <>
-      {templates.length === 0 ? <>
-        <p>Your library is empty. Create an agent there first.</p>
-        <div className="actions"><button onClick={props.onClose}>Cancel</button><button className="primary" onClick={props.openLibrary}>Open agent library</button></div>
-      </> : (
-        <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined, n))); }}>
-          <label className="field"><span>Agent</span>
-            <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
-              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="field"><span>Number of clones</span>
-            <input type="number" min={1} step={1} value={clones} onChange={(e) => setClones(e.target.value)} />
-          </label>
-          <small className="hint">1 or more (at most 1000). Each clone has its own memory, branch and worktree; settings are shared.</small>
-          {place.field}
-          <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={busy || !name.trim() || !place.where || !clonesOk}>Add agent</button></div>
-        </form>
-      )}
+      <label className="field"><span>Number of clones</span>
+        <input type="number" min={1} step={1} value={clones} onChange={(e) => setClones(e.target.value)} />
+      </label>
+      <small className="hint">1 or more (at most 1000). Each clone has its own memory, branch and worktree; settings are shared.</small>
+      {place.field}
     </>
+  );
+  if (kind === 'new') {
+    if (!setup) return start;
+    const initial = { ...blank, expectedDurationMs: setup.view.settings.expectedDurationMin * 60_000 };
+    return (
+      <NewAgentForm form={draft ?? initial} set={(patch) => setDraft((d) => ({ ...(d ?? initial), ...patch }))} setup={setup} start={start} rest={rest}
+        ready={ready} onClose={props.onClose}
+        onSubmit={(config) => void act(async () => props.onAdded(await api.addNewAgent(props.project.id, config, place.where ?? undefined, n)))} />
+    );
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void act(async () => props.onAdded(await api.addAgent(props.project.id, templateId, name, place.where ?? undefined, n))); }}>
+      {start}
+      <label className="field"><span>Agent</span>
+        <select value={templateId} onChange={(e) => { setTemplateId(e.target.value); setName(templates.find((t) => t.id === e.target.value)!.name); }}>
+          {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </label>
+      <label className="field"><span>Name in this project</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+      {rest}
+      <div className="actions"><button type="button" onClick={props.onClose}>Cancel</button><button className="primary" disabled={!ready || !name.trim()}>Add agent</button></div>
+    </form>
+  );
+}
+
+function NewAgentForm({ form, set, setup, start, rest, ready, onClose, onSubmit }: {
+  form: TemplateConfig; set: (patch: Partial<TemplateConfig>) => void; setup: Setup; start: React.ReactNode; rest: React.ReactNode;
+  ready: boolean; onClose: () => void; onSubmit: (config: TemplateConfig) => void;
+}) {
+  const { noTools, checking } = useConfigFields(form, setup);
+  return (
+    <form className="new-agent" onSubmit={(e) => { e.preventDefault(); onSubmit(form); }}>
+      {start}
+      {rest}
+      <ConfigFields form={form} set={set} setup={setup} />
+      <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={!ready || !form.name.trim() || !form.model.trim() || noTools || checking}
+        title={noTools ? 'This model does not support tools' : checking ? 'Checking tool support…' : undefined}>Add agent</button></div>
+    </form>
   );
 }
 

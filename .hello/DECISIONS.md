@@ -674,3 +674,7 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 
 ## Full paths on hover (user, 2026-12-25, Engineer 3)
 - Every place a folder or file path is shortened (CSS cut, or in code such as `shorten` in `labels.ts`) shows the full path on hover, as a plain-text `title` attribute, never HTML. New places must do the same.
+## New agent without a library template (user, 2026-12-25, Engineer 2)
+- The project's Add agent dialog has "Start from": From the library, or New agent (`addNewAgent`). An empty library preselects New agent.
+- A new agent exists only in that project: its settings are a hidden template (as for starter pack members), never listed in the library. It is granted only what the user sets in the dialog.
+- As in the library editor, the tool-support block for the built-in runtime is checked in the window only.
