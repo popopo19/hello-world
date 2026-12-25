@@ -150,6 +150,37 @@ export async function initEmpty(folder: string, message: string, who?: Identity)
   return MAIN;
 }
 
+/** No commit on HEAD or on any local branch. (An unborn HEAD beside other branches is not "commit-less".) */
+export async function isCommitless(top: string): Promise<boolean> {
+  if (await git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: top }).then(() => true, () => false)) return false;
+  return !(await runGit(top, 'Listing branches', () => git(['for-each-ref', '--count=1', 'refs/heads/'], { cwd: top }))).trim();
+}
+
+/** The branch a commit-less repository's HEAD names: where its first commit goes. Refuses the agents' own branch names. */
+export async function unbornBranch(top: string): Promise<string> {
+  const ref = (await runGit(top, 'Reading the branch', () => git(['symbolic-ref', 'HEAD'], { cwd: top }))).trim();
+  const branch = ref.replace(/^refs\/heads\//, '');
+  if (branch === ref || branch.startsWith('agents/')) throw new Error(`${top} has no commits and its HEAD is on ${ref}, which cannot be a default branch. Switch it to "main" first.`);
+  return branch;
+}
+
+/**
+ * Gives a commit-less repository an EMPTY first commit. `git commit --allow-empty` would take the staged files with it, so the commit
+ * is built from the empty tree and the index is left alone. The branch must still not exist. Returns its name.
+ */
+export async function commitEmpty(top: string, message: string, who?: Identity): Promise<string> {
+  if (top.split(path.sep).includes('.git')) throw new Error(`Refused: ${top} is inside a .git folder.`);
+  const branch = await unbornBranch(top);
+  const identity = who ?? userIdentity(os.homedir());
+  const env = { GIT_AUTHOR_NAME: identity.name, GIT_AUTHOR_EMAIL: identity.email, GIT_COMMITTER_NAME: identity.name, GIT_COMMITTER_EMAIL: identity.email };
+  await runGit(top, 'The first commit failed', async () => {
+    const tree = (await git(['mktree'], { cwd: top })).trim();
+    const commit = (await git(['commit-tree', tree, '-m', message], { cwd: top, env })).trim();
+    await git(['update-ref', `refs/heads/${branch}`, commit, ''], { cwd: top, env });
+  });
+  return branch;
+}
+
 export interface InitResult { branch: string; skipped: string[]; committed: number }
 
 /**

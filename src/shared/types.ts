@@ -97,9 +97,12 @@ export interface Project {
 }
 
 export interface RepoInfo { path: string; branches: string[]; current: string }
-/** What the user picked as a project folder: a git repository with commits, or a folder that needs git set up first. */
+/**
+ * What the user picked as a folder: a git repository, or a folder that needs git set up first. For teams and floating agents only:
+ * `picked` is the chosen subfolder when repo.path is its repository's top; `emptyCommit` marks a repository with no commits yet.
+ */
 export type FolderPick =
-  | { kind: 'repo'; repo: RepoInfo }
+  | { kind: 'repo'; repo: RepoInfo; picked?: string; emptyCommit?: boolean }
   | { kind: 'plain'; path: string; hasGit: boolean };
 /** A project made from a folder, and the files left out of its first commit (with why). */
 export interface StartedProject { project: Project; skipped: string[] }

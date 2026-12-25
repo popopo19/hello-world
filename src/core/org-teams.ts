@@ -10,7 +10,7 @@ export interface OrgTeamsDeps {
   /** Removes one agent and its worktree the way deleting an agent does today (the orchestrator's deleteAgent). May throw. */
   removeAgent(instanceId: string): void | Promise<void>;
   /** Checks that a folder is a git repository with commits; returns its top folder and default branch. Default: no check, as given. */
-  inspectRepo?(repoPath: string, defaultBranch?: string, opts?: { initIfPlain?: boolean; beforeInit?: (folder: string) => void }): Promise<{ path: string; defaultBranch: string }>;
+  inspectRepo?(repoPath: string, defaultBranch?: string, opts?: { initIfPlain?: boolean; beforeInit?: (folder: string) => void | Promise<void> }): Promise<{ path: string; defaultBranch: string }>;
   /** True while the agent has a live run or is paused (the orchestrator's isBusy). The stored status is checked too. */
   isBusy?(instanceId: string): boolean;
   /** Unmerged commits and uncommitted files of the agent's current worktree (the orchestrator's git check). Default: nothing to lose. */
@@ -167,7 +167,7 @@ export class OrgTeams {
     return { folder: mine, release: () => { this.reserved.delete(key); } };
   }
 
-  private async repo(repoPath: string, branch?: string, opts?: { initIfPlain?: boolean; beforeInit?: (folder: string) => void }): Promise<{ path: string; defaultBranch: string }> {
+  private async repo(repoPath: string, branch?: string, opts?: { initIfPlain?: boolean; beforeInit?: (folder: string) => void | Promise<void> }):Promise<{ path: string; defaultBranch: string }> {
     if (this.deps.inspectRepo) return this.deps.inspectRepo(repoPath, branch, opts);
     return { path: repoPath, defaultBranch: branch ?? 'main' };
   }
@@ -353,7 +353,14 @@ export class OrgTeams {
       if (inst.teamId === teamId) return { instanceId, projectId: inst.projectId, teamId, repoPath: null };
     } else {
       if (!repoPath || !repoPath.trim()) throw new Error('A floating agent needs its own repository folder.');
-      const repo = await this.repo(repoPath);
+      // A commit-less folder gets a commit while it is inspected, so every refusal of this move (the loss warning too) comes before that.
+      const repo = await this.repo(repoPath, undefined, { beforeInit: async (p) => {
+        this.checkAgentFolder(p, inst.projectId, instanceId);
+        this.store.refuseNameInTeam(instanceId, null);
+        const loss = await this.previewMoveAgent(instanceId);
+        if ((loss.ahead || loss.dirty) && opts.confirmLoss !== true) throw new MoveNeedsConfirmation(inst.name, loss);
+        if (this.deps.isBusy?.(instanceId) || this.store.getInstance(instanceId).status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
+      } });
       const now = this.store.getInstance(instanceId);
       if (this.deps.isBusy?.(instanceId) || now.status !== 'idle') throw new Error(`${inst.name} is running or waiting. Stop it before moving it.`);
       const held = this.reserveAgentFolder(repo.path, inst.projectId, instanceId);

@@ -665,3 +665,9 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - The environment is the user's, minus `HELLO_WORLD_*`, `ELECTRON_*` and what Electron rewrites. Electron leaves many files and sockets open in child processes, so a `bash` step closes every descriptor above 2 before it becomes the shell.
 - The session ends on quit or project deletion: every process in the shell's session gets SIGHUP, then SIGKILL unless it ignores SIGHUP (`nohup`). The same after `exit`. A process that starts its own session (`setsid`, tmux) is left alone.
 - No link or clipboard addons; OSC 8 and OSC 52 are swallowed. The permission request handler still denies everything.
+
+## Commit-less and subfolder team folders (user, 2026-12-25, Engineer 2)
+- A git repository with no commits can be a team's or a floating agent's folder. The app makes an EMPTY first commit (mktree, commit-tree, update-ref, so staged files stay staged and out of it) when the team is created or the agent added or moved, never at pick time. Every refusal, the move's loss warning included, runs first.
+- "Commit-less" means no commit on HEAD or any local branch; an unborn HEAD beside other branches gets no commit.
+- Choosing a subfolder of a repository takes the whole repository, and the dialog says so with the top folder's path.
+- Adding a project is unchanged.
