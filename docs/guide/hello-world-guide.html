@@ -230,7 +230,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Agents that belong to no project: no repo, no branches, no worktree.</li>
 <li>Each works in its own folder: an app-made one, or an existing folder you pick (never deleted, never shared).</li>
 <li>Refused folders: the home folder, a login folder, the app data folder, a project repo.</li>
-<li>No project doc, tasks, files, Changes tab, team, or calls with other agents. A standalone agent cannot be granted those.</li>
+<li>No project doc, tasks, files, Changes tab or team. A standalone agent cannot be granted those.</li>
+<li>It can talk with a project's agents only if you connect it to that project (<b>Identity</b> tab, <b>Connected projects</b>).</li>
 <li>"Blank agent": no template, no memory, nothing granted.</li>
 <li>Listed in the side panel under "Standalone agents".</li>
 </ul>
@@ -284,7 +285,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h3>YOLO mode</h3>
 <ul>
 <li>A per-project (and per-standalone-agent) switch. While on, the gate allows what would only have asked.</li>
-<li>It never overrides a turned-off permission, the hard rules, network, or Extra read access. Budget, interrupt and communication-limit prompts still ask.</li>
+<li>It never overrides a turned-off permission, the hard rules, network, or Extra read access, and does not cover calls between a standalone agent and a project agent. Budget, interrupt and communication-limit prompts still ask.</li>
 <li>Turning it on needs your confirmation. Agents cannot see or change it.</li>
 <li>Merging into main under YOLO is auto-allowed (your decision, 2026-12-12).</li>
 </ul>
@@ -694,6 +695,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Built-in protected branches (main, master and the project's default branch) are locked and cannot be removed. You can add more protected branches and remove the ones you added.</li>
 <li><b>Pre-approved merge targets</b>: existing branches an agent with Merge may merge into without asking. For any other existing branch it asks you each time. A protected branch cannot be a target.</li>
 <li>Merges into a target are fast-forward only (a squash only when it can be one); no branch is created and no history is rewritten. Merging into main is unchanged.</li>
+<li>If a branch is recorded as checked out in a folder that is no longer a checkout of it, merging is refused and nothing changes; run <code>git worktree prune</code> in the repository, or move whatever is now in that folder away.</li>
 <li>YOLO auto-allows what would ask, but never overrides protection. Only the window edits these lists; agents cannot.</li>
 </ul>
 </section>
@@ -796,7 +798,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <h2>The permission gate</h2>
 <p>Every action an agent takes goes through one place, the gate. It decides in a fixed order.</p>
 <ol>
-<li><b>Standalone check.</b> A standalone agent has no project, so git, calls, doc, task and project-file actions are refused outright. Nothing, not even YOLO, can grant them.</li>
+<li><b>Standalone check.</b> A standalone agent has no project, so git, doc, task and project-file actions are refused outright. Nothing, not even YOLO, can grant them. Agent calls (<code>list_agents</code>, <code>ask_agent</code>, <code>assign_task</code>, <code>get_task_status</code>) are refused too, unless you connected the agent to a project (see <a href="#hb-standalone">Standalone agents</a>).</li>
 <li><b>Run still going?</b> If the run was stopped or ended, the action is blocked.</li>
 <li><b>Hard rules</b> (never grantable):
   <ul>
@@ -930,7 +932,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <div>
 <h3 class="can">What YOLO covers</h3>
 <ul class="ha-can">
-<li>Everything set to <b>Ask me</b>, answered "allowed" without asking: running commands, reading and writing files in the worktree, committing, reading the project folder, calling other agents, assigning tasks, editing the project doc, editing memory, merging a branch into main.</li>
+<li>Everything set to <b>Ask me</b>, answered "allowed" without asking: running commands, reading and writing files in the worktree, committing, reading the project folder, calling other agents, assigning tasks, editing the project doc, editing memory, merging a branch into main. The exception: calls and tasks between a standalone agent and a project agent.</li>
 <li>Requests already waiting when you turn it on (except Extra read access).</li>
 <li>Each action is logged as "auto-allowed" in the audit log (kept in the database, not shown in the window).</li>
 <li>No lasting grant is saved: turning YOLO off puts things back to asking.</li>
@@ -945,6 +947,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Extra read access</b>: always asks.</li>
 <li><b>Read other agents' worktrees</b>: still asks, unless you set it to Allow.</li>
 <li>Budget, interrupt and communication-limit prompts: still ask you.</li>
+<li><b>Calls between a standalone agent and a project agent</b> (asking, or giving a task, in either direction): always ask, even with YOLO on or the permission set to <b>Allow</b>.</li>
 <li>Other projects: each switch covers one project only.</li>
 </ul>
 </div>
@@ -991,7 +994,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Change its own identity, instructions, permissions or YOLO state: no tool exists for it.</li>
 <li>Use the network without permission.</li>
 <li>Grant itself anything: an ungranted action always asks you.</li>
-<li>Standalone agents also cannot use git, branches, the doc, tasks, project files, or other agents.</li>
+<li>Standalone agents also cannot use git, branches, the doc, tasks or project files. They cannot use other agents either, except those of projects you connected them to (text only, and you are asked before each call).</li>
 </ul>
 </div>
 </div>
@@ -1003,7 +1006,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 
 <section id="ha-calls">
 <h2>Agent-to-agent calls and handed-off tasks</h2>
-<p>Agents in the same project can work together. Standalone agents cannot call, or be called.</p>
+<p>Agents in the same project can work together. A standalone agent can call, or be called, only for the projects you connected it to (see <a href="#hb-standalone">Standalone agents</a>).</p>
 <h3>The tools</h3>
 <ul>
 <li><b>See other agents</b> (<code>list_agents</code>): the agents it can reach, with their team, description and whether they are busy. Agents outside its reach are not shown. <b>Every clone is its own entry</b> ("Engineer 2") with its own busy state, and a clone sees its sibling clones (not itself); a clone is reachable exactly when its group is. A name that fits two agents is refused rather than guessed; <b>Team/Name</b> says which.</li>
@@ -1025,6 +1028,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>A message starting "A question from &lt;name&gt;, another agent on this project (not the user)" with the reason and instructions to work only in its own worktree and finish with a short reply.</li>
 <li>The reply goes back automatically, with a note about commits or uncommitted changes on its branch.</li>
+<li>Across a standalone-to-project connection the opening is different: the sender is "an agent the user connected you with (not the user)", it says that only text passes between the two and neither can open the other's files or branches, and the reply carries no branch note.</li>
 <li>In the receiving agent's chat, such a message is folded away (not written by you).</li>
 </ul>
 <h3>Rules and guards</h3>
@@ -1535,9 +1539,17 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>What they lack</h3>
 <ul>
-<li>No project doc, Tasks or Files tab, no Changes tab (no commit or merge), no team, no calls to other agents, no project budget.</li>
-<li>Project-only tools are blocked by the gate even when granted or under YOLO, and are not offered to them.</li>
+<li>No project doc, Tasks or Files tab, no Changes tab (no commit or merge), no team, no project budget.</li>
+<li>Project-only tools are blocked by the gate even when granted or under YOLO, and are not offered to them. The exception is the agent-call tools, once connected to a project (below).</li>
 <li>They still have <code>ask_user</code>.</li>
+</ul>
+<h3>Connected projects</h3>
+<ul>
+<li>On the agent's <b>Identity</b> tab, <b>Connected projects</b> lists your projects, each with a checkbox. <b>All are off</b> until you tick one, and each standalone agent has its own choice.</li>
+<li>A connected standalone agent and that project's agents can message each other and give each other tasks, in both directions. It is <b>text only</b>: no files and no branches.</li>
+<li>You are asked before each call. The approval card offers only <b>Deny</b> and <b>Allow once</b>, with no <b>Always allow</b>. Setting a permission to Never on the Identity tab still blocks the call.</li>
+<li>A call or task started from one project cannot make the standalone agent call into another project as part of that work, even if it is connected to both.</li>
+<li>This does not keep its projects fully apart. A standalone agent connected to several projects can still carry text between them through its memory, files in its folder or in folders you granted it, a resumed session, or runs you start yourself.</li>
 </ul>
 </section>
 
@@ -1732,7 +1744,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Defined in <code>src/core/mcp/server.ts</code>. Each run gets its own server on a unix socket that only that run's sandbox can see; the socket is the run's identity, so agents never say who they are.</li>
 <li>Inside the sandbox, <code>mcp/bridge.mjs</code> forwards the agent's stdio to that socket.</li>
 <li>A tool is offered unless its capability is turned off (Never). Calls take turns in a queue, so a commit cannot race a command.</li>
-<li>Standalone agents are not offered the project tools (marked P below).</li>
+<li>Standalone agents are not offered the project tools (marked P below), except <code>list_agents</code>, <code>ask_agent</code>, <code>assign_task</code> and <code>get_task_status</code> once connected to a project.</li>
 </ul>
 <table>
 <tr><th>Tool</th><th>Capability checked</th></tr>
@@ -1780,7 +1792,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <rect class="f-box" x="520" y="170" width="180" height="44" rx="6"/><text class="f-text" x="610" y="197" text-anchor="middle">Tool runs; audit_log</text>
 <path class="f-line" d="M470 192 H520"/>
 <text class="f-small" x="10" y="130">Order inside authorize:</text>
-<text class="f-small" x="10" y="148">1 standalone agent: refuse</text>
+<text class="f-small" x="10" y="148">1 standalone: no project</text>
 <text class="f-small" x="10" y="164">2 run still running?</text>
 <text class="f-small" x="10" y="180">3 hard rules, then deny</text>
 <text class="f-small" x="10" y="196">4 grant? log, go</text>

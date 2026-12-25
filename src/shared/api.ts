@@ -232,6 +232,10 @@ export interface Api {
   standaloneYoloList(): YoloAgent[];
   /** Turning on needs confirm === true. Independent of every project's YOLO. Returns the agents with YOLO on. */
   standaloneYoloSet(id: string, on: boolean, confirm?: boolean): YoloAgent[];
+  /** The ids of the projects this standalone agent is connected to (none by default). Window only. */
+  standaloneLinks(agentId: string): string[];
+  /** Replaces the connected projects and returns them. Window only: no agent can change this. */
+  standaloneSetLinks(agentId: string, projectIds: string[]): string[];
   /** The local Ollama server (window only; agents never see it). Takes no arguments. */
   localServerStatus(): LocalServerStatus;
   /** Starts it unless one already answers on 127.0.0.1:11434. Refused if OLLAMA_HOST points off this machine. */

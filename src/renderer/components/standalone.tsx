@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { AppState } from '../../shared/api';
 import type { AgentInstance, StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, useAction } from '../hooks';
+import { Dialog, useAction, useLive } from '../hooks';
 import { columnText, shownStatus, statusTitle } from '../labels';
 import { StatusLabel } from './status-label';
 import { Activity } from './activity';
@@ -99,10 +99,36 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
             overdue={state.overdue.filter((o) => o.instanceId === agent.id).map((o) => o.runId)} visible={tab === 'activity'} />
         </div>
       {tab === 'memory' && <MemoryTab agent={instance} />}
-      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} />}
+      {tab === 'identity' && <AgentIdentityTab agentId={agent.id} status={agent.status} footer={<ProjectLinks agentId={agent.id} projects={state.projects} />} />}
       </section>
       {deleting && <DeleteStandalone agent={agent} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </main>
+  );
+}
+
+/** Which projects this agent and their agents may message each other in. None until the user ticks one. */
+function ProjectLinks({ agentId, projects }: { agentId: string; projects: AppState['projects'] }) {
+  const stored = useLive(`standalone-links:${agentId}`, () => api.standaloneLinks(agentId));
+  const [linked, setLinked] = useState<string[] | null>(null);
+  useEffect(() => setLinked(stored), [stored]);
+  const { act } = useAction();
+  // The box changes at once, and goes back if saving fails. act ignores clicks while a save is under way.
+  const toggle = (id: string, on: boolean) => act(async () => {
+    const before = linked ?? [];
+    const next = on ? [...before, id] : before.filter((p) => p !== id);
+    setLinked(next);
+    try { setLinked(await api.standaloneSetLinks(agentId, next)); } catch (e) { setLinked(before); throw e; }
+  });
+  return (
+    <section className="read-access" aria-label="Connected projects">
+      <h3>Connected projects</h3>
+      <p className="hint">This agent and the agents of a connected project can message each other and give each other tasks. Text only: no files or branches. You are asked before each call.</p>
+      {projects.length === 0 ? <p className="hint">No projects yet.</p> : (
+        <fieldset className="field" aria-label="Projects" disabled={!linked}>
+          {projects.map((p) => <label key={p.id} className="check"><input type="checkbox" checked={!!linked?.includes(p.id)} onChange={(e) => void toggle(p.id, e.target.checked)} /> {p.name}</label>)}
+        </fieldset>
+      )}
+    </section>
   );
 }
 
