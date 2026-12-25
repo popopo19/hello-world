@@ -430,6 +430,11 @@ export function createHandlers(app: Orchestrator, opts: {
       return thenChanged(app.deleteStandalone(r.id, r.removeFolder));
     },
     standaloneYoloList: () => app.standaloneYoloList(),
+    standaloneLinks: (...a: unknown[]) => app.standaloneLinks(z.tuple([str.max(200)]).parse(a)[0]),
+    standaloneSetLinks: (...a: unknown[]) => {
+      const [id, projectIds] = z.tuple([str.max(200), z.array(str.max(200)).max(1000)]).parse(a);
+      return thenChanged(app.standaloneSetLinks(id, projectIds));
+    },
     standaloneYoloSet: (id, on, confirm) => {
       const agent = str.parse(id);
       const turnOn = z.boolean().parse(on);

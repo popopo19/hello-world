@@ -382,9 +382,29 @@ export class Store {
       ...(r.clone_index != null ? { cloneOf: r.clone_of ?? null, cloneIndex: r.clone_index } : {}),
     };
   }
-  /** Works for deleted agents too. */
+  /** Works for deleted agents too (not for those of a deleted project, whose rows are gone). */
   instanceName(id: string): string {
-    return this.one('SELECT name FROM agent_instances WHERE id = ?', id)!.name;
+    return this.one('SELECT name FROM agent_instances WHERE id = ?', id)?.name ?? 'a deleted agent';
+  }
+  /** Where an agent belongs, deleted ones included. */
+  instanceHome(id: string): { projectId: string; standalone: boolean } | undefined {
+    const r = this.one('SELECT project_id, folder_kind FROM agent_instances WHERE id = ?', id);
+    return r && { projectId: r.project_id, standalone: !!r.folder_kind };
+  }
+  // Connections between standalone agents and projects. Set only by the window.
+  linksOf(agentId: string): string[] {
+    return this.all('SELECT project_id FROM standalone_links WHERE agent_id = ? ORDER BY rowid', agentId).map((r) => r.project_id);
+  }
+  /** Ids of the standalone agents connected to a project. */
+  linkedTo(projectId: string): string[] {
+    return this.all(`SELECT l.agent_id FROM standalone_links l JOIN agent_instances i ON i.id = l.agent_id
+      WHERE l.project_id = ? AND i.deleted_at IS NULL ORDER BY i.created_at, i.id`, projectId).map((r) => r.agent_id);
+  }
+  setLinks(agentId: string, projectIds: string[]): void {
+    this.transaction(() => {
+      this.exec('DELETE FROM standalone_links WHERE agent_id = ?', agentId);
+      for (const p of projectIds) this.exec('INSERT INTO standalone_links (agent_id, project_id) VALUES (?,?)', agentId, p);
+    });
   }
   /** Project agents only. Standalone agents are in listStandalone. */
   listInstances(): AgentInstance[] {
@@ -462,6 +482,7 @@ export class Store {
     this.db.transaction(() => {
       const r = this.one('SELECT project_id, folder_kind FROM agent_instances WHERE id = ?', id);
       this.exec('UPDATE agent_instances SET deleted_at = ? WHERE id = ?', Date.now(), id);
+      this.exec('DELETE FROM standalone_links WHERE agent_id = ?', id);
       // Close the gap: the remaining agents of that project are renumbered 0..n-1 in their current order.
       if (r && !r.folder_kind) {
         this.all('SELECT id FROM agent_instances WHERE project_id = ? AND deleted_at IS NULL ORDER BY position, created_at, id', r.project_id)
