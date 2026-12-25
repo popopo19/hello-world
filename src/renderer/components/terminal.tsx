@@ -90,7 +90,7 @@ export function TerminalPanel({ project, onClose }: { project: Project; onClose:
   return (
     <section className="terminal-panel" aria-label="Terminal">
       <div className="terminal-head row">
-        <small className="clip">Your own shell (not sandboxed) · {project.repoPath}</small>
+        <small className="clip" title={project.repoPath}>Your own shell (not sandboxed) · {project.repoPath}</small>
         <span className="links">
           {ended && <button onClick={() => setRun((n) => n + 1)}>New shell</button>}
           <button onClick={onClose}>Close</button>

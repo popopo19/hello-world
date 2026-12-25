@@ -9,6 +9,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "postinstall": "node scripts/patch-node-pty.mjs",
     "build": "node scripts/build.mjs",
     "install-app": "npm run -s build && node scripts/install-app.mjs",
     "start": "npm run -s build && electron .",

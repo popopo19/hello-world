@@ -1884,6 +1884,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </table>
 <ul>
 <li>Needs Node 24 or later. Arch Linux only for now; <code>bubblewrap</code> must be installed.</li>
+<li><code>npm install</code> compiles <code>node-pty</code> (used by the terminal), so it needs a C++ compiler, <code>make</code> and Python (on Arch: <code>base-devel</code> and <code>python</code>). It then patches <code>node-pty</code> so that agents' processes cannot reach your terminal (<code>scripts/patch-node-pty.mjs</code>). If the patch fails, so does the install.</li>
 </ul>
 </section>
 

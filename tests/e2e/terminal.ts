@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import type { ElectronApplication, Page } from 'playwright-core';
 
 /** The project's terminal panel: a real shell that the window types into, with copy, paste, Ctrl+C and no menu shortcuts. */
@@ -17,6 +18,11 @@ export async function terminalTest(app: ElectronApplication, page: Page, repo: s
   await run('clear; echo "vars:$(env | grep -cE "^(HELLO_WORLD_|ELECTRON_)")"; echo "files:$(ls -l /proc/$$/fd | grep -cE "sqlite|\\.db|socket:")"');
   await see('vars:0');
   await see('files:0');
+  // Every terminal master the app holds is close-on-exec, so no process it starts later gets one.
+  const proc = `/proc/${app.process().pid}`;
+  const masters = fs.readdirSync(`${proc}/fd`).filter((fd) => { try { return fs.readlinkSync(`${proc}/fd/${fd}`).endsWith('ptmx'); } catch { return false; } });
+  assert.ok(masters.length);
+  for (const fd of masters) assert.ok(parseInt(/^flags:\s*([0-7]+)/m.exec(fs.readFileSync(`${proc}/fdinfo/${fd}`, 'utf8'))![1]!, 8) & 0o2000000, `terminal fd ${fd} is inherited`);
   await run('clear; echo going-$((0+1)); sleep 60');
   await see('going-1');
   await page.waitForTimeout(500);

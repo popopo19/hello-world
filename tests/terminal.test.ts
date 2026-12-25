@@ -1,12 +1,15 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runCommand } from '../src/core/sandbox/bwrap';
 import { createHandlers, dispatch } from '../src/main/handlers';
 import { REPLAY_LIMIT, shellEnv, Terminals } from '../src/main/terminal';
 import type { AppEvent } from '../src/shared/api';
 
+const bwrapWorks = spawnSync('/usr/bin/bwrap', ['--unshare-all', '--ro-bind', '/', '/', '/usr/bin/true']).status === 0;
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hello-term-')));
 let open: Terminals | undefined;
 afterEach(async () => { await open?.killAll(); open = undefined; });
@@ -60,6 +63,33 @@ describe('the terminal shell', () => {
     expect(t.open('p1', 80, 24).replay.length).toBeLessThanOrEqual(REPLAY_LIMIT);
     const last = events.filter((e) => e.type === 'terminal:data' && e.session === first.session).at(-1);
     expect(t.open('p1', 80, 24).end).toBeGreaterThanOrEqual((last as { end: number }).end);
+  });
+
+  it('gives no other process the app starts its terminals', async () => {
+    const { t, until } = make({ p1: dir, p2: dir });
+    t.open('p1', 80, 24);
+    t.open('p2', 80, 24);
+    t.write('p1', 'echo "tty $(tty)."\n');
+    const pts = (await until(/tty (\/dev\/pts\/\d+)\./))[1]!;
+    const fds = 'ls -l /proc/self/fd';
+    const leak = new RegExp(`ptmx|${pts}\\b`);
+    if (bwrapWorks) {
+      const sandboxed = await runCommand({ worktree: dir, writable: false, network: false }, fds, { timeoutMs: 10_000 });
+      expect(sandboxed.exitCode).toBe(0);
+      expect(sandboxed.output).not.toMatch(leak);
+    }
+    expect(execFileSync('/bin/sh', ['-c', fds], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).not.toMatch(leak);
+  });
+
+  it('refuses to start a shell if node-pty was built without the close-on-exec fix', () => {
+    const { t } = make();
+    const read = fs.readFileSync;
+    const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((file: string, ...rest: []) =>
+      String(file).startsWith('/proc/self/fdinfo/') ? 'flags:\t0100002\n' : read(file, ...rest)) as typeof fs.readFileSync);
+    try {
+      expect(() => t.open('p1', 80, 24)).toThrow(/npm install/);
+      expect(() => t.open('p1', 80, 24)).toThrow(/npm install/); // no half-made session is kept
+    } finally { spy.mockRestore(); }
   });
 
   /** Starts a foreground-group job, a background one and a nohup one, and returns their process ids. */
