@@ -50,6 +50,8 @@ export interface Api {
   createProjectFromPlainFolder(name: string, folder: string, confirm: true, rootTeamName?: string): StartedProject;
   /** where: a team of the project, or floating with its own folder (repoPath from pickTeamFolder). Absent = the first top-level team; a project with no teams then refuses ("no teams yet"). */
   addAgent(projectId: string, templateId: string, name: string, where?: AgentWhere, clones?: number): AgentInstance;
+  /** A new agent with its own settings, named config.name. It exists only in this project, never in the library. */
+  addNewAgent(projectId: string, config: TemplateConfig, where?: AgentWhere, clones?: number): AgentInstance;
   /** Makes the group of a project agent n agents big (1 or more). Refused (with the reason) if shrinking would drop a running clone or one with unmerged work. Takes the head's id. */
   setCloneCount(agentId: string, n: number): void;
   /** What the right-click menu may offer for an agent (head or clone). deleteOneBlockers: plain reasons "Delete this clone only" is refused; groupBlockers: clones that would lose work on "Delete group". */
