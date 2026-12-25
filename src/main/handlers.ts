@@ -261,6 +261,11 @@ export function createHandlers(app: Orchestrator, opts: {
       // The project's own folder was picked when the project was made; anything else must come from the picker.
       const own = r.repoPath === store.getProject(real(r.projectId)).repoPath;
       return thenChanged(await app.createOrgTeam({ ...r, repoPath: own ? r.repoPath : pickedOnly(r.repoPath) })); },
+    setOrgTeamFolder: async (...a) => {
+      const r = z.tuple([z.strictObject({ id: str.max(200), repoPath: orgPath, newFolder: z.string().max(200).optional() })]).parse(a)[0];
+      if (r.newFolder !== undefined && !pickedTeamLocations.has(r.repoPath)) throw new Error('Choose that location with the folder picker first.');
+      return thenChanged(await app.setOrgTeamFolder(r.newFolder !== undefined ? r : { ...r, repoPath: pickedOnly(r.repoPath) }));
+    },
     renameOrgTeam: (...a) => { const [id, name] = z.tuple([str.max(200), orgName]).parse(a); return thenChanged(app.renameOrgTeam(id, name)); },
     moveOrgTeam: (...a) => { const [id, to] = z.tuple([str.max(200), str.max(200).nullable()]).parse(a); return thenChanged(app.moveOrgTeam(id, to)); },
     previewDeleteOrgTeam: (...a) => app.previewDeleteOrgTeam(z.tuple([str.max(200)]).parse(a)[0]),

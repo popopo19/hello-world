@@ -688,3 +688,11 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 ## Waiting for another agent's reply (user, 2026-12-25, Engineer 3)
 - The agent column says just "Waiting"; the chat header keeps "Waiting for <name> to reply". The dot is the approval-wait colour everywhere, but it is not counted or sorted as "needs you". A project or group is green only if some agent is really working.
 - This is renderer-only (`shownAgent`, `columnText`, `shownStatus` in `labels.ts`); `waitReason` in core is unchanged, so the Dashboard words are too.
+
+## Changing a team's folder (user, 2026-12-25, board a6110bee, Engineer 4)
+- "Change folder…" on the team page (`setOrgTeamFolder`, `core/team-folder.ts`). Refused while any agent of the team runs, waits or is paused. All refusals come before anything is written; adds, moves, removals, runs and the user's git actions in the team are blocked while it works.
+- Different repository: refused while any agent has unmerged commits, uncommitted or gitignored files (no confirm-to-discard). Otherwise fresh worktrees and branches, records switched in one transaction, old ones removed only if still empty. Protected branches kept, merge targets reset. The moved agents' session ids are cleared, so their next message starts a new session; chat history is kept.
+- Reconnect (moved or renamed): only when the old folder is no longer the agents' repository and the new one holds every agent's branch and `.git/worktrees` record pointing at our worktrees. The app rewrites each worktree's `.git` link from its own records (never reading the agent-writable one). Never `git worktree repair`: it writes into every folder the repository's records name, so a forged record could write anywhere. The team's default branch must exist there. Unmerged and uncommitted work does not block it.
+- Old folder gone and the chosen one is not it: refused while the team has agents.
+- The root team takes `projects.repo_path` with it if they were the same folder. Other folders, permissions and read grants are never changed.
+- The doc copy is not written when its folder is missing (it used to recreate a moved folder).
