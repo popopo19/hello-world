@@ -1424,9 +1424,10 @@ async function ollamaToolsTest() {
   await page.getByRole('alert').filter({ hasText: 'does not support tools' }).waitFor({ state: 'detached' });
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && !b.disabled)); // the check is debounced and Save waits for it
   assert.equal(await save.isEnabled(), true);
+  const before = await save.textContent();
   await save.click();
-  // Save is off again once the save has landed; going on earlier would let the reload undo the next choice.
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && b.disabled));
+  // Save is also disabled while saving, so wait for the reloaded form (next version number); going on earlier would let the reload undo the next choice.
+  await page.waitForFunction((old) => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && b.textContent !== old), before);
   assert.equal(await list.inputValue(), 'locked-model:latest');
   // An unlisted model is kept and shown in the text box.
   await list.selectOption({ label: 'Other…' });
