@@ -79,6 +79,9 @@ export function Home({ state, standalone, yolo, openProject, openAgent, openStan
     <main className="page home">
       <h1>Dashboard</h1>
 
+      {/* Two columns when there is room, else one, read in this order: everything in the first, then the second. */}
+      <div className="home-cols">
+      <div className="home-col">
       <section className="home-card" data-waiting={waiting > 0} aria-labelledby="home-approvals">
         <div className="row"><h2 id="home-approvals">Approvals</h2>{waiting > 0 && <span className="badge" title="Waiting for you">{waiting}</span>}</div>
         {waiting === 0
@@ -122,11 +125,6 @@ export function Home({ state, standalone, yolo, openProject, openAgent, openStan
         )}
       </section>
 
-      {/* 'todo' is the project page's Tasks view; the focus value of a project page can be a view name. */}
-      <HomeTasks projects={state.projects} openTasks={(projectId) => openAgent(projectId, 'todo')} />
-
-      <LocalModelsCard openSettings={openSettings} />
-
       <section className="home-card" aria-labelledby="home-usage">
         <div className="row"><h2 id="home-usage">Usage</h2><button className="link" onClick={openUsage}>View all</button></div>
         {!usage ? <p className="hint">Loading…</p> : <>
@@ -150,6 +148,15 @@ export function Home({ state, standalone, yolo, openProject, openAgent, openStan
           </div>
         </>}
       </section>
+      </div>
+
+      <div className="home-col">
+      {/* 'todo' is the project page's Tasks view; the focus value of a project page can be a view name. */}
+      <HomeTasks projects={state.projects} openTasks={(projectId) => openAgent(projectId, 'todo')} />
+
+      <LocalModelsCard openSettings={openSettings} />
+      </div>
+      </div>
     </main>
   );
 }

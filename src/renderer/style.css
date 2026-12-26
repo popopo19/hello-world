@@ -454,8 +454,11 @@ fieldset.field .check { margin-bottom: 6px; color: var(--ink); }
 .pfiles-text { align-self: stretch; margin: 0; min-width: 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; background: var(--surface); font-size: var(--fs-small); }
 
 /* Home dashboard */
-.home { display: flex; flex-direction: column; gap: 16px; }
+.home { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
+.home > * { max-width: none; } /* the cards use the whole page, not the .page reading width */
 .home > h1 { margin-bottom: 0; }
+.home-cols, .home-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+@container (min-width: 760px) { .home-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 .home-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; }
 .clone-merge .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px 14px; margin-bottom: 8px; }
 .home-card[data-waiting=true] { border-color: var(--wait-line); border-left: 4px solid var(--wait); }
