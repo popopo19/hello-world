@@ -749,3 +749,6 @@ A call to another team follows the agent's permission (no prompt if Allow or YOL
 
 ## YOLO warning (user decision 2026-12-26)
 - **YOLO warning (user, 2026-12-26): the red bar at the top of the app is removed. A project or standalone agent in YOLO mode instead has a red underline in the side bar (also said in text for screen readers), and can be turned off from the Home Dashboard.** (Standalone agents being included is the Project Manager's assumption.)
+
+## Each project's view is remembered (board 9259b780)
+Coming back to a project shows what was left there (selection, agent tab, open clone groups, closed teams, terminal panel). Window memory only (`src/renderer/view-memory.ts`): nothing in settings or the database. An explicit jump wins, and shows the agent's Activity tab.

@@ -146,7 +146,7 @@ export function App() {
       </div>
       {creating && (
         <NewProject teams={state.teams} onClose={() => setCreating(false)}
-          onCreated={async (p) => { await refresh(); setPage(p.id); setCreating(false); }} />
+          onCreated={async (p) => { await refresh(); setFocus(undefined); setPage(p.id); setCreating(false); }} />
       )}
       {addingStandalone && (
         <AddStandalone state={state} openLibrary={() => { setAddingStandalone(false); setPage('library'); }} onClose={() => setAddingStandalone(false)}

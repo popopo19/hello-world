@@ -5,6 +5,7 @@ import { CloneSettings } from './clones-field';
 import type { AgentWhere, AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project, TemplateConfig } from '../../shared/types';
 import { api } from '../client';
+import { useRemembered } from '../view-memory';
 import { Dialog, useAction, useOnce } from '../hooks';
 import { ConfigFields, useConfigFields } from './config-fields';
 import { blank, loadSetup, type Setup } from './library';
@@ -34,7 +35,10 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const agents = state.agents.filter((a) => a.projectId === project.id);
   const label = labeller(state);
   const reorder = useReorder(project.id, agents);
-  const [selected, setSelected] = useState<View | string | undefined>(focus); // or an agent id
+  const [selected, keepSelected] = useRemembered<View | string | undefined>(`selected:${project.id}`, undefined, focus); // or an agent id
+  // The tab of the agent on screen. A jump to an agent starts at Activity (where approvals are), as does choosing another one.
+  const [keptTab, setKeptTab] = useRemembered<{ agentId: string; tab: AgentTab } | null>(`tab:${project.id}`, null, focus ? { agentId: focus, tab: 'activity' } : undefined);
+  const setSelected = (next: string) => { if (next !== selected) setKeptTab(null); keepSelected(next); };
   const [adding, setAdding] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<AgentInstance | null>(null);
@@ -44,15 +48,17 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const teamSel = selected?.startsWith('team:') ? teams.find((t) => `team:${t.id}` === selected) : undefined;
   // A team selection whose team is gone (or never existed) counts as no selection.
   const sel = selected?.startsWith('team:') && orgTeams && !teamSel ? undefined : selected;
-  const [terminalFor, setTerminalFor] = useState<string | null>(null); // the project whose terminal panel is open
-  const terminal = terminalFor === project.id;
+  const [terminal, setTerminal] = useRemembered(`terminal:${project.id}`, false);
+  const terminalClicked = useRef(false); // a panel that is only being restored does not take the keyboard
   const [skipped, setSkipped] = useState<string[] | null>(null);
   const [hintTeam, setHintTeam] = useState<string | null>(null);
   useEffect(() => { if (hintTeam && selected !== `team:${hintTeam}`) setHintTeam(null); }, [selected]);
-  const teamGone = (id: string, skip?: string[]) => { setSelected((s) => (s === `team:${id}` ? undefined : s)); if (skip) setSkipped(skip); };
+  const teamGone = (id: string, skip?: string[]) => { keepSelected((s) => (s === `team:${id}` ? undefined : s)); if (skip) setSkipped(skip); };
   const agent = isView(sel) || sel?.startsWith('team:') ? undefined : agents.find((a) => a.id === sel) ?? state.clones.find((a) => a.id === sel && a.projectId === project.id) ?? agents[0];
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // The agent shown by default counts as chosen, so reordering the list later does not change what is shown.
+  useEffect(() => { if (sel === undefined && agent) keepSelected(agent.id); }, [sel, agent?.id]);
+  const [expanded, setExpanded] = useRemembered<Set<string>>(`expanded:${project.id}`, new Set());
+  const [collapsed, setCollapsed] = useRemembered<Set<string>>(`collapsed:${project.id}`, new Set());
   const [movingAgent, setMovingAgent] = useState<AgentInstance | null>(null);
   const [addOpts, setAddOpts] = useState<{ tab?: AddTab; teamId?: string; parentId?: string }>({});
   // Reordering stays inside one group: a view of the shared order that only sees (and moves among) the group's agents.
@@ -140,11 +146,12 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         <button className="nav quiet" onClick={() => { setAddOpts({}); setAdding(true); }}>+ Add agent/team</button>
         <div className="side-head">Project</div>
         {(Object.keys(VIEWS) as View[]).map((v) => <button key={v} className="nav" aria-current={selected === v} onClick={() => setSelected(v)}><span className="lab"><Icon name={VIEW_ICONS[v]} />{VIEWS[v]}</span></button>)}
-        <button className="nav" aria-pressed={terminal} onClick={() => setTerminalFor(terminal ? null : project.id)}><span className="lab"><Icon name="terminal" />Terminal</span></button>
+        <button className="nav" aria-pressed={terminal} onClick={() => { terminalClicked.current = true; setTerminal(!terminal); }}><span className="lab"><Icon name="terminal" />Terminal</span></button>
         </div>
       </section>
-      {teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
-        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} /> : (
+      {sel?.startsWith('team:') && !orgTeams ? <section className="pane" /> // the remembered team is still loading
+        : teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
+        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} tab={keptTab?.agentId === agent.id ? keptTab.tab : 'activity'} setTab={(tab) => setKeptTab({ agentId: agent.id, tab })} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>{orgTeams && !hasTeams ? 'Agents work in teams, and this project has none yet. Create a team first, then add agents or a whole starter pack to it.'
@@ -155,7 +162,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
           </div>
         </section>
       )}
-      {terminal && <TerminalPanel key={project.id} project={project} onClose={() => setTerminalFor(null)} />}
+      {terminal && <TerminalPanel key={project.id} project={project} takeFocus={terminalClicked.current} onClose={() => setTerminal(false)} />}
       {skipped && <TeamDeletedNotice skipped={skipped} onClose={() => setSkipped(null)} />}
       {adding && <AddDialog project={project} state={state} openLibrary={openLibrary} onClose={() => setAdding(false)} {...addOpts}
         onTeamCreated={(t) => { setSelected(`team:${t.id}`); setAdding(false); }}
@@ -384,8 +391,9 @@ function AddTeam(props: AddProps) {
   );
 }
 
-function AgentPane({ agent, project, state }: { agent: AgentInstance; project: Project; state: AppState }) {
-  const [tab, setTab] = useState<'activity' | 'changes' | 'memory' | 'identity'>('activity');
+type AgentTab = 'activity' | 'changes' | 'memory' | 'identity';
+
+function AgentPane({ agent, project, state, tab, setTab }: { agent: AgentInstance; project: Project; state: AppState; tab: AgentTab; setTab: (tab: AgentTab) => void }) {
   const template = agent.templateConfig;
   const teams = useOrgTeams(project.id) ?? [];
   const [moving, setMoving] = useState(false);
