@@ -128,7 +128,8 @@ export function createHandlers(app: Orchestrator, opts: {
     return opts.terminals;
   };
   const projectArg = z.string().min(1).max(200);
-  const colsArg = z.number().int().min(2).max(1000);
+  const tabArg = z.number().int().min(1).max(1_000_000);
+  const colsArg =z.number().int().min(2).max(1000);
   const rowsArg = z.number().int().min(1).max(1000);
   const cloneCount = z.number().int().min(1).max(1000);
   const thenChanged =<T>(value: T): T => { opts.changed(); return value; };
@@ -207,9 +208,11 @@ export function createHandlers(app: Orchestrator, opts: {
       await opts.terminals?.kill(id);
       return thenChanged(result);
     },
-    terminalOpen: (...a) => { const [id, cols, rows] = z.tuple([projectArg, colsArg, rowsArg]).parse(a); return terminals().open(real(id), cols, rows); },
-    terminalWrite: (...a) => { const [id, data] = z.tuple([projectArg, z.string().max(1_000_000)]).parse(a); terminals().write(real(id), data); },
-    terminalResize: (...a) => { const [id, cols, rows] = z.tuple([projectArg, colsArg, rowsArg]).parse(a); terminals().resize(real(id), cols, rows); },
+    terminalList: (...a) => { const [id] = z.tuple([projectArg]).parse(a); return terminals().list(real(id)); },
+    terminalOpen: (...a) => { const [id, tab, cols, rows] = z.tuple([projectArg, tabArg, colsArg, rowsArg]).parse(a); return terminals().open(real(id), tab, cols, rows); },
+    terminalWrite: (...a) => { const [id, tab, data] = z.tuple([projectArg, tabArg, z.string().max(1_000_000)]).parse(a); terminals().write(real(id), tab, data); },
+    terminalResize: (...a) => { const [id, tab, cols, rows] = z.tuple([projectArg, tabArg, colsArg, rowsArg]).parse(a); terminals().resize(real(id), tab, cols, rows); },
+    terminalClose: async (...a) => { const [id, tab] = z.tuple([projectArg, tabArg]).parse(a); await terminals().close(real(id), tab); },
     terminalFocus: (...a) => { const [focused] = z.tuple([z.boolean()]).parse(a); opts.terminalFocus?.(focused); },
     addAgent: async (projectId, templateId, name, where, clones) => {
       const n = cloneCount.optional().parse(clones);

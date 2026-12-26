@@ -80,29 +80,46 @@ export interface TerminalOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+/** Terminal tabs a project may have at once. */
+export const TAB_LIMIT = 20;
+
 export class Terminals {
-  private sessions = new Map<string, Session>();
+  /** By project, then tab number. A tab whose shell exited stays, as null, until it is closed. */
+  private sessions = new Map<string, Map<number, Session | null>>();
   private ending = new Set<Promise<void>>();
   private count = 0;
   private closed = false;
 
   constructor(private opts: TerminalOptions) {}
 
-  /** Starts the project's shell unless one is running, and returns what it has printed. */
-  open(projectId: string, cols: number, rows: number): TerminalView {
+  /** The project's tabs, oldest first. */
+  list(projectId: string): number[] { return [...(this.sessions.get(projectId)?.keys() ?? [])]; }
+
+  /** Starts the tab's shell unless one is running, and returns what it has printed. */
+  open(projectId: string, tab: number, cols: number, rows: number): TerminalView {
     const cwd = this.opts.folder(projectId);
-    let s = this.sessions.get(projectId);
+    const tabs = this.sessions.get(projectId);
+    if (tabs && !tabs.has(tab) && tabs.size >= TAB_LIMIT) throw new Error(`A project can have at most ${TAB_LIMIT} terminals.`);
+    let s = tabs?.get(tab);
     if (s) s.pty.resize(cols, rows);
-    else s = this.start(projectId, cwd, cols, rows);
-    this.flush(projectId, s);
+    else s = this.start(projectId, tab, cwd, cols, rows);
+    this.flush(projectId, tab, s);
     return { session: s.id, replay: s.replay, end: s.end };
   }
 
-  write(projectId: string, data: string): void { this.sessions.get(projectId)?.pty.write(data); }
+  write(projectId: string, tab: number, data: string): void { this.sessions.get(projectId)?.get(tab)?.pty.write(data); }
 
-  resize(projectId: string, cols: number, rows: number): void { this.sessions.get(projectId)?.pty.resize(cols, rows); }
+  resize(projectId: string, tab: number, cols: number, rows: number): void { this.sessions.get(projectId)?.get(tab)?.pty.resize(cols, rows); }
 
-  private start(projectId: string, cwd: string, cols: number, rows: number): Session {
+  /** Removes the tab, ending its shell and everything that shell started. */
+  async close(projectId: string, tab: number): Promise<void> {
+    const tabs = this.sessions.get(projectId);
+    const s = tabs?.get(tab);
+    tabs?.delete(tab);
+    if (s) await this.end(s);
+  }
+
+  private start(projectId: string, tab: number, cwd: string, cols: number, rows: number): Session {
     if (this.closed) throw new Error('The app is closing.');
     if (!fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`The project's folder is missing: ${cwd}`);
     const env = shellEnv(this.opts.env ?? process.env);
@@ -118,23 +135,24 @@ export class Terminals {
       throw new Error('The terminal was not started: node-pty lacks a security fix. Run "npm install" in the app\'s folder, then restart.');
     }
     const s: Session = { id: ++this.count, pty, replay: '', end: 0, pending: '' };
-    this.sessions.set(projectId, s);
+    const tabs = this.sessions.get(projectId) ?? new Map<number, Session | null>();
+    this.sessions.set(projectId, tabs.set(tab, s));
     pty.onData((data) => {
       s.pending += data;
       if (s.pending.length >= BATCH_LIMIT) pty.pause();
-      s.timer ??= setTimeout(() => this.flush(projectId, s), BATCH_MS);
+      s.timer ??= setTimeout(() => this.flush(projectId, tab, s), BATCH_MS);
     });
     pty.onExit(() => {
-      this.flush(projectId, s);
-      if (this.sessions.get(projectId) !== s) return; // already being ended by us
-      this.sessions.delete(projectId);
-      this.opts.emit({ type: 'terminal:exit', projectId, session: s.id });
+      this.flush(projectId, tab, s);
+      if (this.sessions.get(projectId)?.get(tab) !== s) return; // already being ended by us
+      tabs.set(tab, null);
+      this.opts.emit({ type: 'terminal:exit', projectId, tab, session: s.id });
       void this.end(s);
     });
     return s;
   }
 
-  private flush(projectId: string, s: Session): void {
+  private flush(projectId: string, tab: number, s: Session): void {
     clearTimeout(s.timer);
     s.timer = undefined;
     const data = s.pending;
@@ -147,7 +165,7 @@ export class Terminals {
       const line = s.replay.indexOf('\n', cut); // cut at a line end, not inside an escape sequence
       s.replay = s.replay.slice(line < 0 ? cut : line + 1);
     }
-    this.opts.emit({ type: 'terminal:data', projectId, session: s.id, data, end: s.end });
+    this.opts.emit({ type: 'terminal:data', projectId, tab, session: s.id, data, end: s.end });
     s.pty.resume();
   }
 
@@ -160,12 +178,12 @@ export class Terminals {
     return done;
   }
 
-  /** Ends the project's shell and everything it started (the project was removed). */
+  /** Ends all the project's shells and everything they started (the project was removed). */
   async kill(projectId: string): Promise<void> {
-    const s = this.sessions.get(projectId);
-    if (!s) return;
+    const tabs = this.sessions.get(projectId);
+    if (!tabs) return;
     this.sessions.delete(projectId);
-    await this.end(s);
+    await Promise.all([...tabs.values()].flatMap((s) => (s ? [this.end(s)] : [])));
   }
 
   /** The app is quitting: ends every shell, and no new one starts. */
