@@ -284,11 +284,16 @@ export interface Api {
   /** Window-only. Deletes the project's app data, Files copies, worktrees and agent branches; never the user's repository folder. Refused while an agent runs. Needs confirm === true. */
   deleteProject(req: { projectId: string; confirm: true }): Promise<ProjectDeleteResult>;
   // The terminal panel: the user's own shell, not sandboxed. Window only, and never to be offered to agents.
-  /** Starts the project's shell in the project's folder unless one is running, and returns what it has printed. Output then arrives as 'terminal:data' events. */
-  terminalOpen(projectId: string, cols: number, rows: number): TerminalView;
+  // A project has up to 20 terminal tabs, each with its own shell; `tab` is a number the window picks.
+  /** The project's tabs, oldest first, including those whose shell has exited. */
+  terminalList(projectId: string): number[];
+  /** Starts the tab's shell in the project's folder unless one is running, and returns what it has printed. Output then arrives as 'terminal:data' events. */
+  terminalOpen(projectId: string, tab: number, cols: number, rows: number): TerminalView;
   /** What the user typed or pasted (at most 1,000,000 characters). Ignored if no shell is running. */
-  terminalWrite(projectId: string, data: string): void;
-  terminalResize(projectId: string, cols: number, rows: number): void;
+  terminalWrite(projectId: string, tab: number, data: string): void;
+  terminalResize(projectId: string, tab: number, cols: number, rows: number): void;
+  /** Removes the tab, ending its shell and what that shell started. */
+  terminalClose(projectId: string, tab: number): void;
   /** While true, the app menu's shortcuts (Ctrl+W, Ctrl+R and so on) do nothing, so they reach the shell. */
   terminalFocus(focused: boolean): void;
 }
@@ -338,8 +343,8 @@ export type AppEvent =
   | { type: 'run-event'; runId: string; stored: StoredEvent }
   /** The projects with YOLO mode on. */
   | { type: 'yolo:changed'; projectIds: string[]; standalone: YoloAgent[] }
-  | { type: 'terminal:data'; projectId: string; session: number; data: string; end: number }
-  | { type: 'terminal:exit'; projectId: string; session: number }
+  | { type: 'terminal:data'; projectId: string; tab: number; session: number; data: string; end: number }
+  | { type: 'terminal:exit'; projectId: string; tab: number; session: number }
   /** Progress of a .gguf import (hashing, uploading, then Ollama's own steps). */
   | { type: 'ollama:import-progress'; progress: OllamaImportProgress };
 
