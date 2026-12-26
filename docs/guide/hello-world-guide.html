@@ -257,7 +257,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <text class="f-text" x="452" y="48" text-anchor="middle">YOLO</text>
 <text class="f-small" x="380" y="74">Per project, in memory.</text>
 <text class="f-small" x="380" y="92">Off after a restart.</text>
-<text class="f-small" x="380" y="110">Red bar while on.</text>
+<text class="f-small" x="380" y="110">Red underline while on.</text>
 <text class="f-small" x="380" y="128">Hard rules still hold.</text>
 <rect class="f-fill" x="550" y="20" width="160" height="150" rx="8"/>
 <text class="f-text" x="630" y="48" text-anchor="middle">Local models</text>
@@ -970,7 +970,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <ul>
 <li>A switch in each project's header, and in each standalone agent's header.</li>
 <li>Turning it on needs your confirmation in a dialog that lists what will be allowed.</li>
-<li>While any project or standalone agent has it on, a <b>red bar</b> across the top of the app says so, with a <b>Turn off</b> button per entry.</li>
+<li>A project or standalone agent with it on has a <b>red underline</b> on its name in the sidebar (on its letter when the sidebar is collapsed), and screen readers hear "YOLO mode on".</li>
+<li>The Dashboard's Running card lists each one by name, with its own <b>Turn off</b> button. The switch in the header turns it off too.</li>
 <li>It is kept in memory only, so it is <b>off after every restart</b>. Agents cannot see or change it; only the window can.</li>
 </ul>
 <div class="ha-cols">
@@ -1173,7 +1174,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Below it, a <b>Project</b> list: <b>Calls</b>, <b>Tasks</b>, <b>Files</b>, <b>Project</b> (the project doc and Branches).</li>
 <li>Choosing an agent shows its tabs: Activity, Changes, Memory, Identity.</li>
 <li>The last item of the Project list, <b>Terminal</b>, opens and closes a terminal panel under the page. It is your own shell (<code>$SHELL</code>), started in the project's folder and <b>not sandboxed</b>. Agents cannot read it, type into it or open it. Each project has its own; closing the panel keeps the session, which ends when the app quits or the project is deleted (background jobs end too, except <code>nohup</code> ones). Ctrl+Shift+C copies, Ctrl+Shift+V pastes, and the app's menu shortcuts are off while you type in it. Printed text cannot make clickable links or write to the clipboard.</li>
-<li>A YOLO switch sits at the top of the project list. While YOLO is on anywhere, a red bar shows at the top of the app.</li>
+<li>A YOLO switch sits at the top of the project list. While it is on, the project's name in the sidebar has a red underline.</li>
 </ul>
 <figure>
 <svg viewBox="0 0 760 360" role="img" aria-label="Sidebar items and the screens they open">
@@ -1236,7 +1237,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </ul>
 <h3>Running</h3>
 <ul>
-<li>A note appears when YOLO is on ("YOLO mode is on for N places"); the red bar stays until it is off.</li>
+<li><b>YOLO mode on</b>: shown only while something has it on. Lists each such project and standalone agent by name, each with a <b>Turn off</b> button. Turning it on is not possible from here.</li>
 <li><b>Running projects</b>: projects with at least one agent working or waiting, with "N working, N waiting for you". Click opens the project.</li>
 <li><b>Agents up</b>: agents that are working ("Working") or waiting (shown with what they wait for, such as "Approval: run commands"; "Needs you" if no reason is known), waiting ones first. An agent waiting for another agent's reply keeps its words ("Reply from Engineer 2") and its place in the list, but has a yellow dot. Idle agents are not listed. Standalone agents show the place "Standalone".</li>
 <li>Click an agent to open it (project agent or standalone).</li>

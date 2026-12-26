@@ -666,12 +666,15 @@ try {
     await page.locator('.run').last().getByText(/^Done in/).waitFor();
     assert.equal(await page.locator('.approval').count(), 0);
   });
-  await step('YOLO mode: confirm dialog, red bar on every screen, per project, off again', async () => {
-    const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
+  await step('YOLO mode: confirm dialog, red underline in the side bar, per project, off from the Dashboard', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
+    const marked = (name: string) => page.getByRole('button', { name: new RegExp(`${name}.*YOLO mode on`) });
+    const list = page.getByRole('list', { name: 'YOLO mode on' });
+    const off = (name: string) => list.getByRole('button', { name: `Turn off YOLO for ${name}` });
+    const underline = (name: string) => side(name).locator('.project').evaluate((e) => getComputedStyle(e).textDecorationLine);
     const sw = page.getByRole('switch', { name: 'YOLO mode' });
     await side('sample').click();
-    assert.equal(await bar.count(), 0);
+    assert.equal(await marked('sample').count(), 0);
     // It starts off.
     assert.equal(await sw.isChecked(), false);
     assert.equal(await sw.getAttribute('aria-checked'), 'false');
@@ -681,44 +684,45 @@ try {
     await dialog.getByText('The network is not allowed', { exact: false }).waitFor();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.waitFor({ state: 'detached' });
-    assert.equal(await bar.count(), 0);
+    assert.equal(await marked('sample').count(), 0);
     assert.equal(await sw.isChecked(), false);
     // Confirm turns it on.
     await sw.click();
     await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
     await dialog.waitFor({ state: 'detached' });
-    await bar.getByText('YOLO MODE: sample — everything runs without asking').waitFor();
+    await marked('sample').waitFor();
     assert.equal(await sw.isChecked(), true);
-    // The bar is above every screen.
-    for (const screen of ['Dashboard', 'Agent library', 'Usage', 'Settings']) {
-      await side(screen).click();
-      await bar.getByText('YOLO MODE: sample').waitFor();
-    }
-    await side('sample').click();
-    for (const view of ['Calls', 'Project']) {
-      await button(view).click();
-      await bar.getByText('YOLO MODE: sample').waitFor();
-    }
+    assert.equal(await underline('sample'), 'underline');
+    assert.equal(await underline('second'), 'none');
     // Another project does not show the switch as on.
     await side('second').click();
     await page.getByRole('heading', { name: 'second' }).waitFor();
     assert.equal(await sw.isChecked(), false);
-    await bar.getByText('YOLO MODE: sample').waitFor();
-    // Two projects: both listed, each with its own Turn off.
+    // Two projects: both listed on the Dashboard, each with its own Turn off.
     await sw.click();
     await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
     await dialog.waitFor({ state: 'detached' });
-    await bar.getByText('YOLO MODE: second').waitFor();
-    assert.equal(await bar.getByRole('button', { name: /^Turn off/ }).count(), 2);
+    await marked('second').waitFor();
+    // The collapsed rail keeps the mark, on the letter.
+    await button('Collapse side panel').click();
+    await marked('sample').waitFor();
+    assert.notEqual(await side('sample').locator('.letter').evaluate((e) => getComputedStyle(e).boxShadow), 'none');
+    await shot('yolo-rail');
+    await button('Expand side panel').click();
+    await side('Dashboard').click();
+    await off('sample').waitFor();
+    assert.equal(await list.getByRole('button', { name: /^Turn off/ }).count(), 2);
     await shot('yolo');
     // Turning off needs no confirm.
-    await bar.getByRole('button', { name: 'Turn off YOLO for sample' }).click();
-    await bar.getByText('YOLO MODE: sample').waitFor({ state: 'detached' });
-    await bar.getByText('YOLO MODE: second').waitFor();
-    // "Turn off" in the bar turns that project's switch off too (the switch on screen is for "second", still on).
-    assert.equal(await sw.isChecked(), true);
-    await bar.getByRole('button', { name: 'Turn off YOLO for second' }).click();
-    await bar.waitFor({ state: 'detached' });
+    await off('sample').click();
+    await off('sample').waitFor({ state: 'detached' });
+    await off('second').waitFor();
+    assert.equal(await marked('sample').count(), 0);
+    assert.equal(await underline('sample'), 'none');
+    await off('second').click();
+    await list.waitFor({ state: 'detached' });
+    // "Turn off" on the Dashboard turned the project's switch off too.
+    await side('second').click();
     assert.equal(await sw.isChecked(), false);
     // Turning on from the keyboard also asks first; Space on the switch opens the dialog and Cancel leaves it off.
     await sw.focus();
@@ -731,15 +735,15 @@ try {
     await sw.click();
     await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
     await dialog.waitFor({ state: 'detached' });
-    await bar.getByText('YOLO MODE: second').waitFor();
+    await marked('second').waitFor();
     await sw.click();
-    await bar.waitFor({ state: 'detached' });
+    await marked('second').waitFor({ state: 'detached' });
     await side('sample').click();
     assert.equal(await sw.isChecked(), false);
   });
-  await step('standalone agents: add from the sidebar, tasks and approvals, YOLO bar, delete', async () => {
+  await step('standalone agents: add from the sidebar, tasks and approvals, YOLO mark, delete', async () => {
     const side = (name: string) => page.locator('.side .nav', { hasText: name });
-    const bar = page.getByRole('alert').filter({ hasText: 'YOLO MODE' });
+    const marked = page.getByRole('button', { name: /Solo.*YOLO mode on/ });
     await page.locator('.side-head', { hasText: 'Standalone agents' }).waitFor();
     // Add one with an app-managed folder.
     await button('New standalone agent').click();
@@ -765,19 +769,19 @@ try {
     await button('Allow once').click();
     await page.locator('.approval').waitFor({ state: 'detached' });
     await page.getByText('All finished.').waitFor();
-    // YOLO: its own switch, confirm first, and the red bar names it.
+    // YOLO: its own switch, confirm first; marked in the side bar and listed on the Dashboard.
     const sw = page.getByRole('switch', { name: 'YOLO mode' });
     assert.equal(await sw.isChecked(), false);
     await sw.click();
     dialog = page.getByRole('dialog', { name: 'Turn on YOLO mode?' });
     await dialog.getByRole('button', { name: 'Turn on YOLO' }).click();
     await dialog.waitFor({ state: 'detached' });
-    await bar.getByText('YOLO MODE: Solo — everything runs without asking').waitFor();
+    await marked.waitFor();
     await side('Dashboard').click();
-    await bar.getByText('YOLO MODE: Solo').waitFor();
+    await page.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
+    await marked.waitFor({ state: 'detached' });
     await side('Solo').click();
-    await bar.getByRole('button', { name: 'Turn off YOLO for Solo' }).click();
-    await bar.waitFor({ state: 'detached' });
+    assert.equal(await sw.isChecked(), false);
     // One that uses a folder the user picked: the window sends no path.
     await button('New standalone agent').click();
     dialog = page.getByRole('dialog', { name: 'New standalone agent' });
@@ -961,7 +965,11 @@ try {
     await page.getByRole('tab', { name: 'Identity' }).click();
     assert.equal(await setting('Extra read access').inputValue(), 'ask'); // YOLO leaves it at Ask me
     await panel.getByText(readDir, { exact: true }).waitFor();
-    await page.getByRole('alert').filter({ hasText: 'YOLO MODE' }).getByRole('button', { name: 'Turn off YOLO for Reader' }).click();
+    await side('Dashboard').click();
+    await page.getByRole('button', { name: 'Turn off YOLO for Reader' }).click();
+    await page.getByRole('button', { name: 'Turn off YOLO for Reader' }).waitFor({ state: 'detached' });
+    await side('Reader').click();
+    await page.getByRole('tab', { name: 'Identity' }).click();
     // A path that disappears is shown as missing, not an error.
     fs.renameSync(readDir, `${readDir}.away`);
     await leaveAndReturn();

@@ -13,7 +13,7 @@ import { Settings } from './components/settings';
 import { PROJECT_DELETED_EVENT } from './components/project-delete';
 import { AddStandalone, StandaloneView } from './components/standalone';
 import { Usage } from './components/usage';
-import { YoloBar, type YoloEntry } from './components/yolo';
+import type { YoloEntry } from './components/yolo';
 import { ErrorContext } from './hooks';
 import { projectRailStatus, replyWait, shownStatus, soloRailStatus } from './labels';
 import { applyTheme } from './theme';
@@ -78,7 +78,6 @@ export function App() {
   return (
     <ErrorContext value={setError}>
       <div className="frame">
-      <YoloBar entries={yolo} />
       <div className="shell">
         <nav className="side" data-rail={collapsed} aria-label="Main">
           <button className="nav" {...rail('Dashboard')} aria-current={page === 'home'} onClick={() => setPage('home')}>
@@ -102,12 +101,14 @@ export function App() {
             // One waiting agent: say what for ("Engineer: Waiting for your approval: run commands"); several: "N agents waiting".
             const label = labeller(state);
             const railWords = projectRailStatus(members.map((a) => ({ ...a, name: label(a.id, a.name) })), working, waiting);
+            const isYolo = yoloOn('project', p.id);
             return (
               <Fragment key={p.id}>
-                <button className="nav" {...rail(p.name, railWords)} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
+                <button className="nav" {...rail(isYolo ? `${p.name}, YOLO mode on` : p.name, railWords)} data-yolo={isYolo} aria-current={p.id === page} onClick={() => { setFocus(undefined); setPage(p.id); }}>
                   <span className="letter" data-letter={initial(p.name)} aria-hidden />
                   <span className="dot" data-state={dot} aria-hidden />
                   <span className="clip project">{p.name}</span>
+                  {isYolo && <span className="sr-only">, YOLO mode on</span>}
                   {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
                 </button>
               </Fragment>
@@ -117,11 +118,13 @@ export function App() {
           <div className="side-head">Standalone agents</div>
           {standalone.map((a) => {
             const here = state.approvals.filter((r) => r.instanceId === a.id).length + state.overdue.filter((o) => o.instanceId === a.id).length;
+            const isYolo = yoloOn('standalone', a.id);
             return (
-              <button key={a.id} className="nav" {...rail(a.name, soloRailStatus(a))} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
+              <button key={a.id} className="nav" {...rail(isYolo ? `${a.name}, YOLO mode on` : a.name, soloRailStatus(a))} data-yolo={isYolo} aria-current={page === `solo:${a.id}`} onClick={() => setPage(`solo:${a.id}`)}>
                 <span className="letter" data-letter={initial(a.name)} aria-hidden />
                 <span className="dot" data-state={shownStatus(a) === 'running' ? 'working' : shownStatus(a) === 'waiting-for-approval' ? 'waiting' : 'idle'} aria-hidden />
                 <span className="clip project">{a.name}</span>
+                {isYolo && <span className="sr-only">, YOLO mode on</span>}
                 {here > 0 && <span className="badge" title="Waiting for you">{here}</span>}
               </button>
             );
@@ -135,7 +138,7 @@ export function App() {
           ? <Dashboard key={`${project.id}:${focus?.n}`} project={project} yolo={yoloOn('project', project.id)} state={state} focus={focus?.agentId} openLibrary={() => setPage('library')} />
           : solo ? <StandaloneView key={solo.id} agent={solo} state={state} yolo={yoloOn('standalone', solo.id)} onDeleted={() => setPage('library')} />
           : page === 'home'
-          ? <Home state={state} standalone={standalone} yoloCount={yolo.length} openProject={(id) => { setFocus(undefined); setPage(id); }} openAgent={show} openStandalone={(id) => setPage(`solo:${id}`)} openUsage={() => setPage('usage')} openSettings={() => setPage('settings')} />
+          ? <Home state={state} standalone={standalone} yolo={yolo} openProject={(id) => { setFocus(undefined); setPage(id); }} openAgent={show} openStandalone={(id) => setPage(`solo:${id}`)} openUsage={() => setPage('usage')} openSettings={() => setPage('settings')} />
           : page === 'usage' ? <Usage state={state} standalone={standalone} />
           : page === 'settings' ? <Settings />
           : <Library state={state} />}

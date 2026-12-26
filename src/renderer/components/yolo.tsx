@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Project, StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { Dialog, useAction } from '../hooks';
@@ -9,32 +9,22 @@ export type YoloEntry = YoloTarget & { name: string };
 
 const setYolo = (t: YoloTarget, on: boolean, confirm?: boolean) => (t.kind === 'project' ? api.yoloSet(t.id, on, confirm) : api.standaloneYoloSet(t.id, on, confirm));
 
-/** The red bar above the whole app while any project or standalone agent is in YOLO mode. It has no way to be hidden except turning YOLO off. */
-export function YoloBar({ entries }: { entries: YoloEntry[] }) {
+/** The Dashboard's list of projects and standalone agents in YOLO mode, each with its own Turn off. */
+export function YoloList({ entries }: { entries: YoloEntry[] }) {
   const { busy, act } = useAction();
-  const ref = useRef<HTMLDivElement>(null);
-  const shown = entries.length > 0;
-  // Publish the bar's real height so a modal's backdrop can leave it solid, however many rows or wrapped lines it has.
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const root = document.documentElement;
-    const set = () => root.style.setProperty('--yolo-bar-h', `${el.getBoundingClientRect().height}px`);
-    set();
-    const ro = new ResizeObserver(set);
-    ro.observe(el);
-    return () => { ro.disconnect(); root.style.removeProperty('--yolo-bar-h'); };
-  }, [shown]);
-  if (!shown) return null;
+  if (entries.length === 0) return null;
   return (
-    <div className="yolo-bar" role="alert" ref={ref}>
-      {entries.map((p) => (
-        <div key={`${p.kind}:${p.id}`} className="yolo-row">
-          <b>YOLO MODE: {p.name} — everything runs without asking</b>
-          <button disabled={busy} onClick={() => void act(() => setYolo(p, false))}>Turn off<span className="sr-only"> YOLO for {p.name}</span></button>
-        </div>
-      ))}
-    </div>
+    <>
+      <h3>YOLO mode on</h3>
+      <ul className="home-list" aria-label="YOLO mode on">
+        {entries.map((p) => (
+          <li key={`${p.kind}:${p.id}`} className="home-line yolo-line">
+            <span className="clip">{p.name}</span>
+            <button disabled={busy} aria-label={`Turn off YOLO for ${p.name}`} onClick={() => void act(() => setYolo(p, false))}>Turn off</button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
