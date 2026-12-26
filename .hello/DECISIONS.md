@@ -756,3 +756,6 @@ A call to another team follows the agent's permission (no prompt if Allow or YOL
 - A proposal is refused if the instructions changed since its run started (the agent wrote from those). If they differ at approval from those the proposal was based on, nothing is saved. The Identity tab sends the instructions it was loaded with, so an old form cannot put them back.
 - Limits: 100000 characters, one pending proposal per agent, 5 per run. The audit log has lengths only.
 - Stored in approval_requests as 'permission' and read back by its payload (as questions are).
+
+## Each project's view is remembered (board 9259b780)
+Coming back to a project shows what was left there (selection, agent tab, open clone groups, closed teams, terminal panel). Window memory only (`src/renderer/view-memory.ts`): nothing in settings or the database. An explicit jump wins, and shows the agent's Activity tab.

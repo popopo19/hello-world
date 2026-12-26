@@ -16,7 +16,7 @@ const lastShown = new Map<string, number>();
 interface Tab { id: number; run: number; ended: boolean; problem: string } // a new run asks for a new shell
 const newTab = (id: number): Tab => ({ id, run: 0, ended: false, problem: '' });
 
-export function TerminalPanel({ project, onClose }: { project: Project; onClose: () => void }) {
+export function TerminalPanel({ project, takeFocus, onClose }: { project: Project; takeFocus: boolean; onClose: () => void }) {
   const [tabs, setTabs] = useState<Tab[]>([]); // empty until the main process has said which there are
   const [shown, setShown] = useState(0);
   const [picks, setPicks] = useState(0); // counts clicks on the tabs, to hand the keyboard back to the shell
@@ -32,7 +32,8 @@ export function TerminalPanel({ project, onClose }: { project: Project; onClose:
       const all = ids.length ? ids : [1];
       const last = lastShown.get(project.id);
       setTabs(all.map(newTab));
-      show(last !== undefined && all.includes(last) ? last : all[0]!);
+      const first = last !== undefined && all.includes(last) ? last : all[0]!;
+      if (takeFocus) show(first); else setShown(first);
     };
     api.terminalList(project.id).then(start, (e: Error) => { if (live) setListProblem(e.message); });
     return () => { live = false; };
@@ -93,6 +94,8 @@ function Shell({ projectId, tab, shown, picks, onEnded, onProblem }: {
   const terminal = useRef<Terminal | null>(null); // set once the shell's output is drawn
   const isShown = useRef(shown);
   isShown.current = shown;
+  const picked = useRef(picks); // nothing picked yet: the panel was restored, and leaves the keyboard where it is
+  picked.current = picks;
 
   useEffect(() => { if (shown) terminal.current?.focus(); }, [shown, picks]);
 
@@ -143,7 +146,7 @@ function Shell({ projectId, tab, shown, picks, onEnded, onProblem }: {
       term.write(v.replay, () => { replaying = false; });
       for (const e of early.splice(0)) take(e);
       terminal.current = term;
-      if (isShown.current) term.focus();
+      if (isShown.current && picked.current) term.focus();
     }, fail);
 
     const focus = (on: boolean) => () => { void api.terminalFocus(on); };
