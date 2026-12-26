@@ -15,6 +15,11 @@ These replace the parts of the sections below that say otherwise.
 - **A project starts with no team.** `createProject` and its two variants make one only when `rootTeamName` is given. The New project dialog gives it only when a starter pack is chosen, because the pack's agents need a team.
 - **Root team:** the team made on the project's own folder, whenever that happens. It takes over the branch settings kept on the project's row until then. The New team form suggests the project's folder until a team has it.
 
+## A stored repository is never looked for upwards
+- `git()` in `workspace/git.ts` pins `GIT_DIR` to the `.git` at its folder. A missing or damaged one throws `LostRepoError` instead of using a repository above. Pass `discover: true` only for a folder the user is choosing.
+- Runs, adding and moving agents, merges and diffs fail with that message. A `.catch` around git must not hide it (call `requireRepo` first).
+- Agents and projects can still be removed. A removed agent's worktree and branch are left as they are, because the work in them cannot be checked.
+
 ## Organization teams, Phase 2: per-team folders (2026-12-14)
 - **One resolver.** `store.repoFor(instance)` returns a `RepoView` (a Project whose `repoPath`, `defaultBranch`, `protectedBranches`, `mergeTargets` are the agent's team's, or for a floating agent its own repository; plus `teamId`, and `teamSlug` for every team except the root). `store.repoForTeam(teamId)` does the same for a team. Standalone agents have none and it throws. Worktrees, branches, merge (incl. `merge_branch` with a target), commit/Changes, update-from-main, delete-agent cleanup, project-delete cleanup, the sandbox's project folder, read-grant refusals and `userIdentity` all use it. `projects.repo_path` / `default_branch` stay only as the legacy values the root team started from (and the fallback for a project with no team): after creation nothing reads them for an agent.
 - **Mirroring retired.** `store.syncRootTeam` is removed (it had no caller: nothing ever changes `projects.repo_path`). The team row is the only source for a team's folder and branch.

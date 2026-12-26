@@ -75,6 +75,6 @@ describe('programs started for agents', () => {
 
   it('report a missing program as before', async () => {
     expect(() => execFileSync(...closedFds('no-such-program', []), { stdio: 'pipe' })).toThrow(/ENOENT/);
-    await expect(git(['status'], { cwd: dir, env: { PATH: '/nowhere' } })).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(git(['status'], { cwd: dir, discover: true, env: { PATH: '/nowhere' } })).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

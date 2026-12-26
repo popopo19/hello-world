@@ -500,7 +500,13 @@ function RemoveAgent({ agent, name, onClose }: { agent: AgentInstance; name: str
   const { busy, act } = useAction();
   const [uncommitted, setUncommitted] = useState<string | null>(null);
   const [info, setInfo] = useState<CloneInfoView | null | undefined>(undefined);
-  useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(agent.id)).uncommitted)); }, []);
+  useEffect(() => { void act(async () => {
+    try { setUncommitted((await api.branchChanges(agent.id)).uncommitted); } catch (e) {
+      // With the repository lost, removing the agent touches nothing on disk, so it stays possible; the reason is still shown.
+      if (/is no longer a git repository/.test((e as Error).message)) setUncommitted('');
+      throw e;
+    }
+  }); }, []);
   useEffect(() => { cloneApi.cloneInfo(agent.id).then(setInfo, () => setInfo(null)); }, []);
   const group = !!info?.isGroup && info.isHead;
   const blockers = group ? info!.groupBlockers : [];

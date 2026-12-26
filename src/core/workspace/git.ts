@@ -24,11 +24,46 @@ export class GitError extends Error {
   constructor(message: string, readonly code: number | null, readonly stdout: string) { super(message); }
 }
 
-export function git(args: string[], opts: { cwd: string; input?: string; env?: Record<string, string> }): Promise<string> {
+/** A stored repository folder that no longer holds a usable repository of its own. */
+export class LostRepoError extends Error {
+  constructor(readonly folder: string) {
+    super(`${folder} is no longer a git repository (its .git is missing or damaged). hello world will not use a repository above it. ` +
+      'Restore .git, or use "Change folder…".');
+  }
+}
+
+/** The git folder of the repository whose `.git` is at `folder`, read from disk; null if there is none or it is damaged. */
+export function ownGitDir(folder: string): string | null {
+  const dir = gitDirOf(folder);
+  if (!dir) return null;
+  try {
+    let common = dir;
+    try { common = path.resolve(dir, fs.readFileSync(path.join(dir, 'commondir'), 'utf8').trim()); } catch { /* not a linked worktree */ }
+    const head = path.join(dir, 'HEAD');
+    if (!fs.lstatSync(head).isSymbolicLink() && !/^(ref: refs\/|[0-9a-f]{40})/.test(fs.readFileSync(head, 'utf8'))) return null;
+    return['objects', 'refs'].every((d) => fs.statSync(path.join(common, d)).isDirectory()) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+export function requireRepo(folder: string): string {
+  const dir = ownGitDir(folder);
+  if (!dir) throw new LostRepoError(folder);
+  return dir;
+}
+
+/**
+ * Runs git on the repository whose `.git` is at `cwd`, never one found above it, unless the arguments name a --git-dir.
+ * `discover` is only for a folder the user is choosing, where a subfolder deliberately means the whole repository.
+ */
+export function git(args: string[], opts: { cwd: string; input?: string; env?: Record<string, string>; discover?: boolean }): Promise<string> {
   return new Promise((resolve, reject) => {
+    const pinned = !opts.discover && !args.some((a) => a.startsWith('--git-dir='));
+    // Throwing here rejects the promise.
     const env = {
       PATH: '/usr/bin', LC_ALL: 'C.UTF-8', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-      GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', ...opts.env,
+      GIT_TERMINAL_PROMPT: '0', GIT_PAGER: 'cat', ...(pinned ? { GIT_DIR: requireRepo(opts.cwd) } : {}), ...opts.env,
     };
     const child = spawn(...closedFds('git', [
       '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false',
@@ -38,7 +73,9 @@ export function git(args: string[], opts: { cwd: string; input?: string; env?: R
     child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
     child.stderr.setEncoding('utf8').on('data', (d) => (err += d));
     child.on('error', reject);
-    child.on('close', (code) => code === 0 ? resolve(out) : reject(new GitError(`git ${args.find((a) => !a.startsWith('-'))} failed: ${(err || out).trim()}`, code, out)));
+    child.on('close', (code) => code === 0 ? resolve(out)
+      : reject(pinned && /not a git repository/i.test(err) ? new LostRepoError(opts.cwd)
+        : new GitError(`git ${args.find((a) => !a.startsWith('-'))} failed: ${(err || out).trim()}`, code, out)));
     child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
@@ -57,8 +94,10 @@ export const agentIdentity = (name: string, id: string): Identity =>
 
 /** The user's own git name, for things they do themselves. Only these two values are read from their config. */
 export function userIdentity(repoPath: string): Identity {
+  // With no repository of its own there, ask from "/" so no repository above it is read.
+  const cwd = ownGitDir(repoPath) ? repoPath : '/';
   const get = (key: string) => {
-    try { return execFileSync(...closedFds('git', ['config', '--get', key], { cwd: repoPath }), { cwd: repoPath, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
+    try { return execFileSync(...closedFds('git', ['config', '--get', key], { cwd }), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; }
   };
   return { name: get('user.name') || 'hello world', email: get('user.email') || 'user@hello-world.invalid' };
 }
@@ -80,6 +119,7 @@ export async function checkMergeTarget(project: Project, target: string, sourceB
     throw bad('that is not a valid branch name.');
   }
   const cwd = project.repoPath;
+  requireRepo(cwd); // the .catch below would turn a lost repository into "not a valid branch name"
   await git(['check-ref-format', '--branch', target], { cwd }).catch(() => { throw bad('that is not a valid branch name.'); });
   if (target === sourceBranch) throw bad('it is the agent\'s own branch.');
   if (target.startsWith('agents/')) throw bad('it is an agent\'s branch.');
@@ -95,8 +135,11 @@ export async function checkMergeTarget(project: Project, target: string, sourceB
 }
 
 type Tree = Pick<AgentInstance, 'worktreePath' | 'gitDir' | 'branch' | 'folderKind'>;
-const inTree = (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) =>
-  git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
+const inTree = async (t: Tree, args: string[], opts: { input?: string; env?: Record<string, string> } = {}) => {
+  const at = t.gitDir.lastIndexOf('/.git/worktrees/');
+  if (at >= 0) requireRepo(t.gitDir.slice(0, at));
+  return git([`--git-dir=${t.gitDir}`, `--work-tree=${t.worktreePath}`, ...args], { cwd: t.worktreePath, ...opts });
+};
 
 export class Workspaces {
   constructor(private root: string) {}
@@ -105,7 +148,7 @@ export class Workspaces {
   async checkRepo(repoPath: string, defaultBranch: string): Promise<string> {
     let top: string;
     try {
-      top = (await git(['rev-parse', '--show-toplevel'], { cwd: repoPath })).trim();
+      top = (await git(['rev-parse', '--show-toplevel'], { cwd: repoPath, discover: true })).trim();
     } catch {
       throw new Error(`${repoPath} is not a git repository.`);
     }
@@ -119,7 +162,7 @@ export class Workspaces {
   async inspect(folder: string): Promise<RepoInfo> {
     let path: string;
     try {
-      path = (await git(['rev-parse', '--show-toplevel'], { cwd: folder })).trim();
+      path = (await git(['rev-parse', '--show-toplevel'], { cwd: folder, discover: true })).trim();
     } catch {
       throw new Error(`${folder} is not a git repository. Run "git init" there and make a first commit.`);
     }
@@ -215,7 +258,8 @@ export class Workspaces {
     const p = path.posix.normalize(path.isAbsolute(file) ? path.relative(t.worktreePath, file) : file);
     if (p === '.' || p === '..' || p.startsWith('../')) throw new Error(`${file} is not in ${t.branch}.`);
     const ref = `refs/heads/${t.branch}`;
-    const kind = await git(['cat-file', '-t', `${ref}:${p}`], { cwd: project.repoPath }).catch(() => '');
+    requireRepo(project.repoPath);
+    const kind =await git(['cat-file', '-t', `${ref}:${p}`], { cwd: project.repoPath }).catch(() => '');
     if (kind.trim() !== 'blob') throw new Error(`There is no file ${p} committed on ${t.branch}.`);
     return git(['cat-file', 'blob', `${ref}:${p}`], { cwd: project.repoPath });
   }
@@ -417,14 +461,19 @@ export class Workspaces {
   /** Deletes one agent branch (never main, master, the default or a protected branch, and only names under agents/). Missing is fine. */
   async deleteBranch(project: Project, branch: string): Promise<boolean> {
     if (!branch.startsWith('agents/') || protectedBranches(project).includes(branch)) throw new Error(`${branch} is not an agent branch; it was not deleted.`);
-    const there = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: project.repoPath }).then(() => true, () => false);
+    requireRepo(project.repoPath);
+    const there =await git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: project.repoPath }).then(() => true, () => false);
     if (!there) return false;
     await git(['branch', '-D', '--', branch], { cwd: project.repoPath });
     return true;
   }
 
-  /** Removes the worktree and keeps the branch. Refuses to lose uncommitted work unless told to. */
+  /**
+   * Removes the worktree and keeps the branch. Refuses to lose uncommitted work unless told to. If the repository is lost, nothing on
+   * disk is touched (the work in the worktree cannot be checked), so the agent can still be removed.
+   */
   async remove(project: Project, t: Tree, opts: { discardUncommitted: boolean }): Promise<void> {
+    if (!ownGitDir(project.repoPath)) return;
     if (!opts.discardUncommitted && (await this.status(t)).trim()) {
       throw new Error('This agent has uncommitted changes. Confirm that you want to discard them.');
     }

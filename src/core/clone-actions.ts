@@ -1,5 +1,6 @@
 import type { AgentInstance } from '../shared/types';
 import { busy, clonesContext, headOf, listGroup, setCloneCount } from './clones';
+import { ownGitDir } from './workspace/git';
 
 /**
  * "Clone one more" and "delete one clone" for a clone group (see clones.ts). The logic is here; the orchestrator adds the guard
@@ -29,7 +30,9 @@ export async function removalBlockers(a: AgentInstance): Promise<string[]> {
   if (a.status === 'waiting-for-approval' || a.status === 'paused') out.push(`${a.name} is waiting for approval or paused; answer or stop it first`);
   else if (busy(a)) out.push(`${a.name} is running; stop it first`);
   try {
-    const p = await workspaces.progress(store.repoFor(headOf(a.id)), a);
+    const view = store.repoFor(headOf(a.id));
+    if (!ownGitDir(view.repoPath)) return out; // removing it then touches nothing on disk (Workspaces.remove)
+    const p = await workspaces.progress(view, a);
     if (p.ahead > 0) out.push(`${a.name} has ${p.ahead} unmerged commit${p.ahead === 1 ? '' : 's'} on ${a.branch}; merge or discard them first`);
     if (p.dirty) out.push(`${a.name} has uncommitted changes in its worktree; commit or discard them first`);
   } catch (e) {

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ProjectDeleteResult } from '../shared/api';
 import type { Store } from './store';
-import { git, slugify } from './workspace/git';
+import { git, ownGitDir, slugify } from './workspace/git';
 
 export interface ProjectDeleteDeps {
   store: Store;
@@ -143,9 +143,8 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
   // Git: forget the removed worktrees, then delete exactly this project's recorded agent branches. Never the repo folder.
   // Every repository involved is cleaned the same way: only this project's recorded agent branches, in that repository.
   for (const repo of repos.values()) {
-    const repoOk = repo.path && fs.existsSync(path.join(repo.path, '.git'));
-    if (!repoOk) {
-      if (repo.branches.size || repo.path === project.repoPath) skipped.push(`The repository folder ${repo.path} is missing or moved, so its agent branches were not deleted.`);
+    if (!ownGitDir(repo.path)) {
+      if (repo.branches.size || repo.path === project.repoPath) skipped.push(`The repository folder ${repo.path} is missing or moved, or its .git is damaged, so its agent branches were not deleted.`);
       continue;
     }
     const prefix = `agents/${slug}/`;
