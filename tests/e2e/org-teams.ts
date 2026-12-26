@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { firstTeam } from './first-team';
+import { viewMemoryJumpTest } from './view-memory';
 
 /**
  * Organization teams in the window: create, nest, move, move an agent (to a team, to floating, back), the reach selector,
@@ -68,12 +69,17 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await page.getByRole('button', { name: 'Expand orgs', exact: true }).click();
   await page.locator('.item', { hasText: 'Newcomer' }).first().waitFor();
 
+  await viewMemoryJumpTest(page, 'orgs', 'orgs', 'Newcomer', 'sample');
+
   // Create a top-level team from the Add agent/team dialog's "New team" tab: the folder comes from the picker; a plain (non-git) folder is refused.
   let d = await createTeam(() => addMenu('New team'), 'Alpha', pA);
   assert.equal(await dialog.getByLabel('Parent team').evaluate((s: any) => s.selectedOptions[0].textContent.trim()), 'Top level');
   await dialog.getByLabel('Default branch').waitFor();
   await d.getByRole('button', { name: 'Create team' }).click();
   await row('Alpha').waitFor();
+  // The new team's page opens by itself, also in a project that already has an agent.
+  await page.getByRole('heading', { name: 'Alpha', level: 2 }).waitFor();
+  assert.equal(await row('Alpha').getAttribute('aria-current'), 'true');
   await waitNested('Alpha', 'orgs', false);
   await openTeam('Alpha');
   await page.getByRole('heading', { name: 'Alpha', level: 2 }).waitFor();
@@ -207,7 +213,7 @@ export async function orgTeamsTest(page: Page, dir: string, dataDir: string, new
   await teamsList.getByText('Alpha', { exact: true }).waitFor();
   await teamsList.getByText('Beta', { exact: true }).waitFor();
   await teamsList.getByText('Delta', { exact: true }).waitFor();
-  await del.getByRole('list', { name: 'Agents to delete' }).getByText(/Newcomer.*in Alpha, 0 runs/).waitFor();
+  await del.getByRole('list', { name: 'Agents to delete' }).getByText(/Newcomer.*in Alpha, 1 run\b/).waitFor();
   const go = del.getByRole('button', { name: 'Delete team and agents' });
   assert.equal(await go.isDisabled(), true);
   await del.getByLabel(/Type the team name/).fill('alpha');
