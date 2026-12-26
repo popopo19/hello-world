@@ -926,7 +926,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>An approval agent decides other agents' permission requests for you.</p>
 <h3>Turning it on</h3>
 <ul>
-<li>In the agent's <a href="#ha-identity">Identity tab</a>, set <b>Approve other agents' requests</b> to <b>Allow</b>. It is off by default: the box shows <b>Ask me</b>, which, like <b>Never</b>, does not let the agent decide.</li>
+<li>In the agent's <a href="#ha-identity">Identity tab</a>, set <b>Approve other agents' requests</b> to <b>Allow</b>. The only choices are <b>Allow</b> and <b>Never</b>, and it shows <b>Never</b> by default. Each change of this setting is written to the audit log.</li>
 <li>Importing an agent or starter pack that has it set to <b>Allow</b> shows a warning naming those agents.</li>
 <li>In the agent's <b>Instructions</b>, write which requests it should approve.</li>
 <li>Its <b>Reach</b> decides whose requests it may decide (see <a href="#ha-calls">reach</a>).</li>
@@ -937,6 +937,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Only one approver is asked: the first that is idle, not already deciding and within budget. A busy or used-up one is skipped. The card says "&lt;name&gt; is looking at this. You can still decide now.", and all its buttons work.</li>
 <li>If no approver is free, or the request is too long (over 20,000 characters), it just waits for you.</li>
 <li>If the one asked is unsure, is stopped while deciding, gives no usable answer in time or fails, it comes to you and no other approver is tried. The card then says "&lt;name&gt; passed this to you", with its note.</li>
+<li>The approver is shown who asks and what for: the command, the merge (saying if it is a squash merge) or a summary of the action. For reordering tasks it gets every task title, and for writing a project file the file's content (these count towards the 20,000 characters).</li>
 <li>An agent's approval is for that one request only; nothing is saved.</li>
 <li>After an agent has been denied 3 times by approvers in one run, its further requests come to you.</li>
 <li>The approver pays for the work of deciding. Its task budget limits what it spends deciding for one run of the asking agent; team and project budgets apply too.</li>
@@ -959,6 +960,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>A model can be fooled by what another agent writes.</li>
 <li>It sees a command line, not what a script it runs does.</li>
 <li>For a merge, it does not see the diff.</li>
+<li>For an ordinary file write or edit, it sees the path, not the content.</li>
 </ul>
 </section>
 
