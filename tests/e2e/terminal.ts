@@ -6,11 +6,13 @@ import type { ElectronApplication, Page } from 'playwright-core';
 export async function terminalTest(app: ElectronApplication, page: Page, repo: string, shot: (name: string) => Promise<void>) {
   const toggle = page.getByRole('button', { name: 'Terminal', exact: true });
   const panel = page.getByRole('region', { name: 'Terminal' });
-  const rows = panel.locator('.xterm-rows');
+  const rows = panel.locator('.terminal-box:not(.off) .xterm-rows'); // the shown tab's
+  const tab = (n: number) => panel.getByRole('tab', { name: `Shell ${n}`, exact: true });
+  const typing = () => panel.locator('.terminal-box:not(.off) .xterm-helper-textarea:focus').waitFor({ state: 'attached' });
   const see = (text: string | RegExp) => rows.getByText(text).first().waitFor();
   const run = async (line: string) => { await page.keyboard.type(line); await page.keyboard.press('Enter'); };
   await toggle.click();
-  await panel.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+  await typing();
   await run('echo sum-$((40+2)); pwd');
   await see('sum-42');
   await see(repo);
@@ -54,15 +56,47 @@ export async function terminalTest(app: ElectronApplication, page: Page, repo: s
   assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), 'mine');
   await shot('terminal');
   // Closing keeps the session.
-  await panel.getByRole('button', { name: 'Close' }).click();
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
   await panel.waitFor({ state: 'detached' });
   await toggle.click();
   await see('linked');
-  await panel.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+  await typing();
   await run('exit');
   await panel.getByRole('button', { name: 'New shell' }).click();
-  await panel.locator('.xterm-helper-textarea:focus').waitFor({ state: 'attached' });
+  await typing();
   await run('echo fresh-$((4+4))');
   await see('fresh-8');
+  // A second tab is another shell, and switching keeps both.
+  await run('tab=first');
+  await panel.getByRole('button', { name: 'New terminal' }).click();
+  await typing();
+  await run('echo "second:${tab:-unset}:$((5+5))"; pwd');
+  await see('second:unset:10');
+  await see(repo);
+  await shot('terminal-tabs');
+  await tab(1).click();
+  await typing();
+  await see('fresh-8');
+  await run('echo "still:$tab"');
+  await see('still:first');
+  await tab(2).click();
+  await see('second:unset:10');
+  // Hiding the panel keeps both tabs, and the one that was shown.
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await panel.waitFor({ state: 'detached' });
+  await toggle.click();
+  await typing();
+  await see('second:unset:10');
+  assert.equal(await panel.getByRole('tab').count(), 2);
+  // Closing a tab ends its shell only.
+  await run('clear; echo "pid2=$$."');
+  const pid2 = Number(/pid2=(\d+)\./.exec(await rows.getByText(/pid2=\d+\./).first().innerText())![1]);
+  await panel.getByRole('button', { name: 'Close shell 2' }).click();
+  await tab(2).waitFor({ state: 'detached' });
+  await typing();
+  for (let i = 0; i < 100 && fs.existsSync(`/proc/${pid2}`); i++) await page.waitForTimeout(50);
+  assert.ok(!fs.existsSync(`/proc/${pid2}`), 'the closed tab left its shell running');
+  await run('echo "after:$tab"');
+  await see('after:first');
   await toggle.click();
 }
