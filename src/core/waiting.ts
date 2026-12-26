@@ -29,6 +29,7 @@ function capabilities(r: ApprovalRequest): string[] {
 function approvalReason(r: ApprovalRequest): WaitReason {
   switch (r.kind) {
     case 'question': return reason('question', 'Your answer', 'Waiting for your answer');
+    case 'instructions': return reason('approval', 'Approval: instructions', 'Waiting for your approval: change its instructions');
     case 'interrupt': {
       const callee = agentName(r.payload.callee, 50);
       return reason('interrupt', 'Approval: interrupt', callee ? `Waiting for your approval to interrupt ${callee}` : 'Waiting for your approval to interrupt another agent');

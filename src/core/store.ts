@@ -242,7 +242,7 @@ export class Store {
     })();
   }
 
-  // Identity: an agent's own copy of its settings. Window-only; nothing in mcp/ may call these.
+  // Identity: an agent's own copy of its settings. Changed from the window only, or by an instruction proposal the user approved.
   /** True for an agent made without a template (only for the standalone list's label). Nothing records where other agents came from. */
   isBlank(instanceId: string): boolean {
     return this.one('SELECT origin_kind FROM agent_instances WHERE id = ?', instanceId)?.origin_kind === 'blank';
@@ -850,16 +850,21 @@ export class Store {
     const id = randomUUID();
     const createdAt = Date.now();
     this.exec('INSERT INTO approval_requests (id, kind, project_id, instance_id, run_id, summary, reason, payload, created_at) VALUES (?,?,?,?,?,?,?,?,?)',
-      // The table's CHECK list predates questions (it cannot be changed in place): a question is stored as 'permission' and read back by its payload.
-      id, a.kind === 'question' ? 'permission' : a.kind, a.projectId, a.instanceId, a.runId, a.summary, a.reason, JSON.stringify(a.payload), createdAt);
+      // The table's CHECK list predates questions and instruction proposals (it cannot be changed in place): they are stored as 'permission' and read back by their payload.
+      id, a.kind === 'question' || a.kind === 'instructions' ? 'permission' : a.kind, a.projectId, a.instanceId, a.runId, a.summary, a.reason, JSON.stringify(a.payload), createdAt);
     return { ...a, id, status: 'pending', createdAt, resolvedAt: null };
   }
   resolveApproval(id: string, status: ApprovalStatus, decision: unknown): void {
     this.exec('UPDATE approval_requests SET status = ?, decision = ?, resolved_at = ? WHERE id = ?', status, JSON.stringify(decision), Date.now(), id);
   }
   listApprovals(status?: ApprovalStatus): ApprovalRequest[] {
+    const kindOf = (r: Row) => {
+      if (r.kind !== 'permission') return r.kind;
+      const payload = JSON.parse(r.payload);
+      return 'questions' in payload ? 'question' : 'after' in payload ? 'instructions' : r.kind;
+    };
     return this.all('SELECT * FROM approval_requests WHERE ? IS NULL OR status = ? ORDER BY created_at', status ?? null, status ?? null).map((r) => ({
-      id: r.id, kind: r.kind === 'permission' && 'questions' in JSON.parse(r.payload) ? 'question' : r.kind, projectId: r.project_id, instanceId: r.instance_id, runId: r.run_id, summary: r.summary,
+      id: r.id, kind: kindOf(r), projectId: r.project_id, instanceId: r.instance_id, runId: r.run_id, summary: r.summary,
       reason: r.reason, payload: JSON.parse(r.payload), status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at,
     }));
   }

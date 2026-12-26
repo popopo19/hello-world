@@ -51,10 +51,15 @@ export class AgentIdentities {
 
   /** Saves the user's edit on this agent only. Takes effect from the next run; a run in progress keeps what it started with. */
   /** Save, after the same built-in-runtime rule the window applies: a local model known to lack tool support is refused. This is the path the window's call uses. */
-  async saveChecked(agentId: string, input: unknown, supportsTools: (model: string) => Promise<boolean | null>): Promise<AgentIdentity> {
+  async saveChecked(agentId: string, input: unknown, supportsTools: (model: string) => Promise<boolean | null>, baseInstructions?: string): Promise<AgentIdentity> {
     const config = parseTemplate(input);
     if (config.runtime === 'builtin' && isLocalOllama(config.provider, this.servers()) && (await supportsTools(config.model.trim())) === false) {
       throw new Error(`The model “${config.model}” does not support tools, so the built-in runtime cannot use it.`);
+    }
+    // A form loaded before the instructions changed (an approved proposal) must not put the old ones back.
+    const now = this.get(agentId).config.systemPrompt;
+    if (baseInstructions !== undefined && now !== baseInstructions && config.systemPrompt !== now) {
+      throw new Error('The instructions changed while you were editing. Open the tab again to see them.');
     }
     return this.save(agentId, config);
   }
@@ -89,5 +94,5 @@ export class AgentIdentities {
 
 export const identitySchemas = {
   id: z.tuple([z.strictObject({ agentId: z.string().min(1) })]),
-  save: z.tuple([z.strictObject({ agentId: z.string().min(1), config: z.unknown() })]),
+  save: z.tuple([z.strictObject({ agentId: z.string().min(1), config: z.unknown(), baseInstructions: z.string().optional() })]),
 };

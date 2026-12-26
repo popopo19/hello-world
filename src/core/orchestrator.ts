@@ -7,6 +7,7 @@ import { Approver, type Judge } from './approver';
 import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
+import { InstructionProposals } from './instructions';
 import { Calls, type CloneApi } from './calls';
 import { cloneInfo, cloneOne, deleteClone, removalBlockers, type CloneInfo } from './clone-actions';
 import { initClones, headOf, listGroup, pickIdleClone, cloneName, setCloneCount, groupNames, isValidCloneCount, refuseTakenNames, busy } from './clones';
@@ -106,6 +107,7 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly settings: SettingsStore;
   readonly approvals: Approvals;
   readonly questions: Questions;
+  readonly instructions: InstructionProposals;
   readonly workspaces: Workspaces;
   readonly gate: PermissionGate;
   /** Extra read access (read-only folders and files), per agent. Only the user changes them. */
@@ -153,6 +155,7 @@ export class Orchestrator extends EventEmitter<Events> {
     this.projectFiles = new ProjectFiles(this.store, opts.dataDir);
     this.approvals = new Approvals(this.store);
     this.questions = new Questions(this.store, this.approvals);
+    this.instructions = new InstructionProposals(this.store, this.approvals);
     this.workspaces = new Workspaces(path.join(opts.dataDir, 'worktrees'));
     this.readGrants = new ReadGrants(this.store, opts.dataDir);
     this.attachments = new Attachments(this.store, opts.dataDir, this.projectFiles, this.readGrants);

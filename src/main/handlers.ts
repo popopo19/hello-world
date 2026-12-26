@@ -292,7 +292,7 @@ export function createHandlers(app: Orchestrator, opts: {
     agentIdentity: (...a) => app.identities.get(identitySchemas.id.parse(a)[0].agentId),
     agentIdentitySave: async (...a) => {
       const [r] = identitySchemas.save.parse(a);
-      const saved = await app.identities.saveChecked(r.agentId, r.config, (m) => curated.capabilities(m).then((c) => c.supportsTools));
+      const saved = await app.identities.saveChecked(r.agentId, r.config, (m) => curated.capabilities(m).then((c) => c.supportsTools), r.baseInstructions);
       app.gate.recheckPending(); // permissions may have changed: a waiting request that is now allowed no longer needs the user
       return thenChanged(saved);
     },

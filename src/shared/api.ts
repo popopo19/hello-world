@@ -118,7 +118,7 @@ export interface Api {
   /** The agent's own settings (an independent copy of what it was made from). */
   agentIdentity(req: { agentId: string }): AgentIdentity;
   /** Saves on this agent only (never the library template), after the same checks as a library agent. Applies from its next run. */
-  agentIdentitySave(req: { agentId: string; config: TemplateConfig }): AgentIdentity;
+  agentIdentitySave(req: { agentId: string; config: TemplateConfig; baseInstructions?: string }): AgentIdentity;
   /** expectedMinutes: when to say it is taking too long. */
   startRun(agentId: string, input: string, resumeRunId?: string, expectedMinutes?: number, attachmentIds?: string[]): Run;
   /** Chat attachments (window-only). Each call copies the files into a waiting area; send them with startRun's attachmentIds. They are read-only for that one message. At most 5 files of 20 MB. */
