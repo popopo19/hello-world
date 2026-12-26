@@ -24,6 +24,7 @@ export const AVAILABLE: { group: string; id: Capability; label: string; help: st
   { group: 'Project', id: 'read_project_files', label: 'Read project files', help: "List and read the files on this project's Files tab" },
   { group: 'Project', id: 'write_project_files', label: 'Write project files', help: 'Add or replace files on the Files tab (text only)' },
   { group: 'Project', id: 'update_project_doc', label: 'Edit the project doc', help: 'Every agent is given it' },
+  { group: 'Approvals', id: 'approve_requests', label: "Approve other agents' requests", help: 'Decides permission requests of agents it can reach, following its instructions. When unsure, it asks you' },
 ];
 export const MODE: Record<AccessMode, string> = { allow: 'Allow', ask: 'Ask me', deny: 'Never' };
 export const STATUS: Record<InstanceStatus, string> = {

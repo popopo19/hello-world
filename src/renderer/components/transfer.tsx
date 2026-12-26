@@ -51,6 +51,7 @@ function ImportDialog({ preview, onClose, onDone, error, setError }: {
   const [name, setName] = useState(preview.clash ? preview.suggestedName : preview.name);
   const isTeam = preview.kind === 'team';
   const n = preview.items.length;
+  const approvers = preview.items.filter((it) => it.permissions.modes.approve_requests === 'allow').map((it) => it.name);
   const commit = (action: 'import' | 'skip') => act(async () => {
     setError('');
     try { onDone(await api.importCommit({ token: preview.token, choice: { action, ...(action === 'import' ? { name: name.trim() } : {}) }, confirm: true })); }
@@ -71,6 +72,7 @@ function ImportDialog({ preview, onClose, onDone, error, setError }: {
           </li>
         ))}
       </ul>
+      {approvers.length > 0 && <p className="warn" role="alert">Warning: {approvers.join(', ')} will be able to approve other agents' requests, according to the instructions that came with this file.</p>}
       <label>{isTeam ? 'Starter pack name' : 'Agent name'}
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </label>

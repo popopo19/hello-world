@@ -12,7 +12,7 @@ const solo = (id: string, status: InstanceStatus): StandaloneAgent =>
   ({ id, name: id, templateId: 't', status, blank: false, folderKind: 'private', folderLabel: 'x', createdAt: 0, overrides: { modes: {}, commands: [] }, templatePermissions: { modes: {}, commands: [] } });
 const row = (projectId: string, day: string, costUsd: number, standalone?: true): UsageRow =>
   ({ projectId, agentId: 'a', agent: 'a', day, model: 'm', inputTokens: 1, outputTokens: 1, cachedTokens: 0, costUsd, ...(standalone ? { standalone } : {}) });
-const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, orgTeams: [], agents, clones: [], approvals: [], overdue: [] });
+const state = (projects: Project[], agents: AgentInstance[]): AppState => ({ templates: [], teams: [], projects, orgTeams: [], agents, clones: [], approvals: [], agentDecisions: [], overdue: [] });
 
 describe('home overview', () => {
   it('shows a group of clones as one row with its count, and counts every member in the project', () => {

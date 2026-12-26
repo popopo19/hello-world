@@ -102,7 +102,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(22).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(23).fill('ask'));
     await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
     await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });
@@ -569,7 +569,7 @@ try {
     await page.getByLabel('Starter pack title').fill('Fresh crew');
     assert.ok(await save().isDisabled(), 'an unnamed member blocks saving');
     await page.getByRole('group', { name: 'Member', exact: true }).getByLabel('Name', { exact: true }).fill('Newbie');
-    await page.getByRole('group', { name: 'Member Newbie', exact: true }).getByLabel('Instructions').fill('hello');
+    await page.getByRole('group', { name: 'Member Newbie', exact: true }).getByRole('textbox', { name: /^Instructions/ }).fill('hello');
     await save().click();
     await button('Delete starter pack…').waitFor();
     await page.getByRole('group', { name: 'Member Newbie', exact: true }).waitFor();
@@ -582,7 +582,7 @@ try {
     await button('Agent library').click();
     await button('+ New agent').click();
     await page.getByLabel('Name', { exact: true }).fill('Scratch');
-    await page.getByLabel('Instructions').fill('scratch prompt');
+    await page.getByRole('textbox', { name: /^Instructions/ }).fill('scratch prompt');
     await button('Create agent').click();
     await page.getByRole('heading', { name: 'Scratch', level: 2 }).waitFor();
     await button('+ New starter pack').click();
@@ -593,27 +593,27 @@ try {
     await member('Scratch').waitFor();
     await member('Scratch 2').waitFor();
     // The copy starts as the template says, and is edited on its own.
-    await member('Scratch 2').getByLabel('Instructions').waitFor();
-    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'scratch prompt');
-    await member('Scratch 2').getByLabel('Instructions').fill('second prompt');
+    await member('Scratch 2').getByRole('textbox', { name: /^Instructions/ }).waitFor();
+    assert.equal(await member('Scratch 2').getByRole('textbox', { name: /^Instructions/ }).inputValue(), 'scratch prompt');
+    await member('Scratch 2').getByRole('textbox', { name: /^Instructions/ }).fill('second prompt');
     await member('Scratch 2').getByLabel('Description').fill('the second one');
     await member('Scratch 2').getByRole('button', { name: 'Done' }).click();
     await member('Scratch').getByRole('button', { name: 'Edit' }).click();
-    await member('Scratch').getByLabel('Instructions').fill('first prompt');
+    await member('Scratch').getByRole('textbox', { name: /^Instructions/ }).fill('first prompt');
     await page.getByLabel('Starter pack title').fill('Duo');
     await button('Create starter pack').click();
     await button('Delete starter pack…').waitFor();
     // Reopened from what was stored, each member keeps its own setup.
     await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
-    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
+    assert.equal(await member('Scratch 2').getByRole('textbox', { name: /^Instructions/ }).inputValue(), 'second prompt');
     assert.equal(await member('Scratch 2').getByLabel('Description').inputValue(), 'the second one');
     await member('Scratch 2').getByRole('button', { name: 'Done' }).click();
     await member('Scratch').getByRole('button', { name: 'Edit' }).click();
-    assert.equal(await member('Scratch').getByLabel('Instructions').inputValue(), 'first prompt');
+    assert.equal(await member('Scratch').getByRole('textbox', { name: /^Instructions/ }).inputValue(), 'first prompt');
     // The library template did not change.
     await button(/^Scratch/).first().click();
     await page.getByRole('heading', { name: 'Scratch', level: 2 }).waitFor();
-    assert.equal(await page.getByLabel('Instructions').inputValue(), 'scratch prompt');
+    assert.equal(await page.getByRole('textbox', { name: /^Instructions/ }).inputValue(), 'scratch prompt');
     assert.equal(await page.getByLabel('Description').inputValue(), '');
     // Delete the library template: the team keeps both members.
     await button('Delete agent…').click();
@@ -623,7 +623,7 @@ try {
     await member('Scratch').waitFor();
     await member('Scratch 2').waitFor();
     await member('Scratch 2').getByRole('button', { name: 'Edit' }).click();
-    assert.equal(await member('Scratch 2').getByLabel('Instructions').inputValue(), 'second prompt');
+    assert.equal(await member('Scratch 2').getByRole('textbox', { name: /^Instructions/ }).inputValue(), 'second prompt');
     // And the team can still be added to a project.
     await button('New project').click();
     await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
