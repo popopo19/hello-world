@@ -826,6 +826,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Always your call the first time, even if Extra read access is Allow: you see the real path. Once approved it is remembered until you remove it.</li>
 <li>Refused: home, login folders, browser profiles, keyrings, system secret places, the app data folder, other agents' folders, secret-looking files.</li>
 <li>Inside a granted folder, <code>.git</code> and files that look like secrets are hidden.</li>
+<li>Git data is never writable through a grant, even when it is not called <code>.git</code> (a bare repository such as <code>x.git</code>, or a separate git folder). A grant of git data, or of anything inside it, is read-only. In a writable folder that contains git data, that part is read-only and the folders leading to it cannot be renamed. A repository created while the agent is already running is not covered.</li>
 <li>Mounted read-only in the sandbox. The tab warns if the agent also has network.</li>
 <li><b>Never</b> on Extra read access blocks it outright. Write access to a granted path is possible only when it was approved with write.</li>
 </ul>

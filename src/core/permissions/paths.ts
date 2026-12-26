@@ -28,6 +28,27 @@ const inside = (root: string, p: string) => {
   return rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel);
 };
 
+/** Did this file system call fail only because there is nothing there? */
+export const isNotFound = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * Is this folder git data, whatever it is called (a bare repository, a `--separate-git-dir`, a `.git`)? Judged by content, as git
+ * does: HEAD, and either `commondir` or both `objects` and `refs`. Links count. HEAD is not parsed, so a doubt means yes, and so
+ * does a folder that cannot be looked into.
+ */
+export function isGitData(dir: string): boolean {
+  const has = (name: string) => fs.statSync(path.join(dir, name), { throwIfNoEntry: false }) !== undefined;
+  try { return exists(path.join(dir, 'HEAD')) && (has('commondir') || (has('objects') && has('refs'))); } catch (e) { return !isNotFound(e); }
+}
+
+/** The git data this real location is, or is inside: a `.git` by name, or any folder that is git data by content. null if none. */
+export function gitDataAbove(real: string): string | null {
+  for (let at = real; ; at = path.dirname(at)) {
+    if (path.basename(at) === '.git' || isGitData(at)) return at;
+    if (path.dirname(at) === at) return null;
+  }
+}
+
 /**
  * The user's own project folder, which agents may be allowed to read. null if sharing it would expose
  * more than a project: the whole home folder, the app's own data, or a login.
@@ -47,9 +68,10 @@ export type FolderCheck = { ok: true; path: string } | { ok: false; reason: stri
  * May the user's own folder become a standalone agent's working folder? The agent will be able to write in it, so this
  * is at least as strict as projectFolder (home itself, or a folder holding logins, or containing the app's data, is refused),
  * and also refuses: the app's data folder (or anything inside it), ~/.config, and any folder that is, is inside or contains
- * another agent's folder. The reason says exactly what was refused.
+ * another agent's folder, and git data (see gitDataAbove; `allowGitData` is for read grants, which have their own rule). The
+ * reason says exactly what was refused.
  */
-export function checkStandaloneFolder(folder: string, o: { dataDir: string; others: { path: string; owner: string }[] }): FolderCheck {
+export function checkStandaloneFolder(folder: string, o: { dataDir: string; others: { path: string; owner: string }[]; allowGitData?: boolean }): FolderCheck {
   if (typeof folder !== 'string' || !path.isAbsolute(folder) || folder.includes('\0')) return { ok: false, reason: 'Refused: that is not a folder path.' };
   let real: string;
   try {
@@ -68,6 +90,8 @@ export function checkStandaloneFolder(folder: string, o: { dataDir: string; othe
   }
   const config = realLocation(path.join(home, '.config')) ?? path.join(home, '.config');
   if (inside(config, real)) return { ok: false, reason: `Refused: ${real} is inside ~/.config, which holds settings and credentials.` };
+  const gitData = o.allowGitData ? null : gitDataAbove(real);
+  if (gitData) return { ok: false, reason: `Refused: ${real} is ${gitData === real ? '' : 'inside '}git data (${gitData}). Writing there can change what git runs.` };
   for (const other of o.others) {
     const there = realLocation(other.path) ?? other.path;
     if (there === real) return { ok: false, reason: `Refused: ${real} is already the folder of ${other.owner}. Folders are not shared.` };
@@ -125,7 +149,7 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
   if (isGrantSecretName(nameOf)) return refuse(`Refused: ${nameOf} looks like it holds a secret (a key, a token or a password file).`);
   if (isGrantSecretName(parentOf)) return refuse(`Refused: ${real} is inside a folder named ${parentOf}, which looks like it holds secrets.`);
   if (kind === 'folder') {
-    const standalone = checkStandaloneFolder(real, { dataDir: o.dataDir, others: [] });
+    const standalone = checkStandaloneFolder(real, { dataDir: o.dataDir, others: [], allowGitData: true });
     if (!standalone.ok) return standalone;
   } else {
     const data = realLocation(o.dataDir) ?? o.dataDir;
@@ -157,6 +181,8 @@ export function checkReadGrant(target: string, o: { dataDir: string; others: { p
 
 /** Why an agent may never write at a place it could be given to read, or null. `real` must be a real location. */
 export function writeRefusal(real: string): string | null {
+  const gitData = gitDataAbove(real);
+  if (gitData) return `Refused: ${real} is ${gitData === real ? '' : 'inside '}git data (${gitData}), where files can change what git runs on this computer. It can only be read.`;
   const home = realLocation(os.homedir()) ?? os.homedir();
   const first = inside(home, real) ? path.relative(home, real).split(path.sep)[0]! : '';
   // ~/.bashrc, ~/.local/bin and the like run as the user, outside any sandbox.
@@ -192,6 +218,7 @@ export function checkPath(worktree: string, requested: string, op: 'read' | 'wri
       if (op === 'write' && !grant.write) return { ok: false, message: `Blocked: ${requested} is read-only for you. Write in your worktree (${root}).` };
       const rel = grant.kind === 'folder' ? path.relative(grant.path, real) : '';
       if (rel.split(path.sep).some(hiddenName)) return { ok: false, message: 'Blocked: git data and files that look like secrets cannot be used there.' };
+      if (op === 'write' && gitDataAbove(real)) return { ok: false, message: `Blocked: ${requested} is git data, which you can only read.` };
       return { ok: true, path: real, shared: false, extra: true, ...(grant.approved ? { approved: true } : {}) };
     }
   }

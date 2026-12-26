@@ -36,7 +36,7 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
           {base && <option value="">From template ({REACH[base.reach ?? 'team'].label})</option>}
           {(Object.keys(REACH) as Reach[]).map((r) => <option key={r} value={r}>{REACH[r].label}</option>)}
         </select>
-        <small>{REACH[shownReach].help} Calls are text only and give no file access. A call to another team still asks you first.</small>
+        <small>{REACH[shownReach].help} Calls are text only and give no file access. A call to another team follows the permission (no prompt if it is Allow or YOLO is on). A call across a standalone-project connection always asks.</small>
       </label>
       <div className="perm-search">
         <input ref={searchRef} type="search" aria-label="Search permissions" placeholder="Search permissions" value={query}
@@ -45,17 +45,24 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
         {query && <button type="button" className="ghost" aria-label="Clear permission search" onClick={() => { setQuery(''); searchRef.current?.focus(); }}>Clear</button>}
       </div>
       {q && shown.length === 0 && <p className="perm-none" role="status">No matching permissions</p>}
-      {shown.map((c, i) => [
-        c.group !== shown[i - 1]?.group && <h4 key={c.group}>{c.group}</h4>,
-        <label key={c.id} className="perm">
-          <span><b>{c.label}</b><small>{c.help}</small></span>
-          <select value={value.modes[c.id] ?? (base ? '' : 'ask')} data-mode={value.modes[c.id] ?? base?.modes[c.id] ?? 'ask'}
-            onChange={(e) => setMode(c.id, e.target.value)}>
-            {base && <option value="">From template ({MODE[base.modes[c.id] ?? 'ask']})</option>}
-            {(['allow', 'ask', 'deny'] as const).map((m) => <option key={m} value={m}>{MODE[m]}</option>)}
-          </select>
-        </label>,
-      ])}
+      {shown.map((c, i) => {
+        // Approving others' requests is Allow or Never: there is no "Ask me".
+        const noAsk = (c.id as string) === 'approve_requests';
+        const template = base?.modes[c.id];
+        const inherited: AccessMode = noAsk ? (template === 'allow' ? 'allow' : 'deny') : template ?? 'ask';
+        const options: AccessMode[] = noAsk ? ['allow', 'deny'] : ['allow', 'ask', 'deny'];
+        return [
+          c.group !== shown[i - 1]?.group && <h4 key={c.group}>{c.group}</h4>,
+          <label key={c.id} className="perm">
+            <span><b>{c.label}</b><small>{c.help}</small></span>
+            <select value={value.modes[c.id] ?? (base ? '' : inherited)} data-mode={value.modes[c.id] ?? inherited}
+              onChange={(e) => setMode(c.id, e.target.value)}>
+              {base && <option value="">From template ({MODE[inherited]})</option>}
+              {options.map((m) => <option key={m} value={m}>{MODE[m]}</option>)}
+            </select>
+          </label>,
+        ];
+      })}
       <label className="field">
         <span>{base ? 'More commands allowed without asking' : 'Commands allowed without asking'}</span>
         <textarea className="mono" rows={3} value={commands} placeholder={'npm test\nnpm run lint *'}

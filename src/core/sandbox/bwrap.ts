@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ReadRoot } from '../permissions/paths';
+import { gitDataAbove, isGitData, isNotFound, type ReadRoot } from '../permissions/paths';
 import { isGrantSecretName } from '../permissions/secrets';
 import { closedFds } from './close-fds';
 
@@ -44,16 +44,34 @@ export function toolPathArgs(paths: string[] = []): string[] {
   return [...found.flatMap((p) => ['--ro-bind', p, p]), '--setenv', 'PATH', [...bins, '/usr/bin'].join(':')];
 }
 
+/**
+ * A folder's entries, for a scan that decides what to protect. 'closed' = it cannot be both listed and entered (an agent can
+ * chmod that away and back), so nothing in it was checked. 'unknown' = any other failure, such as a path too long.
+ */
+function listFolder(dir: string): fs.Dirent[] | 'gone' | 'closed' | 'unknown' {
+  try {
+    fs.accessSync(dir, fs.constants.R_OK | fs.constants.X_OK);
+    return fs.readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if (isNotFound(e)) return 'gone';
+    return ['EACCES', 'EPERM'].includes((e as NodeJS.ErrnoException).code ?? '') ? 'closed' : 'unknown';
+  }
+}
+
 /** Entries looked at when searching a project folder for repositories inside it. The search goes level by level, so the nearest are found first. */
 const NESTED_LIMIT = 50_000;
-/** The git data of a folder and of every repository inside it (another team's, say). Links and node_modules are not followed. */
+/**
+ * The git data of a folder and of every repository inside it (another team's, say), and the folders that cannot be looked into,
+ * which may hold more. Links and node_modules are not followed.
+ */
 export function gitDataIn(root: string, limit = NESTED_LIMIT): { path: string; dir: boolean }[] {
   const found: { path: string; dir: boolean }[] = [];
   const queue = [root];
   let seen = 0;
   for (let n = 0; n < queue.length; n++) {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(queue[n]!, { withFileTypes: true }); } catch { continue; }
+    const entries = listFolder(queue[n]!);
+    if (entries === 'closed') found.push({ path: queue[n]!, dir: true });
+    if (typeof entries === 'string') continue;
     // This folder's own .git first, so it is found whatever the limit.
     const git = entries.find((e) => e.name === '.git' && (e.isDirectory() || e.isFile()));
     if (git) found.push({ path: path.join(queue[n]!, '.git'), dir: git.isDirectory() });
@@ -70,21 +88,29 @@ function projectArgs(folder?: string): string[] {
 }
 
 export const SCAN_LIMIT = 100_000;
-export interface GrantScan { hide: { path: string; dir: boolean }[]; complete: boolean }
+export interface GrantScan { hide: { path: string; dir: boolean }[]; gitData: string[]; complete: boolean }
 
 /**
- * The git data and secret-looking files (and folders) inside a granted folder, which must not be readable through the grant.
- * Links are not followed. complete = false: the folder has more than `limit` entries, so it was not fully checked.
+ * The git data and secret-looking files (and folders) inside a granted folder, which must not be readable through the grant, and
+ * (`gitData`) the folders that are git data under another name, which must not be writable through it.
+ * A folder inside that cannot be looked into is hidden too. Links are not followed. complete = false: it was not fully checked
+ * (more than `limit` entries, or the folder itself cannot be looked into).
  */
 export function hiddenInGrant(root: string, limit = SCAN_LIMIT): GrantScan {
   const hide: { path: string; dir: boolean }[] = [];
+  const gitData: string[] = [];
   const queue = [root];
   let seen = 0;
   for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
-    let entries: fs.Dirent[];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    const entries = listFolder(dir);
+    if (typeof entries === 'string') {
+      if (entries === 'unknown' || dir === root) return { hide, gitData, complete: false };
+      if (entries === 'closed') hide.push({ path: dir, dir: true });
+      continue;
+    }
+    if (entries.some((e) => e.name === 'HEAD') && isGitData(dir)) gitData.push(dir);
     for (const e of entries) {
-      if (++seen > limit) return { hide, complete: false };
+      if (++seen > limit) return { hide, gitData, complete: false };
       const full = path.join(dir, e.name);
       if (e.isSymbolicLink()) continue;
       if (e.name === '.git' || isGrantSecretName(e.name)) {
@@ -92,7 +118,7 @@ export function hiddenInGrant(root: string, limit = SCAN_LIMIT): GrantScan {
       } else if (e.isDirectory()) queue.push(full);
     }
   }
-  return { hide, complete: true };
+  return { hide, gitData, complete: true };
 }
 
 /** How long a scan result is reused. Short, because a secret added to a folder after the scan is hidden only from the next scan. */
@@ -119,18 +145,45 @@ export const forgetScans = () => scans.clear();
 /**
  * Extra access: each folder or file, read-only unless the user approved writing, at the SAME absolute path as on the host (so what the agent is told and what it
  * sees agree). In a folder, .git and secret-looking files are covered by an empty file or folder. A path that is gone is skipped, and
- * so is a folder too big to check. `roots` must be real locations that were checked just now (ReadGrants.active).
+ * so is a folder that could not be checked. `roots` must be real locations that were checked just now (ReadGrants.active).
+ * Git data is never writable: a root that is inside it is mounted read-only, and so is git data inside a writable folder. The folders
+ * leading to it (and to any hidden folder or .git) are mounted onto themselves, so they cannot be renamed and the path made again
+ * with other contents.
  */
 export function readGrantArgs(roots: ReadRoot[] = [], scanLimit?: number): string[] {
   // Outer folders first, so a folder inside another one keeps its own access.
   return [...roots].sort((a, b) => a.path.length - b.path.length).flatMap((r) => {
-    const bind = r.write ? '--bind' : '--ro-bind';
     if (!path.isAbsolute(r.path) || !fs.existsSync(r.path)) return [];
+    const write = r.write && !gitDataAbove(r.path);
+    const bind = write ? '--bind' : '--ro-bind';
     if (r.kind === 'file') return [bind, r.path, r.path];
     const scan = scanGrant(r.path, { limit: scanLimit });
     if (!scan.complete) return [];
-    return [bind, r.path, r.path, ...scan.hide.flatMap((h) => (h.dir ? ['--tmpfs', h.path] : ['--ro-bind', '/dev/null', h.path]))];
+    const mounts = scan.hide.map((h) => ({ at: h.path, args: h.dir ? ['--tmpfs', h.path] : ['--ro-bind', '/dev/null', h.path] }));
+    if (write) mounts.push(...gitDataMounts(r.path, scan));
+    // A folder before what is in it: a later mount of a parent would cover the earlier ones.
+    mounts.sort((a, b) => a.at.length - b.at.length);
+    return [bind, r.path, r.path, ...mounts.flatMap((m) => m.args)];
   });
+}
+
+/**
+ * For a writable folder: its git data read-only, and every folder between the root and git data, a .git or a hidden folder (which
+ * may hold git data) pinned in place.
+ */
+function gitDataMounts(root: string, scan: GrantScan): { at: string; args: string[] }[] {
+  const protect = new Set(scan.gitData);
+  const pins = new Set<string>();
+  for (const target of [...protect, ...scan.hide.filter((h) => h.dir || path.basename(h.path) === '.git').map((h) => h.path)]) {
+    for (let at = path.dirname(target); at.length > root.length; at = path.dirname(at)) pins.add(at);
+  }
+  // Inside git data everything is read-only already, and pinning a folder there would make it writable again.
+  const inGitData = (p: string) => [...protect].some((g) => p === g || p.startsWith(g + path.sep));
+  // -try: the scan is remembered for a few seconds, so a folder may be gone by now.
+  return [
+    ...[...pins].filter((p) => !inGitData(p)).map((p) => ({ at: p, args: ['--bind-try', p, p] })),
+    ...[...protect].filter((g) => g !== root).map((g) => ({ at: g, args: ['--ro-bind-try', g, g] })),
+  ];
 }
 
 function worktreeArgs(worktree: string, writable: boolean): string[] {

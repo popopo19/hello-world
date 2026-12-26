@@ -45,8 +45,10 @@ export class ReadGrants {
       const missing = !fs.existsSync(g.path);
       const c = missing ? null : this.check(instanceId, g.path);
       const refused = c && !c.ok ? c.reason : null;
+      // Same rule as active(): a stored write that is no longer allowed is not shown as write.
+      const write = g.write && !(c?.ok && writeRefusal(c.path));
       return {
-        path: g.path, kind: g.kind, addedAt: g.addedAt, ...(g.approved ? { approved: true } : {}), ...(g.write ? { write: true } : {}), missing, refused, tooLarge: !missing && !refused && this.tooLarge(g),
+        path: g.path, kind: g.kind, addedAt: g.addedAt, ...(g.approved ? { approved: true } : {}), ...(write ? { write: true } : {}), missing, refused, tooLarge: !missing && !refused && this.tooLarge(g),
         gitRepo: g.kind === 'folder' && !missing && fs.lstatSync(path.join(g.path, '.git'), { throwIfNoEntry: false }) !== undefined,
       };
     });
