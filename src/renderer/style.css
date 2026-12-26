@@ -23,7 +23,7 @@
   --bad-bg: light-dark(#fff1f1, #2a1214);
   --yolo: #b00020;                             /* solid red in both themes */
   --on-yolo: #ffffff;
-  --yolo-edge: light-dark(#b00020, #ff6b7d);   /* outline of the switch when on, visible on the dark pane */
+  --yolo-edge: light-dark(#b00020, #ff6b7d);   /* switch outline when on, and side bar underline; lighter in dark */
   /* Type */
   --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Inter', 'Noto Sans', 'Cantarell', sans-serif;
   --mono: ui-monospace, 'JetBrains Mono', 'Cascadia Code', 'SF Mono', 'DejaVu Sans Mono', monospace;
@@ -80,8 +80,8 @@ textarea.mono { font-family: var(--mono); }
 .frame { display: flex; flex-direction: column; height: 100%; }
 .frame > .shell { flex: 1; min-height: 0; height: auto; }
 /* A project or standalone agent in YOLO mode: a red underline on its name, or on its letter in the rail. */
-.nav[data-yolo=true] .project { text-decoration: underline 2px var(--yolo); text-underline-offset: 3px; }
-.side[data-rail=true] .nav[data-yolo=true] .letter { box-shadow: inset 0 -3px var(--yolo); }
+.nav[data-yolo=true] .project { text-decoration: underline 2px var(--yolo-edge); text-underline-offset: 3px; }
+.side[data-rail=true] .nav[data-yolo=true] .letter { box-shadow: inset 0 -3px var(--yolo-edge); }
 .yolo-line { align-items: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .yolo-switch { margin: 12px 0; --switch-on: var(--yolo); --switch-edge: var(--yolo-edge); --switch-knob-on: var(--on-yolo); }

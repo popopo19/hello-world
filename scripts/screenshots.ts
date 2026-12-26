@@ -51,6 +51,7 @@ try {
   await snap('library');
 
   await button('New project').click();
+  await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
   await button('Choose folder…').click();
   await page.getByLabel('Default branch').waitFor();
   await snap('new-project');
@@ -117,8 +118,12 @@ try {
   await sw.click();
   await snap('yolo-confirm');
   await page.getByRole('dialog').getByRole('button', { name: 'Turn on YOLO' }).click();
-  await page.getByRole('alert').filter({ hasText: 'YOLO MODE' }).waitFor();
+  await page.locator('.nav[data-yolo=true]').waitFor();
+  await snap('yolo-project');
+  await side('Dashboard').click();
+  await page.getByRole('list', { name: 'YOLO mode on' }).waitFor();
   await snap('yolo-dashboard');
+  await side('sample').click();
   await page.locator('.item', { hasText: 'Implementer' }).click();
   await snap('yolo-agent');
   await side('Settings').click(); await snap('yolo-settings');
@@ -128,15 +133,16 @@ try {
   await snap('yolo-dialog-open');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
-  // A second project in YOLO mode, in a narrow window so the bar wraps: the bar must stay solid above an open dialog.
+  // A second project in YOLO mode, then a narrow window with a dialog open.
   await button('New project').click();
+  await page.getByRole('dialog').getByRole('tab', { name: 'Existing folder' }).click();
   await button('Choose folder…').click();
   await page.getByLabel('Default branch').waitFor();
   await button('Create project').click();
   await page.getByRole('heading', { name: 'No agents yet' }).waitFor();
   await page.getByRole('switch', { name: 'YOLO mode' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Turn on YOLO' }).click();
-  await page.locator('.yolo-row').nth(1).waitFor();
+  await page.locator('.nav[data-yolo=true]').nth(1).waitFor();
   await snap('yolo-two-projects');
   await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!; w.setMinimumSize(100, 100); w.setContentSize(420, 800); });
   await page.setViewportSize({ width: 420, height: 800 }).catch(() => {});
