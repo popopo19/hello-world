@@ -51,14 +51,11 @@ export function PermissionEditor(props: { value: PermissionSet; onChange: (p: Pe
         const template = base?.modes[c.id];
         const inherited: AccessMode = noAsk ? (template === 'allow' ? 'allow' : 'deny') : template ?? 'ask';
         const options: AccessMode[] = noAsk ? ['allow', 'deny'] : ['allow', 'ask', 'deny'];
-        // A stored "ask" (e.g. from an import) is off, so show it as Never.
-        const stored = value.modes[c.id];
-        const own = noAsk && stored === 'ask' ? 'deny' : stored;
         return [
           c.group !== shown[i - 1]?.group && <h4 key={c.group}>{c.group}</h4>,
           <label key={c.id} className="perm">
             <span><b>{c.label}</b><small>{c.help}</small></span>
-            <select value={own ?? (base ? '' : inherited)} data-mode={own ?? inherited}
+            <select value={value.modes[c.id] ?? (base ? '' : inherited)} data-mode={value.modes[c.id] ?? inherited}
               onChange={(e) => setMode(c.id, e.target.value)}>
               {base && <option value="">From template ({MODE[inherited]})</option>}
               {options.map((m) => <option key={m} value={m}>{MODE[m]}</option>)}
