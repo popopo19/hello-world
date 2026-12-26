@@ -65,6 +65,30 @@ describe('the terminal shell', () => {
     expect(t.open('p1', 1, 80, 24).end).toBeGreaterThanOrEqual((last as { end: number }).end);
   });
 
+  it('refuses a 21st tab in a project', () => {
+    const { t } = make();
+    for (let tab = 1; tab <= TAB_LIMIT; tab++) t.open('p1', tab, 80, 24);
+    expect(TAB_LIMIT).toBe(20);
+    expect(() => t.open('p1', 21, 80, 24)).toThrow(/at most 20/);
+    expect(t.list('p1')).toHaveLength(20);
+  });
+
+  it('ends only the closed tab\'s shell', async () => {
+    const { t, until } = make();
+    t.open('p1', 1, 80, 24);
+    t.open('p1', 2, 80, 24);
+    t.write('p1', 1, 'echo "one $$."\n');
+    t.write('p1', 2, 'echo "two $$."\n');
+    const one = Number((await until(/one (\d+)\./))[1]);
+    const two = Number((await until(/two (\d+)\./))[1]);
+    await t.close('p1', 1);
+    await vi.waitFor(() => expect(alive(one)).toBe(false), { timeout: 5000 });
+    expect(alive(two)).toBe(true);
+    expect(t.list('p1')).toEqual([2]);
+    t.write('p1', 2, 'echo still-$((1+1))\n');
+    await until(/still-2/);
+  });
+
   it('gives no other process the app starts its terminals', async () => {
     const { t, until } = make({ p1: dir, p2: dir });
     t.open('p1', 1, 80, 24);
