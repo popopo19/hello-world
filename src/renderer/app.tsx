@@ -71,7 +71,7 @@ export function App() {
   const solo = standalone.find((a) => `solo:${a.id}` === page);
   const yolo: YoloEntry[] = [
     ...yoloProjects.map((id) => ({ kind: 'project' as const, id, name: state.projects.find((p) => p.id === id)?.name ?? 'a project' })),
-    ...yoloSolo.map((a) => ({ kind: 'standalone' as const, id: a.id, name: a.name })),
+    ...yoloSolo.map((a) => ({ kind: 'standalone' as const, id: a.id, name: standalone.find((s) => s.id === a.id)?.name ?? a.name })),
   ];
   const yoloOn = (kind: YoloEntry['kind'], id: string) => yolo.some((y) => y.kind === kind && y.id === id);
 
