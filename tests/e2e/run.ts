@@ -1437,8 +1437,10 @@ async function summaryModelTest() {
   const save = button('Save settings');
   await list.selectOption({ label: 'Other…' });
   await other.fill('unlisted-summary-model');
+  const before = await other.elementHandle();
   await save.click();
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Save settings' && b.disabled));
+  // Save is also disabled while saving, so wait for the form to be replaced by the reloaded one.
+  await page.waitForFunction((old) => !old!.isConnected, before);
   assert.equal(await other.inputValue(), 'unlisted-summary-model');
   await list.selectOption('haiku');
   await save.click();
