@@ -326,6 +326,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><a href="#ha-header">The agent header: status and usage</a></li>
 <li><a href="#ha-runs">Runs and approvals</a></li>
 <li><a href="#ha-gate">The permission gate</a></li>
+<li><a href="#ha-approver">Approval agents</a></li>
 <li><a href="#ha-yolo">YOLO mode</a></li>
 <li><a href="#ha-can">What agents can and cannot do</a></li>
 <li><a href="#ha-calls">Agent-to-agent calls and handed-off tasks</a></li>
@@ -811,8 +812,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Turned off (Never)?</b> Blocked with a message, without asking you.</li>
 <li><b>Everything needed is Allow?</b> Then the action just runs (logged as allowed). A command also runs if it is on the agent's allowed commands list.</li>
 <li><b>YOLO on?</b> If the project has YOLO mode on and everything missing is an "Ask me" item that YOLO covers, it is allowed without asking (see <a href="#ha-yolo">YOLO mode</a>).</li>
-<li><b>Otherwise ask you.</b> The agent waits for the approval card. You answer Deny, Allow once or Always allow.</li>
-<li>After you answer, the gate checks again that nothing changed meanwhile (the run still going, no new Never, the path not swapped for a link). If so, it is blocked after all.</li>
+<li><b>Otherwise ask you.</b> The agent waits for the approval card. You answer Deny, Allow once or Always allow. If an <a href="#ha-approver">approval agent</a> may decide this request, it is asked at the same time, and you can still answer first.</li>
+<li>After you or an approval agent answer, the gate checks again that nothing changed meanwhile (the run still going, no new Never, the path not swapped for a link). If so, it is blocked after all.</li>
 </ol>
 <ul>
 <li>Permissions are read fresh each time, so a change in the Identity tab takes effect in the middle of a run.</li>
@@ -920,6 +921,44 @@ ul.ha-cannot li::marker{color:var(--bad)}
 </figure>
 </section>
 
+<section id="ha-approver">
+<h2>Approval agents</h2>
+<p>An approval agent decides other agents' permission requests for you.</p>
+<h3>Turning it on</h3>
+<ul>
+<li>In the agent's <a href="#ha-identity">Identity tab</a>, set <b>Approve other agents' requests</b> to <b>Allow</b>. It is off (<b>Never</b>) by default.</li>
+<li>In the agent's <b>Instructions</b>, write which requests it should approve.</li>
+<li>Its <b>Reach</b> decides whose requests it may decide (see <a href="#ha-calls">reach</a>).</li>
+<li>Clones share the permission, like all permissions.</li>
+</ul>
+<h3>What happens to a request</h3>
+<ul>
+<li>Only one idle approver is asked. The card says "&lt;name&gt; is looking at this. You can still decide now.", and all its buttons work.</li>
+<li>It comes to you if the approver is unsure, busy or stopped, gives no answer, fails, or is over budget. The card then says "&lt;name&gt; passed this to you", with its note.</li>
+<li>An agent's approval is for that one request only; nothing is saved.</li>
+<li>After an agent has been denied 3 times by approvers in one run, its further requests come to you.</li>
+<li>The approver pays for the work of deciding.</li>
+<li>The Dashboard's Approvals card lists what agents decided under <b>Decided by agents</b> (the latest 20): who asked, what, Approved or Denied, who decided, why and when.</li>
+</ul>
+<h3>Never decided by an agent</h3>
+<ul>
+<li>Its own requests or its clones' requests.</li>
+<li>Requests from any approver.</li>
+<li><code>request_access</code>.</li>
+<li>Calls across a standalone-project connection.</li>
+<li><code>ask_user</code> questions.</li>
+<li>Budget, interrupt and conversation-limit prompts.</li>
+<li>Anything set to <b>Never</b>, or stopped by a hard rule.</li>
+</ul>
+<h3>Risks</h3>
+<ul>
+<li>An approver can let others use the network or merge into main, even if it cannot do so itself.</li>
+<li>A model can be fooled by what another agent writes.</li>
+<li>It sees a command line, not what a script it runs does.</li>
+<li>For a merge, it does not see the diff.</li>
+</ul>
+</section>
+
 <section id="ha-yolo">
 <h2>YOLO mode</h2>
 <ul>
@@ -993,7 +1032,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>Delete tasks (only you can), delete or rename project files.</li>
 <li>Change its own identity, instructions, permissions or YOLO state: no tool exists for it.</li>
 <li>Use the network without permission.</li>
-<li>Grant itself anything: an ungranted action always asks you.</li>
+<li>Grant itself anything: an ungranted action always asks you, or an <a href="#ha-approver">approval agent</a> you set up (never itself).</li>
 <li>Standalone agents also cannot use git, branches, the doc, tasks or project files. They cannot use other agents either, except those of projects you connected them to (text only, and you are asked before each call).</li>
 </ul>
 </div>
@@ -1022,7 +1061,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li><b>Siblings</b>: its own team, its sub-teams at any depth, and the teams with the same parent (for a root team: the other root teams). Only the sibling teams' own agents count, not their sub-teams. A floating agent's Siblings reach is the same as Team.</li>
 <li><b>Org</b>: any agent in the project, floating ones included.</li>
 </ul>
-<p>An agent outside the reach is not listed anywhere (tool list, teammates text); asking for it by name gets the same answer as for a name that does not exist. A call between teams is text only and gives the callee no access to the caller's files. It uses the same approval flow, depth limit and budgets as any call.</p>
+<p>An agent outside the reach is not listed anywhere (tool list, teammates text); asking for it by name gets the same answer as for a name that does not exist. A call between teams is text only and gives the callee no access to the caller's files. It uses the same approval flow, depth limit and budgets as any call: a call to another team follows the caller's permission (no prompt if it is <b>Allow</b> or YOLO is on). A call across a standalone-project connection always asks.</p>
 <p><b>Reach is not transitive-safe, by design.</b> Reach is decided by the caller only, one call at a time. If A can reach B and B can reach C, A still cannot reach C, and nothing (replies, handed-off tasks) can pass extra reach along to A. B may still use its own reach to involve C. Calls are text only and give no file access. It is your job to set each agent's reach with that in mind: an agent with a wide reach can be asked by anyone who can reach it.</p>
 <h3>What the receiving agent sees</h3>
 <ul>
@@ -1186,6 +1225,7 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>A count badge appears when something waits for you (pending approvals plus overdue runs).</li>
 <li>The card lists the waiting items; you can answer there, or open the agent.</li>
 <li>Empty: "Nothing waiting for you".</li>
+<li><b>Decided by agents</b>, a collapsed list of what <a href="#ha-approver">approval agents</a> answered. Hidden when empty.</li>
 <li>There is no separate Approvals page.</li>
 </ul>
 <h3>Running</h3>
