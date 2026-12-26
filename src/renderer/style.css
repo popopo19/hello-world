@@ -195,6 +195,13 @@ button.switch[aria-checked=true] .switch-knob { transform: translateX(16px); bac
 .approval { flex: none; margin: 0 32px 12px; padding: 16px 18px; background: var(--wait-bg); border: 1px solid var(--wait-line); border-left: 4px solid var(--wait); border-radius: var(--r-lg); }
 .approval pre { margin: 10px 0; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval p { margin-bottom: 10px; }
+.approval .review { overflow-wrap: anywhere; white-space: pre-wrap; }
+.decisions { margin-top: 12px; }
+.decisions > summary { cursor: pointer; color: var(--soft); }
+.decisions li { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.decisions code { display: block; }
+.decisions .verdict { margin-left: auto; flex: none; }
+.decisions .verdict[data-approved=false] { color: var(--bad); }
 .composer { flex: none; padding: 0 32px 24px; display: flex; flex-direction: column; gap: 10px; }
 .composer textarea { resize: none; }
 .composer .row { flex-wrap: wrap; }

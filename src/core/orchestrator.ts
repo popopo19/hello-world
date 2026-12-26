@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Approvals } from './approvals';
+import { Approver, type Judge } from './approver';
 import { Attachments } from './attachments';
 import { ATTACHED_PREFIX } from '../shared/types';
 import { Questions } from './questions';
@@ -81,6 +82,9 @@ export interface OrchestratorOptions {
   runtimes?: Record<string, RuntimeFactory>;
   apiKey?: (provider: string) => Promise<string | undefined>;
   complete?: Completer;
+  /** An approval agent's model call, and how long it may take. Tests supply their own. */
+  judge?: Judge;
+  judgeTimeoutMs?: number;
   /** Runtime and model for blank standalone agents. Defaults to DEFAULT_AGENT. */
   defaultAgent?: Pick<TemplateConfig, 'runtime' | 'provider' | 'model'>;
 }
@@ -108,6 +112,8 @@ export class Orchestrator extends EventEmitter<Events> {
   readonly readGrants: ReadGrants;
   readonly attachments: Attachments;
   readonly calls: Calls;
+  /** Lets an agent with `approve_requests` decide others' permission requests. */
+  private approver: Approver;
   /** Agent groups (a head and its clones). Replace with the real one from clones.ts; until then every agent is a group of one. */
   clones: CloneApi;
   private cloneMerge: MergePlan;
@@ -174,6 +180,8 @@ export class Orchestrator extends EventEmitter<Events> {
     const sync = (r: ApprovalRequest) => { this.syncStatus(r); this.changed(); };
     this.approvals.on('requested', sync);
     this.approvals.on('resolved', sync);
+    this.approver = new Approver(this, opts.judge ?? ((t, system, prompt, signal) => this.judge(t, system, prompt, signal)),
+      (id, u) => this.recordUsage({ instanceId: id }, u), opts.judgeTimeoutMs);
   }
 
   /** What the app keeps for one agent, outside its worktree. */
@@ -985,7 +993,8 @@ export class Orchestrator extends EventEmitter<Events> {
     const all = this.store.agentUsageSum(agentId);
     const budgetUsd = agent.templateConfig.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd ?? null;
     return {
-      run, total: latest ? { costUsd: all?.costUsd ?? null, tokens: all?.tokens ?? null } : { costUsd: 0, tokens: 0 },
+      // An approval agent has usage without ever having run.
+      run, total: all || latest ? { costUsd: all?.costUsd ?? null, tokens: all?.tokens ?? null } : { costUsd: 0, tokens: 0 },
       budgetUsd, budgetPercent: budgetUsd !== null && run?.costUsd != null ? (run.costUsd / budgetUsd) * 100 : null,
     };
   }
@@ -1151,6 +1160,7 @@ export class Orchestrator extends EventEmitter<Events> {
 
   /** Stops an agent completely, including a run it was interrupted from. */
   async cancelRun(instanceId: string): Promise<void> {
+    this.approver.stop(instanceId);
     const top = this.active.get(instanceId);
     let root = top;
     for (let e = top; e; e = e.parent) { e.abort.abort(); this.stopSegment(e); root = e; }
@@ -1356,10 +1366,11 @@ export class Orchestrator extends EventEmitter<Events> {
 
   // Money
 
-  private recordUsage(runId: string, u: Usage): void {
+  private recordUsage(of: string | { instanceId: string }, u: Usage): number {
     const p = this.settings.get().prices[u.model];
     const costUsd = u.costUsd ?? (p ? (u.inputTokens * p.input + u.outputTokens * p.output + u.cachedTokens * p.cached) / 1e6 : 0);
-    this.store.addUsage(runId, { ...u, costUsd });
+    this.store.addUsage(of, { ...u, costUsd });
+    return costUsd;
   }
 
   private remainingBudget(entry: ActiveRun): number | null {
@@ -1555,6 +1566,18 @@ export class Orchestrator extends EventEmitter<Events> {
       return { text, usage: [usage] };
     }
     return claudeComplete(prompt, this.settings.get().summaryModel, await this.opts.apiKey?.('anthropic'), this.closing);
+  }
+
+  /** An approval agent's call: its own runtime and model (not the summary model), no tools, no session. */
+  private async judge(template: AgentTemplate, system: string, prompt: string, signal: AbortSignal): ReturnType<Judge> {
+    if (template.runtime === 'claude-code') return claudeComplete(prompt, template.model, await this.opts.apiKey?.('anthropic'), signal, system);
+    const server = this.settings.get().servers.find((s) => s.id === template.provider);
+    const chat = createChat({
+      provider: template.provider, model: template.model, apiKey: await this.opts.apiKey?.(template.provider), baseUrl: server?.baseUrl, free: server?.free,
+    }, system, []);
+    chat.addUser(prompt);
+    const { text, usage } = await chat.step(signal);
+    return { text, usage: [usage] };
   }
 
   private setStatus(instanceId: string, status: AgentInstance['status']): void {

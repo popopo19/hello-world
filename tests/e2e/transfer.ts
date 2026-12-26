@@ -58,6 +58,12 @@ export async function transferTest(page: Page, dataDir: string, button: (n: stri
 
   // A team file: the dialog counts the agents and shows each one's permissions.
   const teamFile = path.join(dataDir, 'team-in.json');
+  fs.writeFileSync(teamFile, JSON.stringify({ format: 'hello-world-export', version: 1, kind: 'team', team: { name: 'Squad', members: [member('Sq One', { read_files: 'allow' }), member('Sq Two', {}), member('Sq Boss', { approve_requests: 'allow' })] } }));
+  point(teamFile);
+  await button('Import…').click();
+  const warned = page.getByRole('dialog', { name: 'Import 3 agents and starter pack Squad?' });
+  await warned.getByText(/^Warning: Sq Boss will be able to approve other agents' requests/).waitFor();
+  await warned.getByRole('button', { name: 'Skip' }).click();
   fs.writeFileSync(teamFile, JSON.stringify({ format: 'hello-world-export', version: 1, kind: 'team', team: { name: 'Squad', members: [member('Sq One', { read_files: 'allow' }), member('Sq Two', {})] } }));
   point(teamFile);
   await button('Import…').click();

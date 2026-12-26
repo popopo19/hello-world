@@ -335,7 +335,7 @@ describe('migration: branch settings per team', () => {
   it('copies each project\'s settings to its root team, and runs safely twice', () => {
     const db = new Database(':memory:');
     const at = MIGRATIONS.findIndex((m) => m.includes('ADD COLUMN repo_default_branch'));
-    expect(at).toBe(MIGRATIONS.length - 9); // is_root and the usage-snapshot, independent-copies, task-subcategory, clone and team-name migrations follow it
+    expect(at).toBe(MIGRATIONS.length - 10); // is_root and the usage-snapshot, independent-copies, task-subcategory, clone, team-name and later migrations follow it
     const phase1 = MIGRATIONS.findIndex((m) => m.includes('CREATE TABLE IF NOT EXISTS org_teams'));
     migrate(db, MIGRATIONS.slice(0, phase1));
     db.prepare(`INSERT INTO projects (id, name, slug, repo_path, default_branch, created_at, protected_branches, merge_targets) VALUES ('p1','One','one','/r1','main',1,'["rel"]','["stage"]')`).run();

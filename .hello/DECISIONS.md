@@ -721,3 +721,28 @@ Replaces, in "Read other agents' worktrees" above, the mounting of peers for Cla
 - A writable folder that contains git data stays writable, but that git data is read-only in the sandbox and refused to the file tools. The folders between the grant and any git data or `.git` are mounted onto themselves so they cannot be renamed and remade. Side effect: a `rename()` across such a folder fails with "cross-device" (`mv` copies instead).
 - Not covered: repositories created after the sandbox started, and ones that appear within the 10-second scan reuse; a `.git` that is a link; `core.hooksPath`, includes or filters pointing into a work tree; repositories inside an agent's own folder.
 - A folder the scan cannot both list and enter (an agent can `chmod` that away and back) counts as unchecked: a granted folder like that is not mounted, one inside a grant or the project folder is covered by an empty folder, and `isGitData` answers yes on any error but not-found. A path too long to read makes the whole grant unusable. The parents of every hidden folder are pinned, secret-named ones included.
+
+## Approval agent (user, 2026-12-26, Engineer 3)
+A user-approved exception to "only the user approves". Code: `src/core/approver.ts`.
+
+- **Permission `approve_requests`.** Held only when `allow`; absent, Ask and Never all mean no. Given only in the window.
+- **What it may decide.** Permission requests for a file, a command or a capability (merge and calls included). Never: access requests (lasting), calls across a standalone connection, interrupts, "too much talking", budgets, questions.
+- **Who.** The asking agent must be within the approver's Reach and must not hold the permission itself (so approvers never approve each other, directly or in a chain). Never its own or its clone group's requests. Standalone agents neither ask nor approve.
+- **One judge.** The first holder (agent or clone, in agent order) that is idle, not already judging and within budget. It passes: no second opinion. None free: the user. An approver clone group judges up to one request per clone; several approvers never vote.
+- **The request stays pending and visible** (`payload.review`: deciding, or passed with a note). The user can answer at any time, which aborts the judgement.
+- **The judgement.** One call with the approver's runtime and model, no tools or session: fixed rules, its own instructions, and the request as JSON between random markers. No project doc, memory, files or history. A request over 20,000 characters is not cut; it goes to the user.
+- **Answer.** Strict JSON `{decision: approve|deny|user, reason}`. Anything else, an error, 90 s without an answer, a used-up budget, a stopped or deleted approver, a removed permission or lost reach, or the app closing leaves it to the user. Never an approval.
+- **Effect.** Once only: a decision with `by` saves no grant and no command. Hard rules and "Never" are checked again. Audited and listed (`agentDecisions`, last 20). A denial tells the requester it was the agent, not the user, with its reason. After 3 agent denials in one run the rest of that run goes to the user.
+- **Who pays.** The approver: its usage, its team's and the project's budgets (`usage_records.instance_id`, no run, so chat and session are untouched). Its task budget limits what it spends judging one asking run (counted in memory). One call can overshoot a budget, and an aborted call may be paid to the provider but not recorded.
+- **Runtimes.** Claude Code uses Claude Code. Every other runtime calls the provider's API directly, so a Codex or Aider approver without an API key passes everything to the user.
+- **It can let others do what it cannot.** Its own permissions are not consulted: it can approve commands, writes, network use or a merge into main even where that is Never for itself. Its instructions are the only limit.
+- **Residual risks, accepted.**
+  - Prompt injection can fool a model: the command, message and reason are written by the asking agent.
+  - It sees what the prompt shows, not the effect: a command line but not what the script does, not a merge's diff, not what a file write or project file contains. Paths are as written.
+  - An exported agent or starter pack can carry the permission with instructions that approve everything. The import preview warns, naming the agents that have it set to `allow`.
+  - A denial's reason is a text channel from the approver to the requester, and needs no `ask_agent` permission. Its own instructions can leak through it.
+  - The requester can retry or reword; only denials are limited, per run.
+  - Approval requests and their text go to the approver's model provider, which may differ from the requester's.
+
+## Calls to another team (user decision)
+A call to another team follows the agent's permission (no prompt if Allow or YOLO). Only calls across a standalone-project connection always ask.

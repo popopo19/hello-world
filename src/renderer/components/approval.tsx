@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { AppState } from '../../shared/api';
 import { labeller } from '../../shared/agent-label';
-import { QUESTION_LIMITS, type AgentInstance, type AgentQuestion, type ApprovalDecision, type ApprovalRequest, type QuestionAnswer, type StandaloneAgent } from '../../shared/types';
+import { QUESTION_LIMITS, type ApprovalReview, type AgentInstance,type AgentQuestion, type ApprovalDecision, type ApprovalRequest, type QuestionAnswer, type StandaloneAgent } from '../../shared/types';
 import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
@@ -98,6 +98,7 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
   const command = newCommand(request);
   const programs = command === null ? null : request.payload.programs as string[] | null;
   const missing = (request.payload.missing as string[] | undefined) ?? [];
+  const review = request.payload.review as ApprovalReview | undefined;
   // For these the title is the summary, and what matters is the message being sent.
   const detail = request.kind === 'permission' || request.kind === 'merge' ? request.summary : request.payload.message as string | undefined;
   return (
@@ -109,6 +110,11 @@ function RequestCard({ request, agent }: { request: ApprovalRequest; agent?: Age
       {accessWanted(request) && <p className="hint">If you allow it, it is not asked again: it covers everything in that place, commands included, until you remove it in the agent's Identity tab. Secrets and git data stay hidden.</p>}
       {targetMerge(request) && <p className="hint">Always allow is not offered for merges into other branches; add the branch to the pre-approved list in the project's Project page (Branches section) instead.</p>}
       {programs && <p className="hint">Always allow means every use of {programs.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)} by {agent?.name ?? 'this agent'} runs without asking, in its sandbox.{missing.includes('network') && ' Using the network still asks each time.'}</p>}
+      {review && (
+        <p className="review" role="status">
+          {review.state === 'deciding' ? `${review.name} is looking at this. You can still decide now.` : `${review.name} passed this to you${review.note ? `: ${review.note}` : ''}`}
+        </p>
+      )}
       <div className="row">
         {w.note && <input aria-label="Note if you deny" placeholder="Note if you deny (optional)" value={note} onChange={(e) => setNote(e.target.value)} />}
         <button disabled={busy} onClick={() => answer({ approved: false, message: note.trim() || undefined })}>{w.deny}</button>

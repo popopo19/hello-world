@@ -7,6 +7,8 @@ export const CAPABILITIES = [
   'remember', 'recall', 'edit_memory',
   'update_project_doc', 'read_todos', 'read_project_files', 'write_project_files',
   'edit_todos', 'read_worktrees',
+  // Held only when access is 'allow': decides other agents' permission requests (see core/approver.ts).
+  'approve_requests',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -213,14 +215,22 @@ export interface ApprovalRequest {
   summary: string; reason: string; payload: Record<string, unknown>;
   status: ApprovalStatus; createdAt: number; resolvedAt: number | null;
 }
-/** once = this action only. always = also save it as a grant on this agent. */
+/** An agent that decides, or is deciding, another agent's permission request. */
+export interface ApproverRef { agentId: string; name: string }
+/** On a pending request as payload.review: who is deciding it, or passed it on to the user. */
+export interface ApprovalReview extends ApproverRef { state: 'deciding' | 'passed'; note?: string }
+/** A request an agent approved or denied. */
+export interface AgentDecision {
+  id: string; at: number; projectId: string; instanceId: string; summary: string; approved: boolean; by: ApproverRef & { reason: string };
+}
+/** once = this action only. always = also save it as a grant on this agent. by: set only by the app when an agent decided. */
 export type ApprovalDecision =
   /** queue is only for interrupts: deliver when the other agent is free. */
   /** addCommand: for a command, also add this to the agent's approved commands. */
   /** auto: set only by the app itself when YOLO mode released the request. The window cannot set it. */
   /** answers: only for a 'question' request, one per question. Never set by YOLO. */
-  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true; answers?: QuestionAnswer[] }
-  | { approved: false; message?: string };
+  | { approved: true; scope: 'once' | 'always' | 'queue'; addCommand?: string; auto?: true; answers?: QuestionAnswer[]; by?: ApproverRef & { reason: string } }
+  | { approved: false; message?: string; by?: ApproverRef & { reason: string } };
 
 /** What an agent reports while it works. */
 export type RuntimeEvent =

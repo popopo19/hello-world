@@ -108,7 +108,8 @@ export function StandaloneView({ agent, state, yolo, onDeleted }: { agent: Stand
 
 /** Which projects this agent and their agents may message each other in. None until the user ticks one. */
 function ProjectLinks({ agentId, projects }: { agentId: string; projects: AppState['projects'] }) {
-  const stored = useLive(`standalone-links:${agentId}`, () => api.standaloneLinks(agentId));
+  // The agent may have just been removed while this was still showing: that is not an error worth a message.
+  const stored = useLive(`standalone-links:${agentId}`, () => api.standaloneLinks(agentId).catch(() => [] as string[]));
   const [linked, setLinked] = useState<string[] | null>(null);
   useEffect(() => setLinked(stored), [stored]);
   const { act } = useAction();

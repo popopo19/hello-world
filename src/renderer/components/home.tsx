@@ -5,6 +5,7 @@ import { api } from '../client';
 import { useLive } from '../hooks';
 import { money } from '../labels';
 import { localDay, overview, type AgentUp } from '../overview';
+import { AgentDecisions } from './agent-decisions';
 import { ApprovalList } from './approval';
 import { HomeTasks } from './home-tasks';
 
@@ -83,6 +84,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
           ? <p className="hint">Nothing waiting for you</p>
           : <ApprovalList state={state} standalone={standalone}
               open={(a) => openAgent(a.projectId, a.id)} openStandalone={(a) => openStandalone(a.id)} />}
+        <AgentDecisions state={state} standalone={standalone} />
       </section>
 
       <section className="home-card" aria-labelledby="home-running">
