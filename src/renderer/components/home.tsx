@@ -8,11 +8,12 @@ import { localDay, overview, type AgentUp } from '../overview';
 import { AgentDecisions } from './agent-decisions';
 import { ApprovalList } from './approval';
 import { HomeTasks } from './home-tasks';
+import { YoloList, type YoloEntry } from './yolo';
 
 interface HomeProps {
   state: AppState;
   standalone: StandaloneAgent[];
-  yoloCount: number;
+  yolo: YoloEntry[];
   openProject: (projectId: string) => void;
   openAgent: (projectId: string, agentId: string) => void;
   openStandalone: (agentId: string) => void;
@@ -64,7 +65,7 @@ function TeamSpendLines({ projectIds, names }: { projectIds: string[]; names: Ma
 }
 
 /** The home page: what waits for you, what is running, and what has been spent. */
-export function Home({ state, standalone, yoloCount, openProject, openAgent, openStandalone, openUsage, openSettings }: HomeProps) {
+export function Home({ state, standalone, yolo, openProject, openAgent, openStandalone, openUsage, openSettings }: HomeProps) {
   const usage = useLive('usage', () => api.usage());
   const [day, setDay] = useState(() => localDay(new Date()));
   useEffect(() => { // "Today" rolls over at midnight
@@ -89,7 +90,7 @@ export function Home({ state, standalone, yoloCount, openProject, openAgent, ope
 
       <section className="home-card" aria-labelledby="home-running">
         <h2 id="home-running">Running</h2>
-        {yoloCount > 0 && <p className="hint">YOLO mode is on for {yoloCount === 1 ? '1 place' : `${yoloCount} places`}; the red bar above stays until it is turned off.</p>}
+        <YoloList entries={yolo} />
         <h3>Running projects</h3>
         {ov.runningProjects.length === 0 ? <p className="hint">No project has an agent working right now.</p> : (
           <ul className="home-list" aria-label="Running projects">

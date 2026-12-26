@@ -192,7 +192,7 @@ export interface ReadGrant {
   gitRepo: boolean;
 }
 export const MAX_READ_PATHS = 20;
-/** An agent with YOLO mode on, for the red bar. */
+/** An agent with YOLO mode on, for the side bar mark and the Dashboard list. */
 export interface YoloAgent { id: string; name: string }
 
 export type RunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
