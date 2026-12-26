@@ -6,6 +6,7 @@ import { api } from '../client';
 import { useAction } from '../hooks';
 import { AVAILABLE, shorten } from '../labels';
 import { Overdue } from './activity';
+import { InstructionsCard } from './instructions-card';
 import { NetworkReadWarning } from './read-access';
 import { asInstance } from './standalone';
 
@@ -87,6 +88,7 @@ function QuestionCard({ request, agent }: { request: ApprovalRequest; agent?: Ag
 }
 
 export function ApprovalCard({ request, agent }: { request: ApprovalRequest; agent?: AgentInstance }) {
+  if (request.kind === 'instructions') return <InstructionsCard request={request} agent={agent} />;
   return request.kind === 'question' ? <QuestionCard request={request} agent={agent} /> : <RequestCard request={request} agent={agent} />;
 }
 

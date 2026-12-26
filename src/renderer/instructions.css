@@ -1,0 +1,11 @@
+/* A proposed change to an agent's instructions. Spaces wrap (break-spaces), so nothing can be pushed out of sight sideways. */
+.instr-diff, .approval pre.instr-full { max-height: 50vh; overflow: auto; margin: 8px 0; font-family: monospace; white-space: break-spaces; overflow-wrap: anywhere; }
+.instr-diff > div { display: flex; gap: 8px; overflow: hidden; }
+.instr-no { flex: 0 0 7ch; user-select: none; }
+.instr-line { flex: 1; min-width: 0; direction: ltr; unicode-bidi: bidi-override; }
+.instr-del { background: rgb(220 60 60 / 0.16); }
+.instr-add { background: rgb(60 170 80 / 0.18); }
+.instr-same { opacity: 0.65; font-style: italic; }
+.instr-line mark { background: none; color: inherit; opacity: 0.65; font-style: italic; }
+.instr-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval.instructions details summary { cursor: pointer; }

@@ -749,3 +749,10 @@ A call to another team follows the agent's permission (no prompt if Allow or YOL
 
 ## YOLO warning (user decision 2026-12-26)
 - **YOLO warning (user, 2026-12-26): the red bar at the top of the app is removed. A project or standalone agent in YOLO mode instead has a red underline in the side bar (also said in text for screen readers), and can be turned off from the Home Dashboard.** (Standalone agents being included is the Project Manager's assumption.)
+
+## Agents proposing their own instructions (board a31ff017, 2026-12-26)
+- `propose_instructions({ instructions, reason })` only ever acts on the calling agent (and its clone group) and changes only `systemPrompt`. No permission exists for it: every call asks the user. No "Always allow", not answered by YOLO or an approval agent (`Approvals.resolve` refuses `auto`, `by` and any scope but once).
+- **What the user is shown is exactly what is saved.** The text is normalised before it is shown (CRLF to LF, then parseTemplate), the core keeps that string and saves it in the same step as the approval. Invisible and reordering characters are refused (Cc except newline and tab, Cf, Zl, Zp, Co, Cs, Cn, default-ignorable; U+FE0F only after a pictograph). Shown as plain text, nothing cut; keep it that way.
+- If the instructions differ from those the proposal was based on, nothing is saved. The Identity tab sends the instructions it was loaded with, so an old form cannot put them back.
+- Limits: 100000 characters, one pending proposal per agent, 5 per run. The audit log has lengths only.
+- Stored in approval_requests as 'permission' and read back by its payload (as questions are).

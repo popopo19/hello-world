@@ -6,5 +6,5 @@ export const AGENT_TOOLS = [
   'remember', 'recall', 'edit_memory', 'delete_memory',
   'update_project_doc', 'read_todos', 'add_todo', 'edit_todo', 'set_todo_status', 'reorder_todos',
   'list_project_files', 'read_project_file', 'write_project_file',
-  'ask_user', 'web_search', 'web_fetch',
+  'ask_user', 'propose_instructions', 'web_search', 'web_fetch',
 ];
