@@ -28,7 +28,7 @@ export class GitError extends Error {
 export class LostRepoError extends Error {
   constructor(readonly folder: string) {
     super(`${folder} is no longer a git repository (its .git is missing or damaged). hello world will not use a repository above it. ` +
-      'Restore .git, or use "Change folder…".');
+      'Restore .git (for a team, you can instead use "Change folder…").');
   }
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { userIdentity } from '../src/core/workspace/git';
 import { makeRepo, setup, sh } from './helpers';
 
-const LOST = /is no longer a git repository \(its \.git is missing or damaged\)\. hello world will not use a repository above it\. Restore \.git, or use "Change folder…"\./;
+const LOST = /is no longer a git repository \(its \.git is missing or damaged\)\. hello world will not use a repository above it\. Restore \.git \(for a team, you can instead use "Change folder…"\)\./;
 
 const damage = {
   'removed': (git: string) => fs.rmSync(git, { recursive: true }),
