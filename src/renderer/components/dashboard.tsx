@@ -500,13 +500,22 @@ function RemoveAgent({ agent, name, onClose }: { agent: AgentInstance; name: str
   const { busy, act } = useAction();
   const [uncommitted, setUncommitted] = useState<string | null>(null);
   const [info, setInfo] = useState<CloneInfoView | null | undefined>(undefined);
-  useEffect(() => { void act(async () => setUncommitted((await api.branchChanges(agent.id)).uncommitted)); }, []);
+  const [lost, setLost] = useState(false);
+  useEffect(() => { void act(async () => {
+    try { setUncommitted((await api.branchChanges(agent.id)).uncommitted); } catch (e) {
+      // With the repository lost, removing the agent touches nothing on disk, so it stays possible; the reason is still shown.
+      if (/is no longer a git repository/.test((e as Error).message)) { setUncommitted(''); setLost(true); }
+      throw e;
+    }
+  }); }, []);
   useEffect(() => { cloneApi.cloneInfo(agent.id).then(setInfo, () => setInfo(null)); }, []);
   const group = !!info?.isGroup && info.isHead;
   const blockers = group ? info!.groupBlockers : [];
   return (
     <Dialog title={group ? `Delete group ${name}?` : `Remove ${name}?`} onClose={onClose}>
-      {group
+      {lost
+        ? <p>This takes {group ? `all ${info!.groupCloneCount + 1} clones of ${agent.name}` : agent.name} out of the project. The repository is lost, so {group ? 'their working copies stay' : 'the working copy stays'} on disk and no branch is touched.</p>
+        : group
         ? <p>This deletes the whole group: all {info!.groupCloneCount + 1} clones of {agent.name}. Each clone's working copy goes and the group leaves the project. Their branches are kept.</p>
         : <p>This deletes {agent.name}'s working copy and takes it out of the project. Its branch <code>{agent.branch}</code> is kept.</p>}
       {blockers.length > 0 && <><p className="warn">This cannot go ahead yet:</p><ul>{blockers.map((b, i) => <li key={i}>{b}</li>)}</ul></>}

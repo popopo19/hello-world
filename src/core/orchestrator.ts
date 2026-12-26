@@ -39,7 +39,7 @@ import { ProjectFiles } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, checkTeamLocation, commitEmpty, folderState, initAndCommit, initEmpty, isCommitless, makeFolder, unbornBranch,type LocationRules } from './workspace/new-project';
-import { agentIdentity, git, GitError, type Identity, type RepoView, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
+import { agentIdentity, git, GitError, type Identity, ownGitDir, type RepoView, requireRepo, uniqueSlug, userIdentity, Workspaces } from './workspace/git';
 import {
   CAPABILITIES, DEFAULT_AGENT, type DocFileStatus, type OrgTeam, type OrgTeamDeletePreview, type OrgTeamUsage, type TeamSpend, type AgentInstance, type AgentUsage, type AgentTemplate, type ApprovalRequest, type FolderKind, type FolderPick, type StartedProject, type PermissionSet, type Project, type ReadGrant, type Run,
   type RuntimeEvent, type RuntimeInfo, type TemplateConfig,type StandaloneAgent, type StoredEvent, type Usage, type YoloAgent,
@@ -783,7 +783,9 @@ export class Orchestrator extends EventEmitter<Events> {
       // Never discards: any clone (head included) that is busy or holds work refuses the whole delete, whatever the flag.
       const reasons = (await Promise.all([instance, ...clones].map(removalBlockers))).flat();
       if (reasons.length) throw new Error(`The group was not deleted:\n- ${reasons.join('\n- ')}`);
-      await setCloneCount(instanceId, 1); // also refuses, removing nothing, if a clone has unmerged work
+      // With the repository lost, work cannot be checked, but removing an agent then touches nothing on disk.
+      if (ownGitDir(this.store.repoFor(instance).repoPath)) await setCloneCount(instanceId, 1); // also refuses, removing nothing, if a clone has unmerged work
+      else for (const c of [...clones].reverse()) await this.removeSingleAgent(c.id, opts);
     }
     await this.removeSingleAgent(instanceId, opts);
   }
@@ -795,7 +797,12 @@ export class Orchestrator extends EventEmitter<Events> {
     const release = this.orgTeams.use(instance.teamId);
     try {
       // The agent's own team repository (or its own, if floating): never the project's folder unless that is the team's.
-      await this.workspaces.remove(this.store.repoFor(instance), instance, opts);
+      const view = this.store.repoFor(instance);
+      await this.workspaces.remove(view, instance, opts);
+      if (!ownGitDir(view.repoPath)) {
+        this.store.audit({ instanceId, runId: null, action: 'agent removed: worktree left on disk', outcome: 'allowed',
+          detail: `${view.repoPath} is no longer a git repository, so ${instance.worktreePath} and branch ${instance.branch} were not touched.` });
+      }
       this.store.deleteInstance(instanceId);
     } finally { release(); }
     this.calls.forget(instanceId);
@@ -1187,6 +1194,8 @@ export class Orchestrator extends EventEmitter<Events> {
     if (lacking.length) {
       throw new Error(`${caps.label} cannot ask before each action, so it only runs if you allow: ${lacking.map((c) => c.replaceAll('_', ' ')).join(', ')}.`);
     }
+    // No run starts on a repository that has lost its .git: git in the worktree, or mounted for the agent, could be another's.
+    if (!instance.folderKind) requireRepo(this.store.repoFor(instance).repoPath);
     const expectedMs = o.expectedMs ?? template.expectedDurationMs;
     // Files attached to this message: the run's input names them (the window shows them); the agent is also told where they are.
     const attach = o.attachmentIds?.length ? this.attachments.check(instance.id, o.attachmentIds).map((f) => f.name) : null;

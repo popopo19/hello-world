@@ -3,12 +3,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkStandaloneFolder, realLocation, type FolderCheck } from '../permissions/paths';
 import { isGrantSecretName } from '../permissions/secrets';
-import { git, GitError, userIdentity, type Identity } from './git';
+import { git as runIn, GitError, userIdentity, type Identity } from './git';
 
 /**
  * Starting a project from a folder that is not a git repository yet (or does not exist yet). The app's own git commands
  * run with hooks and the user's git settings off (see git()). Nothing here ever deletes anything.
  */
+
+/** Everything here works on a folder the user is choosing, so git may look above it (and must, to say it is inside a repository). */
+const git = (args: string[], opts: Parameters<typeof runIn>[1]) => runIn(args, { ...opts, discover: true });
 
 /** Places that hold the running system. Never a project, and never a place to create one. */
 const SYSTEM_FOLDERS = ['/usr', '/etc', '/bin', '/sbin', '/lib', '/lib64', '/boot', '/proc', '/sys', '/dev', '/run', '/root', '/var'];
