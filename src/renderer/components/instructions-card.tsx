@@ -24,7 +24,7 @@ function Row({ row }: { row: DiffRow }) {
 
 /** An agent's proposal to change its own instructions. Everything it wrote is plain text, never Markdown or HTML, and nothing is cut. */
 export function InstructionsCard({ request, agent }: { request: ApprovalRequest; agent?: AgentInstance }) {
-  const { before, after, name, clones } = request.payload as unknown as InstructionsProposal;
+  const { before, after, name, clones, approver } =request.payload as unknown as InstructionsProposal;
   const diff = useMemo(() => diffInstructions(before, after), [before, after]);
   const [note, setNote] = useState('');
   const { busy, act } = useAction();
@@ -34,7 +34,8 @@ export function InstructionsCard({ request, agent }: { request: ApprovalRequest;
     <section className="approval instructions" aria-label="Request">
       <b>{who} is asking to change its instructions</b>
       {clones > 1 && <p>This applies to all {clones} clones of {name}.</p>}
-      <p className="instr-reason">{who} says: <q dir="auto">{request.reason}</q></p>
+      {approver && <p className="warn">{who} has "Approve other agents' requests" on: these instructions also decide what it approves.</p>}
+      <p className="instr-reason" tabIndex={0}>{who} says: <q dir="auto">{request.reason}</q></p>
       <p><strong>{lines(diff.removed)} removed, {lines(diff.added)} added.</strong> Length: {before.length} → {after.length} characters.</p>
       {diff.warnings.map((w) => <p key={w} className="warn">{w}</p>)}
       <div className="instr-diff" tabIndex={0} role="group" aria-label="Changed lines">
@@ -43,7 +44,7 @@ export function InstructionsCard({ request, agent }: { request: ApprovalRequest;
       <details><summary>Full current instructions</summary><pre className="instr-full" tabIndex={0}>{before}</pre></details>
       <details><summary>Full proposed instructions</summary><pre className="instr-full" tabIndex={0}>{after}</pre></details>
       <p className="hint">Only the instructions change. It takes effect from the next run.</p>
-      <div className="row">
+      <div className="row instr-actions">
         <input aria-label="Note if you refuse" placeholder="Note if you refuse (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
         <button disabled={busy} onClick={() => answer({ approved: false, message: note.trim() || undefined })}>Refuse</button>
         <button className="primary" disabled={busy} onClick={() => answer({ approved: true, scope: 'once' })}>Approve change</button>

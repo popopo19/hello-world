@@ -204,8 +204,8 @@ export interface Run {
 
 export type ApprovalKind = 'permission' | 'interrupt' | 'communication' | 'budget' | 'merge' | 'question' | 'instructions';
 export const INSTRUCTION_LIMITS = { chars: 100_000, reasonChars: 1000, perRun: 5 } as const;
-/** payload of an 'instructions' request. before/after are exact: after is what gets saved. name/clones: the clone group it applies to. */
-export interface InstructionsProposal { before: string; after: string; name: string; clones: number }
+/** payload of an 'instructions' request. before/after are exact: after is what gets saved. name/clones: the clone group it applies to. approver: it holds approve_requests. */
+export interface InstructionsProposal { before: string; after: string; name: string; clones: number; approver: boolean }
 /** ask_user limits. Everything an agent sends there is untrusted text. */
 export const QUESTION_LIMITS = { questions: 5, questionChars: 300, minOptions: 2, maxOptions: 6, optionChars: 80, otherChars: 2000, pendingPerAgent: 2, perRun: 20 } as const;
 /** ask_user: what an agent asks. payload.questions of a 'question' request. All text is untrusted. */

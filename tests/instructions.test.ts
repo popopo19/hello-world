@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -77,6 +78,36 @@ describe('propose_instructions', () => {
     expect(w.saved().systemPrompt).toBe('User version.');
     expect(w.results[0]).toMatchObject({ isError: true, text: expect.stringContaining('nothing was overwritten') });
     expect(w.audits(run.run.id)).toMatchObject([{ outcome: 'blocked' }]);
+  });
+
+  it('refuses a proposal when the instructions changed after the run started', async () => {
+    let edit!: () => void;
+    const w = await world(async (call) => { edit(); await propose('Agent version.')(call); });
+    edit = () => w.app.identities.save(w.agent.id, { ...w.saved(), systemPrompt: 'User version.' });
+    const run = w.app.startRun(w.agent.id, 'go');
+    await run.finished;
+    expect(w.results[0]).toMatchObject({ isError: true, text: expect.stringContaining('changed during this run') });
+    expect(w.app.approvals.list()).toEqual([]);
+    expect(w.saved().systemPrompt).toBe('User version.');
+    expect(w.audits(run.run.id)).toMatchObject([{ outcome: 'blocked' }]);
+  });
+
+  it('tells the card when the agent approves others, so the card can say the text decides that too', async () => {
+    const w = await world(propose('New.'), { permissions: perms({ approve_requests: 'allow' }) });
+    const run = w.app.startRun(w.agent.id, 'go');
+    const [r] = await w.pending();
+    const card = (request: ApprovalRequest) => renderToStaticMarkup(createElement(InstructionsCard, { request }));
+    expect(card(r!)).toContain('also decide what it approves');
+    expect(card({ ...r!, payload: { ...r!.payload, approver: false } })).not.toContain('also decide');
+    w.h.resolveApproval(r!.id, { approved: false });
+    await run.finished;
+  });
+
+  it('keeps the card\'s buttons on screen: the card and the reason scroll, the button row sticks', () => {
+    const css = readFileSync(new URL('../src/renderer/instructions.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.approval\.instructions \{[^}]*max-height:[^}]*overflow-y: auto/);
+    expect(css).toMatch(/\.instr-reason \{[^}]*max-height:[^}]*overflow-y: auto/);
+    expect(css).toMatch(/\.instr-actions \{[^}]*position: sticky/);
   });
 
   it.each([

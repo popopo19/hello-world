@@ -564,7 +564,8 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <li>It always asks, every time: there is no "Always allow", YOLO does not answer it, and an agent that approves requests cannot.</li>
 <li>The request shows how many lines are removed and added, each changed line, the agent's reason, and the full current and proposed text. Tabs, long runs of spaces, trailing spaces and blank runs are marked. Proposals with invisible or text-reordering characters are refused.</li>
 <li>Only the instructions change. For clones it applies to the whole group. Library agents and copies in other projects are untouched. It takes effect from the next run.</li>
-<li>If the instructions changed after the proposal was made, approving saves nothing and the agent is told.</li>
+<li>If the instructions changed during the agent's run, the proposal is refused. If they changed after it was made, approving saves nothing. The agent is told either way.</li>
+<li>If the agent has "Approve other agents' requests" on, the card says that this text also decides what it approves.</li>
 </ul>
 <h3>Independent of the library</h3>
 <ul>

@@ -4,7 +4,7 @@
  * See DECISIONS.md, "Agents proposing their own instructions".
  */
 import type { Approvals } from './approvals';
-import { parseTemplate } from './permissions/capabilities';
+import { access, effectivePermissions, parseTemplate } from './permissions/capabilities';
 import type { Store } from './store';
 import { INSTRUCTION_LIMITS, type AgentInstance, type InstructionsProposal } from '../shared/types';
 
@@ -49,6 +49,10 @@ export class InstructionProposals {
     });
     const refuse = (why: string) => { audit('blocked', why); return fail(`Blocked: ${why}`); };
 
+    // The agent wrote its text from the instructions this run started with; saving it over a later edit would silently undo that edit.
+    if (this.store.getTemplate(run.templateId, run.templateVersion).systemPrompt !== before) {
+      return refuse('Your instructions were changed during this run (by the user, or by an approved proposal), so your text may undo that change. Propose again in your next run, which gets the current instructions.');
+    }
     if (after.length > INSTRUCTION_LIMITS.chars) return refuse(`The instructions are longer than ${INSTRUCTION_LIMITS.chars} characters.`);
     if (!reason || reason.length > INSTRUCTION_LIMITS.reasonChars) return refuse(`Give a reason of at most ${INSTRUCTION_LIMITS.reasonChars} characters.`);
     for (const [what, text] of [['instructions', after], ['reason', reason]] as const) {
@@ -71,7 +75,9 @@ export class InstructionProposals {
       this.store.setInstanceConfig(head, { ...config, systemPrompt: after });
       return null;
     };
-    const payload: InstructionsProposal = { before, after, name: this.store.getInstance(head).name, clones: this.store.groupIds(head).length };
+    const self = this.store.getInstance(head);
+    const approver = access(effectivePermissions(self.templatePermissions, self.overrides), 'approve_requests') === 'allow';
+    const payload: InstructionsProposal = { before, after, name: self.name, clones: this.store.groupIds(head).length, approver };
     const decision = await this.approvals.request({
       kind: 'instructions', projectId: instance.projectId, instanceId: instance.id, runId,
       summary: 'change its instructions', reason, payload: { ...payload },
