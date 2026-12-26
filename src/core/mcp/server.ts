@@ -17,7 +17,8 @@ import { isGrantSecretName } from '../permissions/secrets';
 import { formatTodos, todoColumn, todoDetails, todoStatus, todoTitle } from '../todos';
 import { AGENT_READ_BYTES } from '../project-files';
 import { runCommand } from '../sandbox/bwrap';
-import { describeWebUrl, webFetch, webSearch, type WebDeps } from '../web';
+import { MAX_REQUEST_CHARS } from '../approver';
+import { describeWebUrl,webFetch, webSearch, type WebDeps } from '../web';
 import { agentIdentity, checkMergeTarget, slugify } from '../workspace/git';
 import { QUESTION_LIMITS, type AgentInstance, type Capability, type Project } from '../../shared/types';
 
@@ -253,13 +254,14 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
       const other = a.agent ? agentNamed(a, a.agent) : null;
       const source = (other ?? instance).branch;
       const whose = other ? ` (${label(other.id)}'s)` : '';
-      if (!a.target) return capability('merge', `merge ${source}${whose} into ${project.defaultBranch}`, a.reason);
+      const verb = a.squash ? 'squash merge' : 'merge';
+      if (!a.target) return capability('merge', `${verb} ${source}${whose} into ${project.defaultBranch}`, a.reason);
       // Before any prompt, whatever the permission or YOLO says. A throw becomes the tool's error.
       // The project is read fresh, so branch settings changed in the window apply in the middle of a run.
       const fresh = app.store.repoFor(instance);
       await checkMergeTarget(fresh, a.target, source);
       const preApproved = fresh.mergeTargets.includes(a.target);
-      return { ...capability('merge', `merge ${source}${whose} into ${a.target}`, a.reason),target: a.target, ...(preApproved ? { preApproved } : {}) };
+      return { ...capability('merge', `${verb} ${source}${whose} into ${a.target}`, a.reason),target: a.target, ...(preApproved ? { preApproved } : {}) };
     },
     run: async (a) => {
       const source = (a.agent ? agentNamed(a, a.agent) : instance).branch;
@@ -421,7 +423,8 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     input: { status: todoColumn, ids: z.array(z.string().min(1).max(100)).max(500) }, off: 'edit_todos',
     needs: (a) => {
       const name = columnOf(a.status);
-      return capability('edit_todos', `reorder the tasks of the column ${quoted(name)}: ${a.ids.slice(0, 10).map((i) => quoted(todoOf(i).title)).join(', ')}${a.ids.length > 10 ? `, and ${a.ids.length - 10} more` : ''}`);
+      const titles = a.ids.map((i) => quoted(todoOf(i).title));
+      return { ...capability('edit_todos', `reorder the tasks of the column ${quoted(name)}: ${titles.slice(0, 10).join(', ')}${titles.length > 10 ? `, and ${titles.length - 10} more` : ''}`), full: titles.join(', ') };
     },
     run: async (a) => { app.store.reorderTodos(project.id, a.ids, a.status, me()); app.changed(); return `Reordered the tasks of the column ${quoted(columnOf(a.status))}.`; },
   });
@@ -444,7 +447,8 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     input: { name: z.string().min(1).max(1000), content: z.string() }, off: 'write_project_files',
     needs: (a) => {
       const d = app.projectFiles.describeWrite(project.id, a.name, a.content);
-      return capability('write_project_files', `write the project file ${JSON.stringify(d.name)} (${d.size} bytes)${d.replaces ? ', which replaces an existing file' : ''}`);
+      // One character over the approver's limit is enough to leave a long file to the user, without storing all of it in the request.
+      return { ...capability('write_project_files', `write the project file ${JSON.stringify(d.name)} (${d.size} bytes)${d.replaces ? ', which replaces an existing file' : ''}`), full: a.content.slice(0, MAX_REQUEST_CHARS + 1) };
     },
     run: async (a) => {
       const r = app.projectFiles.agentWrite(project.id, { id: instance.id, name: label(instance.id) }, a.name, a.content);

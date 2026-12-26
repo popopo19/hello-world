@@ -986,7 +986,8 @@ export class Orchestrator extends EventEmitter<Events> {
     const all = this.store.agentUsageSum(agentId);
     const budgetUsd = agent.templateConfig.budget.perTaskUsd ?? this.settings.get().taskBudgetUsd ?? null;
     return {
-      run, total: latest ? { costUsd: all?.costUsd ?? null, tokens: all?.tokens ?? null } : { costUsd: 0, tokens: 0 },
+      // An approval agent has usage without ever having run.
+      run, total: all || latest ? { costUsd: all?.costUsd ?? null, tokens: all?.tokens ?? null } : { costUsd: 0, tokens: 0 },
       budgetUsd, budgetPercent: budgetUsd !== null && run?.costUsd != null ? (run.costUsd / budgetUsd) * 100 : null,
     };
   }
