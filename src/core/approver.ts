@@ -142,6 +142,8 @@ export class Approver {
       if (!pending() || this.app.store.getRun(r.runId!).status !== 'running' || !this.eligible(this.app.store.getInstance(approver.id), r)) {
         return pass('It may no longer decide this.');
       }
+      // Others may have denied while it thought.
+      if ((this.denials.get(r.runId!) ?? 0) >= MAX_DENIALS_PER_RUN) return pass('Agents have denied too many requests of this run.');
       if (answer.decision === 'deny') this.denials.set(r.runId!, (this.denials.get(r.runId!) ?? 0) + 1);
       delete r.payload.review;
       this.judging.delete(approver.id);

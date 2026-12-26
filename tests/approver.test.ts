@@ -7,7 +7,8 @@ import type { ApprovalReview, PermissionSet, Usage } from '../src/shared/types';
 import path from 'node:path';
 import fs from 'node:fs';
 import { onTestFinished } from 'vitest';
-import { FakeRuntime, makeRepo, perms, tempDir, template } from './helpers';
+import type { RuntimeContext } from '../src/core/runtime/types';
+import { FakeRuntime, makeRepo, perms, tempDir, template, withTools } from './helpers';
 
 const boss = perms({ approve_requests: 'allow' });
 const usage: Usage = { model: 'fake', inputTokens: 10, outputTokens: 5, cachedTokens: 0, costUsd: 0.5 };
@@ -21,12 +22,12 @@ function held() {
 const command: Action = { kind: 'command', command: 'make deploy', network: false, reason: 'ship it' };
 
 /** "Worker" asks; "Boss" may approve. Both stay running-free unless started. */
-async function world(judge: Judge, o: { boss?: PermissionSet; worker?: PermissionSet; timeoutMs?: number } = {}) {
+async function world(judge: Judge, o: { boss?: PermissionSet; worker?: PermissionSet; timeoutMs?: number; loop?: (app: Orchestrator) => (c: RuntimeContext) => Promise<string> } = {}) {
   const dir = tempDir();
-  const app = new Orchestrator({
+  const app: Orchestrator = new Orchestrator({
     dataDir: path.join(dir, 'data'), judge, judgeTimeoutMs: o.timeoutMs,
     complete: async () => { throw new Error('none'); },
-    runtimes: { fake: () => new FakeRuntime(async (_c, self) => { await self.stopped; return 'ok'; }) },
+    runtimes: { fake: () => new FakeRuntime(async (c, self) => { if (o.loop) return o.loop(app)(c); await self.stopped; return 'ok'; }) },
   });
   onTestFinished(() => app.shutdown());
   const project = await app.createProject('Demo', makeRepo(path.join(dir, 'repo')), 'main', 'Demo');
@@ -84,7 +85,64 @@ describe('approval agent', () => {
     await w.user(fourth);
   });
 
-  it('accepts a fenced answer', async () => {
+  it('keeps a late approval with the user once three requests of the run were denied', async () => {
+    const answers: ((d: string) => void)[] = [];
+    let holding = false;
+    const w = await world((...args) => (holding
+      ? new Promise((done) => { answers.push((d) => done({ text: JSON.stringify({ decision: d, reason: 'r' }), usage: [] })); })
+      : say('deny')(...args)));
+    for (let n = 0; n < 2; n++) expect((await w.ask()).ok).toBe(false);
+    holding = true;
+    await w.add('Deputy', boss);
+    const first = w.ask();
+    const second = w.ask({ ...command, command: 'make other' });
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]!('deny');
+    expect((await first).ok).toBe(false);
+    answers[1]!('approve');
+    expect((await w.passed()).note).toBe('Agents have denied too many requests of this run.');
+    expect(w.pending()).toHaveLength(1);
+    await w.user(second);
+  });
+
+  it('is shown all of what it approves: a whole reorder, a written file, and that a merge is a squash', async () => {
+    const judge = vi.fn(say('deny'));
+    const titles = Array.from({ length: 12 }, (_, i) => `task-${i}`);
+    let done!: () => void;
+    const finished = new Promise<void>((r) => { done = r; });
+    const w = await world(judge, {
+      loop: (app) => async (c) => {
+        const projectId = app.store.listInstances()[0]!.projectId;
+        const ids = titles.map((t) => app.store.addTodo(projectId, t, '', { id: 'u', name: 'u' }).id);
+        await withTools(c.mcpSocket, async (call) => {
+          await call('reorder_todos', { status: 'open', ids });
+          await call('write_project_file', { name: 'plan.md', content: 'the whole plan' });
+          await call('merge_branch', { squash: true, reason: 'r' });
+        });
+        done();
+        return 'ok';
+      },
+    });
+    await finished;
+    const [reorder, write, merge] = judge.mock.calls.map((c) => c[2]);
+    for (const t of titles) expect(reorder).toContain(t);
+    expect(write).toContain('the whole plan');
+    expect(merge).toContain('squash merge ');
+  });
+
+  it('audits granting and removing approve_requests in the Identity tab', async () => {
+    const w = await world(say('user'));
+    const set = (mode: 'allow' | 'deny') => {
+      const c = w.app.identities.get(w.worker.id).config;
+      w.app.identities.save(w.worker.id, { ...c, permissions: { ...c.permissions, modes: { ...c.permissions.modes, approve_requests: mode } } });
+    };
+    set('allow');
+    set('deny');
+    const actions = w.app.store.db.prepare('SELECT action FROM audit_log').all().map((r) => (r as { action: string }).action);
+    expect(actions).toEqual(expect.arrayContaining(["approve other agents' requests: ask → allow", "approve other agents' requests: allow → deny"]));
+  });
+
+  it('accepts a fenced answer',async () => {
     const w = await world(async () => ({ text: '```json\n{"decision":"approve","reason":"ok"}\n```', usage: [] }));
     expect(await w.ask()).toEqual({ ok: true });
   });
@@ -236,6 +294,7 @@ describe('approval agent', () => {
     expect(w.app.store.projectCost(w.project.id)).toBe(0.5);
     expect(w.app.store.usageRows()).toMatchObject([{ agentId: w.chief.id, costUsd: 0.5 }]);
     expect(w.app.store.listRuns(w.chief.id)).toEqual([]);
+    expect(w.app.agentUsage(w.chief.id)).toMatchObject({ run: null, total: { costUsd: 0.5, tokens: 15 } });
     const verdict = w.ask(); // the budget is used up
     await vi.waitFor(() => expect(w.pending()).toHaveLength(1));
     expect(w.review()).toBeUndefined();
