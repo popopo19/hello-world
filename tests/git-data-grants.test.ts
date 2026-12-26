@@ -105,3 +105,71 @@ describe('git data is never writable through a grant', () => {
     expect(fs.readFileSync(path.join(t.work, 'a.txt'), 'utf8')).toBe('ok\n');
   });
 });
+
+describe('folders the scan cannot look into', () => {
+  const closed: string[] = [];
+  const close = (p: string, mode: number) => { closed.push(p); fs.chmodSync(p, mode); };
+  // A failing test may have moved the folder away.
+  afterEach(() => { for (const p of closed.splice(0).reverse()) if (fs.existsSync(p)) fs.chmodSync(p, 0o755); });
+  const writable = (root: string) => [{ path: root, kind: 'folder' as const, write: true }];
+  // chmod does not stop root from listing.
+  const notRoot = process.getuid?.() !== 0;
+
+  it.runIf(notRoot).each([0o000, 0o300, 0o600])('does not mount a grant whose root has mode %s', (mode) => {
+    const t = fixture();
+    close(t.root, mode);
+    forgetScans();
+    expect(readGrantArgs(writable(t.root))).toEqual([]);
+    expect(readGrantArgs([{ path: t.root, kind: 'folder' }])).toEqual([]);
+  });
+
+  it.runIf(notRoot).each([0o000, 0o300, 0o600])('covers a subfolder with mode %s and pins its parents', (mode) => {
+    const t = fixture();
+    const srv = path.dirname(t.bare), deep = path.dirname(t.plain);
+    close(srv, mode);
+    close(t.plain, mode);
+    for (const roots of [writable(t.root), [{ path: t.root, kind: 'folder' as const }]]) {
+      const args = readGrantArgs(roots).join(' ');
+      expect(args).toContain(`--tmpfs ${srv}`);
+      expect(args).toContain(`--tmpfs ${t.plain}`);
+    }
+    expect(readGrantArgs(writable(t.root)).join(' ')).toContain(`--bind-try ${deep} ${deep}`);
+  });
+
+  it.runIf(notRoot)('covers a folder it cannot look into in the project folder', () => {
+    const t = fixture();
+    const srv = path.dirname(t.bare), worktree = path.join(t.dir, 'wt');
+    fs.mkdirSync(worktree);
+    close(srv, 0o300);
+    const args = commandSandboxArgs({ worktree, writable: true, network: false, projectFolder: t.root }, 'true').join(' ');
+    expect(args).toContain(`--tmpfs ${srv}`);
+  });
+
+  it.runIf(notRoot)('takes a folder it cannot look into for git data', () => {
+    const t = fixture();
+    close(t.bare, 0o600);
+    expect(writeRefusal(t.bare)).toMatch(/git data/);
+  });
+
+  it('pins the parents of a secret-named folder, which may hold git data', () => {
+    const t = fixture();
+    const holder = path.join(t.root, 'deep/holder');
+    fs.mkdirSync(path.join(holder, '.env.d'), { recursive: true });
+    expect(readGrantArgs(writable(t.root)).join(' ')).toContain(`--bind-try ${holder} ${holder}`);
+  });
+
+  it.runIf(canSandbox && notRoot)('keeps git data out of reach of a command that restores the mode', async () => {
+    const t = fixture();
+    const worktree = path.join(t.dir, 'wt');
+    fs.mkdirSync(worktree);
+    const srv = path.dirname(t.bare), config = path.join(t.bare, 'config');
+    const before = fs.readFileSync(config, 'utf8');
+    close(srv, 0o000);
+    forgetScans();
+    const sandbox = { worktree, writable: true, network: false, readRoots: writable(t.root) };
+    const out = await runCommand(sandbox, `chmod 755 ${srv}; (echo x >> ${config}) 2>/dev/null; mv ${srv} ${srv}2 2>/dev/null && echo MOVED; echo END`, { timeoutMs: 20_000 });
+    expect(out.output.trim()).toBe('END');
+    fs.chmodSync(srv, 0o755);
+    expect(fs.readFileSync(config, 'utf8')).toBe(before);
+  });
+});

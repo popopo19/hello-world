@@ -28,13 +28,17 @@ const inside = (root: string, p: string) => {
   return rel !== '..' && !rel.startsWith('../') && !path.isAbsolute(rel);
 };
 
+/** Did this file system call fail only because there is nothing there? */
+export const isNotFound = (e: unknown) => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
+
 /**
  * Is this folder git data, whatever it is called (a bare repository, a `--separate-git-dir`, a `.git`)? Judged by content, as git
- * does: HEAD, and either `commondir` or both `objects` and `refs`. Links count. HEAD is not parsed, so a doubt means yes.
+ * does: HEAD, and either `commondir` or both `objects` and `refs`. Links count. HEAD is not parsed, so a doubt means yes, and so
+ * does a folder that cannot be looked into.
  */
 export function isGitData(dir: string): boolean {
   const has = (name: string) => fs.statSync(path.join(dir, name), { throwIfNoEntry: false }) !== undefined;
-  try { return exists(path.join(dir, 'HEAD')) && (has('commondir') || (has('objects') && has('refs'))); } catch { return false; }
+  try { return exists(path.join(dir, 'HEAD')) && (has('commondir') || (has('objects') && has('refs'))); } catch (e) { return !isNotFound(e); }
 }
 
 /** The git data this real location is, or is inside: a `.git` by name, or any folder that is git data by content. null if none. */
