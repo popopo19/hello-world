@@ -221,6 +221,17 @@ describe('project files: rename, remove, read, traversal', () => {
     expect(w.files.list(w.pid).map((f) => f.name)).toEqual(['b.txt']);
   });
 
+  it('a removed file is gone from what agents see, whoever added it', async () => {
+    const w = await world();
+    w.files.add(w.pid, [w.make('mine.txt', 'A')]);
+    w.files.agentWrite(w.pid, { id: 'x', name: 'X' }, 'theirs.txt', 'B');
+    w.files.remove(w.pid, 'mine.txt');
+    w.files.remove(w.pid, 'theirs.txt');
+    expect(w.files.agentList(w.pid)).toBe('This project has no files.');
+    expect(() => w.files.agentRead(w.pid, 'mine.txt')).toThrow(/no file/);
+    expect(() => w.files.agentRead(w.pid, 'theirs.txt')).toThrow(/no file/);
+  });
+
   it('never resolves a path outside the folder, nor a link planted inside it', async () => {
     const w = await world();
     const outside = w.make('outside.txt', 'SECRET');
