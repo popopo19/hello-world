@@ -746,3 +746,4 @@ A user-approved exception to "only the user approves". Code: `src/core/approver.
 
 ## Calls to another team (user decision)
 A call to another team follows the agent's permission (no prompt if Allow or YOLO). Only calls across a standalone-project connection always ask.
+- **YOLO warning (user, 2026-12-26): the red bar at the top of the app is removed. A project or standalone agent in YOLO mode instead has a red underline in the side bar (also said in text for screen readers), and can be turned off from the Home Dashboard.** (Standalone agents being included is the Project Manager's assumption.)
