@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Db } from './db';
 import { parsePermissions, parseTemplate } from './permissions/capabilities';
 import type {
-  FolderKind, AgentInstance, AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
+  FolderKind, AgentDecision, AgentInstance,AgentTemplate, ApprovalRequest, Call, CallReport, DocRevision, MemoryEntry, UsageRow, ApprovalStatus, AuditEntry, InstanceStatus,
   PermissionSet, Project, ProjectFileInfo, Todo, TodoColumn, TodoStatus, Run, RunStatus, RuntimeEvent, StoredEvent, TemplateConfig, TemplateVersion, Usage,
 } from '../shared/types';
 import { MAX_TODO_COLUMNS, MAX_TODO_COLUMN_NAME } from '../shared/types';
@@ -527,9 +527,12 @@ export class Store {
   listRunEvents(runId: string): StoredEvent[] {
     return this.all('SELECT id, event FROM run_events WHERE run_id = ? ORDER BY id', runId).map((r) => ({ id: r.id, event: JSON.parse(r.event) }));
   }
-  addUsage(runId: string, u: Usage & { costUsd: number }): void {
+  /** `of`: the run that spent it, or for spend outside any run (an approval judgement) the agent itself. */
+  addUsage(of: string | { instanceId: string }, u: Usage & { costUsd: number }): void {
+    const runId = typeof of === 'string' ? of : null;
+    const instanceId = typeof of === 'string' ? null : of.instanceId;
     // Remember which team (and its ancestors) this spend belongs to now; later moves and deletes must not change it.
-    const teamId: string | null = this.one('SELECT i.team_id t FROM runs r JOIN agent_instances i ON i.id = r.instance_id WHERE r.id = ?', runId)?.t ?? null;
+    const teamId: string | null = this.one('SELECT team_id t FROM agent_instances WHERE id = COALESCE(?, (SELECT instance_id FROM runs WHERE id = ?))', instanceId, runId)?.t ?? null;
     let path: string | null = null;
     if (teamId) {
       path = ',';
@@ -539,8 +542,8 @@ export class Store {
         path += `${cur},`;
       }
     }
-    this.exec('INSERT INTO usage_records (id, run_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at, team_id, team_path) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      randomUUID(), runId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now(), teamId, path);
+    this.exec('INSERT INTO usage_records (id, run_id, instance_id, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at, team_id, team_path) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+      randomUUID(), runId, instanceId, u.model, u.inputTokens, u.outputTokens, u.cachedTokens, u.costUsd, Date.now(), teamId, path);
   }
   runUsage(runId: string): Usage[] {
     return this.all('SELECT * FROM usage_records WHERE run_id = ?', runId).map((r) => ({
@@ -558,20 +561,20 @@ export class Store {
   /** Cost and tokens from the usage records of one run, or of all of an agent's runs. null = no record at all (the runtime reported none). */
   private usageSum(by: 'run' | 'agent', id: string): { costUsd: number; tokens: number } | null {
     const r = this.one(`SELECT COUNT(*) n, COALESCE(SUM(u.cost_usd), 0) cost, COALESCE(SUM(u.input_tokens + u.output_tokens), 0) tokens
-      FROM usage_records u JOIN runs r ON r.id = u.run_id WHERE ${by === 'run' ? 'r.id' : 'r.instance_id'} = ?`, id)!;
+      FROM usage_records u LEFT JOIN runs r ON r.id = u.run_id WHERE ${by === 'run' ? 'r.id' : 'COALESCE(r.instance_id, u.instance_id)'} = ?`, id)!;
     return r.n === 0 ? null : { costUsd: r.cost, tokens: r.tokens };
   }
   runUsageSum(runId: string) { return this.usageSum('run', runId); }
   agentUsageSum(instanceId: string) { return this.usageSum('agent', instanceId); }
   projectCost(projectId: string): number {
-    return this.one(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u JOIN runs r ON r.id = u.run_id
-      JOIN agent_instances i ON i.id = r.instance_id WHERE i.project_id = ?`, projectId)!.n;
+    return this.one(`SELECT COALESCE(SUM(u.cost_usd), 0) n FROM usage_records u LEFT JOIN runs r ON r.id = u.run_id
+      JOIN agent_instances i ON i.id = COALESCE(r.instance_id, u.instance_id) WHERE i.project_id = ?`, projectId)!.n;
   }
   usageRows(): UsageRow[] {
     return this.all(`SELECT i.project_id, i.id agent_id, i.name agent, u.model, (SELECT standalone FROM projects WHERE id = i.project_id) standalone,
         date(u.created_at / 1000, 'unixepoch', 'localtime') day, SUM(u.input_tokens) input, SUM(u.output_tokens) output,
         SUM(u.cached_tokens) cached, SUM(u.cost_usd) cost
-      FROM usage_records u JOIN runs r ON r.id = u.run_id JOIN agent_instances i ON i.id = r.instance_id
+      FROM usage_records u LEFT JOIN runs r ON r.id = u.run_id JOIN agent_instances i ON i.id = COALESCE(r.instance_id, u.instance_id)
       GROUP BY i.id, u.model, day ORDER BY day DESC`).map((r) => ({
       projectId: r.project_id, agentId: r.agent_id, agent: r.agent, day: r.day, model: r.model,
       inputTokens: r.input, outputTokens: r.output, cachedTokens: r.cached, costUsd: r.cost,
@@ -858,6 +861,15 @@ export class Store {
     return this.all('SELECT * FROM approval_requests WHERE ? IS NULL OR status = ? ORDER BY created_at', status ?? null, status ?? null).map((r) => ({
       id: r.id, kind: r.kind === 'permission' && 'questions' in JSON.parse(r.payload) ? 'question' : r.kind, projectId: r.project_id, instanceId: r.instance_id, runId: r.run_id, summary: r.summary,
       reason: r.reason, payload: JSON.parse(r.payload), status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at,
+    }));
+  }
+
+  /** Requests an agent approved or denied, newest first. */
+  listAgentDecisions(limit = 20): AgentDecision[] {
+    return this.all(`SELECT * FROM approval_requests WHERE status IN ('approved','denied') AND json_extract(decision, '$.by.agentId') IS NOT NULL
+      ORDER BY resolved_at DESC, rowid DESC LIMIT ?`, limit).map((r) => ({
+      id: r.id, at: r.resolved_at, projectId: r.project_id, instanceId: r.instance_id, summary: r.summary,
+      approved: r.status === 'approved', by: JSON.parse(r.decision).by,
     }));
   }
 

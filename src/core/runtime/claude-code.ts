@@ -129,9 +129,10 @@ function spawnClaude(args: string[], o: {
 }
 
 /** One question to a model, with no tools, files or saved session. */
-export async function claudeComplete(prompt: string, model: string, apiKey?: string, signal?: AbortSignal): Promise<{ text: string; usage: Usage[] }> {
+export async function claudeComplete(prompt: string, model: string, apiKey?: string, signal?: AbortSignal, system?: string): Promise<{ text: string; usage: Usage[] }> {
   const child = spawnClaude(['-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config',
-    '--disable-slash-commands', '--no-session-persistence', '--tools', '', `--model=${model}`], { apiKey });
+    '--disable-slash-commands', '--no-session-persistence', '--tools', '', `--model=${model}`,
+    ...(system ? [`--append-system-prompt=${system}`] : [])], { apiKey });
   const kill = () => child.kill('SIGKILL');
   const timer = setTimeout(kill, 90_000);
   signal?.addEventListener('abort', kill);

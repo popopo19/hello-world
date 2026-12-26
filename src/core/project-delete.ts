@@ -81,7 +81,7 @@ export async function deleteProject(deps: ProjectDeleteDeps, projectId: string, 
   const calls = ids(`SELECT id FROM calls WHERE project_id = :p OR caller_id IN ${inst} OR callee_id IN ${inst}`);
   const groups = ids(`SELECT id FROM graph_groups WHERE instance_id IN ${inst}`);
   const steps = [
-    `DELETE FROM usage_records WHERE run_id IN ${runs} OR call_id IN ${calls}`,
+    `DELETE FROM usage_records WHERE run_id IN ${runs} OR call_id IN ${calls} OR instance_id IN ${inst}`,
     `DELETE FROM run_events WHERE run_id IN ${runs}`,
     `DELETE FROM graph_events WHERE group_id IN ${groups} OR instance_id IN ${inst}`,
     `DELETE FROM checkpoints WHERE agent_instance_id IN ${inst} OR group_id IN ${groups}`,

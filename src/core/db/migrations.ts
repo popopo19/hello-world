@@ -371,4 +371,6 @@ export const MIGRATIONS: string[] = [
   `
   CREATE TABLE standalone_links (agent_id TEXT NOT NULL, project_id TEXT NOT NULL, PRIMARY KEY (agent_id, project_id));
   `,
+  // Spend outside any run (an approval agent's judgement): the agent it belongs to. NULL = the run says whose it is.
+  `ALTER TABLE usage_records ADD COLUMN instance_id TEXT;`,
 ];

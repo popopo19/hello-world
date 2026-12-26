@@ -37,6 +37,9 @@ export class Approvals extends EventEmitter<{
     if (!this.pending.has(id)) throw new Error('This request has already been resolved.');
     // "queue" counts as approved, so it must never reach a request that does not know what it means.
     const { kind, payload } = this.pending.get(id)!.request;
+    // An agent may only ever decide a plain permission request: nothing lasting, nothing across a standalone connection.
+    const action = payload.action as { kind?: string; across?: unknown } | undefined;
+    if (decision.by && (kind !== 'permission' || action?.kind === 'access' || action?.across)) throw new Error('Only the user can answer this request.');
     // A question is answered with answers (never auto, never by YOLO) or declined; nothing else fits it.
     if (kind === 'question') {
       if (decision.approved && (decision.scope !== 'once' || decision.auto || !validAnswers(payload.questions as AgentQuestion[], decision.answers))) {
