@@ -102,7 +102,8 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(23).fill('ask'));
+    // The last one, approving others' requests, has no "Ask me": it starts at Never.
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), [...Array(22).fill('ask'), 'deny']);
     await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
     await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });
@@ -1424,7 +1425,8 @@ async function ollamaToolsTest() {
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && !b.disabled)); // the check is debounced and Save waits for it
   assert.equal(await save.isEnabled(), true);
   await save.click();
-  await button(/^Save as v/).waitFor();
+  // Save is off again once the save has landed; going on earlier would let the reload undo the next choice.
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Save as v/.test(b.textContent ?? '') && b.disabled));
   assert.equal(await list.inputValue(), 'locked-model:latest');
   // An unlisted model is kept and shown in the text box.
   await list.selectOption({ label: 'Other…' });
