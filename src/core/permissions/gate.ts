@@ -14,6 +14,7 @@ export type Action =
   /** preApproved: the user's own allow-list covers it, so "ask" passes without a prompt. "Never" still blocks. */
   /** across: a call between a standalone agent and a project agent. It asks the user every time, whatever is allowed, YOLO or not. */
   | { kind: 'capability'; capability: Capability; summary: string; reason: string; preApproved?: boolean; /** merge_branch with a target: the branch merged into */ target?: string;
+    /** The whole text where the summary shows only part of it: an approval agent is given this too. */ full?: string;
     across?: { standaloneId: string; projectId: string; caller: string; callee: string } }
   /** Asking to use a folder or file outside the sandbox. Approved once, it is remembered. */
   | { kind: 'access'; path: string; write: boolean; reason: string };
@@ -113,13 +114,22 @@ export class PermissionGate {
     // Released by YOLO, but YOLO was switched off before we got here: it is the user's call again.
     if (stale(decision)) decision = await ask();
     if (stale(decision)) return refuse({ ok: false, message: 'Blocked: waiting for the user to decide.' });
+    const by = decision.by;
     if (!decision.approved) {
+      if (by) {
+        log('denied', `denied by agent ${by.name}: ${by.reason}`);
+        return blocked(`Denied by the agent ${by.name} (not the user): ${summary}. ${by.reason}`);
+      }
       log('denied', decision.message ?? '');
       return blocked(`Denied by the user: ${summary}.${decision.message ? ` ${decision.message}` : ''}`);
     }
     // The world may have changed while we waited (revoked, cancelled, path swapped for a symlink).
     const late = stop();
     if (late && !late.ok) return refuse(late);
+    if (by) { // an agent's approval is for this one action: no grant and no command is saved, whatever its scope says
+      log('approved', `approved by agent ${by.name}: ${by.reason}`);
+      return { ok: true };
+    }
     if (decision.auto) { // released by YOLO mode: leaves no grant behind
       log('allowed', `auto-allowed (YOLO): ${missing.join(', ')}`, true);
       return { ok: true };

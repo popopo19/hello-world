@@ -141,6 +141,7 @@ export function createHandlers(app: Orchestrator, opts: {
       return {
         templates: store.listTemplates(), teams: app.teams.list(), projects, orgTeams: projects.flatMap((p) => app.listOrgTeams(p.id)),
         agents: heads.map(withWaiting), clones: clones.map(withWaiting), approvals: app.approvals.list(), overdue: app.overdueRuns(),
+        agentDecisions: store.listAgentDecisions(),
       };
     },
     createTemplate: (config) => thenChanged(store.createTemplate(parseTemplate(config))),

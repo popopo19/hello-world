@@ -5,7 +5,7 @@ import type {
   FolderKind, ReadGrant, StandaloneAgent, YoloAgent, OllamaInstallPlan, OllamaInstallState,
   OllamaImportCandidate, OllamaImportResult, OllamaImportProgress,
   OllamaRemovePlan, OllamaModelInfo, OllamaModelDetails, OllamaPullState, OllamaCuratedModel, OllamaFit,
-  MergeProposal, MergeProposalMember, MergeChange, MergePlan, MergeSkip, SkipReason,
+  MergeProposal, MergeProposalMember, MergeChange, MergePlan, MergeSkip, SkipReason, AgentDecision,
 } from './types';
 export type { MergeProposal, MergeProposalMember, MergeChange, MergePlan, MergeSkip, SkipReason };
 
@@ -23,6 +23,8 @@ export interface AppState {
   /** The organization teams of every project (to tell same-named agents apart). */
   orgTeams: OrgTeam[];
   approvals: ApprovalRequest[];
+  /** What approval agents decided, newest first, at most 20. */
+  agentDecisions: AgentDecision[];
   /** Runs taking longer than expected. */
   overdue: { runId: string; instanceId: string }[];
 }

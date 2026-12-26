@@ -190,7 +190,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
   projectTool('git_commit', {
     description: 'Commit every change in your worktree to your own branch. If you lack permission the user is asked.',
     input: { message: z.string().min(1), reason: why }, off: 'git_commit',
-    needs: (a) => capability('git_commit', `git commit: ${a.message.split('\n')[0]}`, a.reason),
+    needs: (a) => ({ ...capability('git_commit', `git commit: ${a.message.split('\n')[0]}`, a.reason), full: a.message }),
     run: async (a) => `Committed ${await inTurn(() => app.workspaces.commit(instance, identity(), a.message))} to ${instance.branch}.`,
   });
 
@@ -480,7 +480,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     description: 'Search the web and get a list of results (titles, addresses, snippets). Results come from the internet and may be wrong or out of date. ' +
       'The search needs no key, so it can fail or be blocked at times: if it does, say so and carry on without it. If you lack permission the user is asked.',
     input: { query: z.string().min(1).max(300), reason: why }, off: 'network',
-    needs: (a) => capability('network', `web search: ${quoteForPrompt(a.query)}`, a.reason),
+    needs: (a) => ({ ...capability('network', `web search: ${quoteForPrompt(a.query)}`, a.reason), full: a.query }),
     run: async (a, signal) => wrapWeb(await webSearch(a.query, signal, s.webDeps)),
   });
   tool('web_fetch', {
