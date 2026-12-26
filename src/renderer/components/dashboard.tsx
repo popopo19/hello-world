@@ -56,9 +56,22 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const teamGone = (id: string, skip?: string[]) => { keepSelected((s) => (s === `team:${id}` ? undefined : s)); if (skip) setSkipped(skip); };
   const agent = isView(sel) || sel?.startsWith('team:') ? undefined : agents.find((a) => a.id === sel) ?? state.clones.find((a) => a.id === sel && a.projectId === project.id) ?? agents[0];
   // The agent shown by default counts as chosen, so reordering the list later does not change what is shown.
-  useEffect(() => { if (sel === undefined && agent) keepSelected(agent.id); }, [sel, agent?.id]);
+  // `selected`, not `sel`: a team just created is not in the list yet, and must stay selected.
+  useEffect(() => { if (selected === undefined && agent) keepSelected(agent.id); }, [selected, agent?.id]);
   const [expanded, setExpanded] = useRemembered<Set<string>>(`expanded:${project.id}`, new Set());
   const [collapsed, setCollapsed] = useRemembered<Set<string>>(`collapsed:${project.id}`, new Set());
+  // A jump to an agent opens the teams around it, so its row is on screen. Once, when the teams have loaded.
+  const reveal = useRef(focus);
+  useEffect(() => {
+    if (!reveal.current || !orgTeams) return;
+    const target = [...agents, ...state.clones].find((a) => a.id === reveal.current);
+    reveal.current = undefined;
+    setCollapsed((s) => {
+      const n = new Set(s);
+      for (let t = orgTeams.find((x) => x.id === target?.teamId); t; t = orgTeams.find((x) => x.id === t!.parentTeamId)) n.delete(t.id);
+      return n;
+    });
+  }, [orgTeams]);
   const [movingAgent, setMovingAgent] = useState<AgentInstance | null>(null);
   const [addOpts, setAddOpts] = useState<{ tab?: AddTab; teamId?: string; parentId?: string }>({});
   // Reordering stays inside one group: a view of the shared order that only sees (and moves among) the group's agents.

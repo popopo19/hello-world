@@ -1,6 +1,41 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
 
+/**
+ * Two projects keep their own views, and a jump from Home wins over the remembered one, opening the closed team around the agent.
+ * `agent` is an idle agent of the team `team` in the project `name`; `other` is another project. Ends on `name`, the agent idle.
+ */
+export async function viewMemoryJumpTest(page: Page, name: string, team: string, agent: string, other: string) {
+  const project = (p: string) => page.locator('.side .nav', { hasText: p }).click();
+  const view = (v: string) => page.getByRole('button', { name: v, exact: true });
+  const row = page.locator('.item', { hasText: agent });
+  const activity = page.getByRole('tab', { name: 'Activity', exact: true });
+
+  await row.click();
+  await page.getByLabel(/^Task for/).fill('wait'); // keeps the agent up, so Home lists it
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await page.locator('.status', { hasText: 'Working' }).first().waitFor();
+  await page.getByRole('button', { name: `Collapse ${team}`, exact: true }).click();
+  await view('Files').click();
+
+  await project(other);
+  await view('Tasks').click();
+  await project(name);
+  assert.equal(await view('Files').getAttribute('aria-current'), 'true');
+  await page.getByRole('button', { name: `Expand ${team}`, exact: true }).waitFor(); // still closed, once the teams have loaded
+  assert.equal(await row.isVisible(), false);
+  await project(other);
+  assert.equal(await view('Tasks').getAttribute('aria-current'), 'true');
+
+  await page.locator('.side .nav', { hasText: 'Dashboard' }).click();
+  await page.getByRole('list', { name: 'Agents up' }).getByRole('button', { name: new RegExp(agent) }).click();
+  await row.waitFor();
+  assert.equal(await row.getAttribute('aria-current'), 'true');
+  assert.equal(await activity.getAttribute('aria-selected'), 'true');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await page.getByText(/^Stopped in/).waitFor();
+}
+
 /** A project looks as it was left after visiting another page. Starts and ends on the agent's Activity tab, terminal closed. */
 export async function viewMemoryTest(page: Page) {
   const side = (name: string) => page.locator('.side .nav', { hasText: name });
