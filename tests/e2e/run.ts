@@ -102,7 +102,7 @@ try {
     await button('Agent library').click();
     await button(/^Implementer/).waitFor();
     await page.locator('.perm select').first().waitFor();
-    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), Array(23).fill('ask'));
+    assert.deepEqual(await page.locator('.perm select').evaluateAll((els) => els.map((e) => (e as any).value)), [...Array(22).fill('ask'), 'deny']); // the last, approving for others, has no "Ask me"
     await page.locator('.perm', { hasText: 'Edit tasks' }).waitFor(); // its own permission, apart from Read tasks
     await page.locator('.perm', { hasText: 'Read tasks' }).waitFor();
   });
@@ -1435,8 +1435,10 @@ async function summaryModelTest() {
   const save = button('Save settings');
   await list.selectOption({ label: 'Other…' });
   await other.fill('unlisted-summary-model');
+  const before = await other.elementHandle();
   await save.click();
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent === 'Save settings' && b.disabled));
+  // Save is also disabled while saving, so wait for the form to be replaced by the reloaded one.
+  await page.waitForFunction((old) => !old!.isConnected, before);
   assert.equal(await other.inputValue(), 'unlisted-summary-model');
   await list.selectOption('haiku');
   await save.click();
@@ -1470,8 +1472,7 @@ async function standaloneIdentityTest() {
   await button('Delete agent…').click();
   dialog = page.getByRole('dialog', { name: 'Delete IdSolo?' });
   await dialog.getByRole('button', { name: 'Delete folder' }).click();
-  await side.waitFor({ state: 'detached' });
-}
+  await side.waitFor({ state: 'detached' });}
 
 /** The agent page header: status next to the name, and the agent's own cost, tokens and task-budget use on the right. */
 async function agentUsageTest() {
