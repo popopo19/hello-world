@@ -728,7 +728,7 @@ A user-approved exception to "only the user approves". Code: `src/core/approver.
 - **Residual risks, accepted.**
   - Prompt injection can fool a model: the command, message and reason are written by the asking agent.
   - It sees what the prompt shows, not the effect: a command line but not what the script does, not a merge's diff, not what a file write or project file contains. Paths are as written.
-  - An exported agent or starter pack can carry the permission with instructions that approve everything. The import preview lists it only as `approve_requests allow` among the permissions, without a warning.
+  - An exported agent or starter pack can carry the permission with instructions that approve everything. The import preview warns, naming the agents that have it set to `allow`.
   - A denial's reason is a text channel from the approver to the requester, and needs no `ask_agent` permission. Its own instructions can leak through it.
   - The requester can retry or reword; only denials are limited, per run.
   - Approval requests and their text go to the approver's model provider, which may differ from the requester's.

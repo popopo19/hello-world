@@ -926,24 +926,27 @@ ul.ha-cannot li::marker{color:var(--bad)}
 <p>An approval agent decides other agents' permission requests for you.</p>
 <h3>Turning it on</h3>
 <ul>
-<li>In the agent's <a href="#ha-identity">Identity tab</a>, set <b>Approve other agents' requests</b> to <b>Allow</b>. It is off (<b>Never</b>) by default.</li>
+<li>In the agent's <a href="#ha-identity">Identity tab</a>, set <b>Approve other agents' requests</b> to <b>Allow</b>. It is off by default: the box shows <b>Ask me</b>, which, like <b>Never</b>, does not let the agent decide.</li>
+<li>Importing an agent or starter pack that has it set to <b>Allow</b> shows a warning naming those agents.</li>
 <li>In the agent's <b>Instructions</b>, write which requests it should approve.</li>
 <li>Its <b>Reach</b> decides whose requests it may decide (see <a href="#ha-calls">reach</a>).</li>
 <li>Clones share the permission, like all permissions.</li>
 </ul>
 <h3>What happens to a request</h3>
 <ul>
-<li>Only one idle approver is asked. The card says "&lt;name&gt; is looking at this. You can still decide now.", and all its buttons work.</li>
-<li>It comes to you if the approver is unsure, busy or stopped, gives no answer, fails, or is over budget. The card then says "&lt;name&gt; passed this to you", with its note.</li>
+<li>Only one approver is asked: the first that is idle, not already deciding and within budget. A busy or used-up one is skipped. The card says "&lt;name&gt; is looking at this. You can still decide now.", and all its buttons work.</li>
+<li>If no approver is free, or the request is too long (over 20,000 characters), it just waits for you.</li>
+<li>If the one asked is unsure, is stopped while deciding, gives no usable answer in time or fails, it comes to you and no other approver is tried. The card then says "&lt;name&gt; passed this to you", with its note.</li>
 <li>An agent's approval is for that one request only; nothing is saved.</li>
 <li>After an agent has been denied 3 times by approvers in one run, its further requests come to you.</li>
-<li>The approver pays for the work of deciding.</li>
+<li>The approver pays for the work of deciding. Its task budget limits what it spends deciding for one run of the asking agent; team and project budgets apply too.</li>
 <li>The Dashboard's Approvals card lists what agents decided under <b>Decided by agents</b> (the latest 20): who asked, what, Approved or Denied, who decided, why and when.</li>
 </ul>
 <h3>Never decided by an agent</h3>
 <ul>
 <li>Its own requests or its clones' requests.</li>
 <li>Requests from any approver.</li>
+<li>Requests from standalone agents (they cannot approve either).</li>
 <li><code>request_access</code>.</li>
 <li>Calls across a standalone-project connection.</li>
 <li><code>ask_user</code> questions.</li>
