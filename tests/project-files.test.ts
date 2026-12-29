@@ -302,6 +302,7 @@ describe('project files: links', () => {
 
   it('escapes brackets and backslashes in the label', () => {
     expect(projectFileLink('[a]\\b.md')).toBe('[\\[a\\]\\\\b.md](project-file:%5Ba%5D%5Cb.md)');
+    expect(projectFileLink('a`b.md')).toBe('[a\\`b.md](project-file:a%60b.md)');
   });
 
   it('does not throw on a lone surrogate', () => {

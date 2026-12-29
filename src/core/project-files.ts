@@ -82,7 +82,7 @@ export function sanitiseFileName(raw: string): string {
  */
 export function projectFileLink(name: string): string {
   const href = encodeURIComponent(Buffer.from(name, 'utf8').toString('utf8')).replace(/[()*'!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `[${name.replace(/[\\[\]]/g, '\\$&')}](project-file:${href})`;
+  return `[${name.replace(/[\\[\]`]/g, '\\$&')}](project-file:${href})`;
 }
 
 export type AddResult ={ name: string; ok: boolean; reason?: string };
