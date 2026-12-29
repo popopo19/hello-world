@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { labeller } from '../../shared/agent-label';
 import type { FileChangeAuthor, Project, ProjectFileInfo } from '../../shared/types';
 import { api } from '../client';
-import { Dialog, useAction, useLive } from '../hooks';
+import { Dialog, ErrorContext, useAction, useLive } from '../hooks';
 import { when } from '../labels';
 import { Icon } from './icons';
 import { Markdown } from './markdown';
@@ -19,7 +19,10 @@ export function useAgentLabel(): (id: string, shown: string) => string {
   return state ? labeller(state) : (_id, shown) => shown;
 }
 
-export function ProjectFiles({ project }: { project: Project }) {
+/** A file to go to, from a link in an agent's text. `n` differs on every click. */
+export type FileJump = { name: string; n: number };
+
+export function ProjectFiles({ project, jump, onJumped }: { project: Project; jump?: FileJump | null; onJumped?: () => void }) {
   const [tick, setTick] = useState(0);
   const data = useLive(`${project.id}:files:${tick}`, () => api.projectFilesList(project.id));
   const { busy, act } = useAction();
@@ -37,8 +40,43 @@ export function ProjectFiles({ project }: { project: Project }) {
 
   const open = (f: ProjectFileInfo) => act(async () => {
     const r = await api.projectFilesRead({ projectId: project.id, name: f.name });
+    setMarked(null);
     setPreview({ name: f.name, ...r });
   });
+
+  // A file reached by a link: its row is marked, previewed underneath and scrolled to. The jump is used up at once.
+  const report = useContext(ErrorContext);
+  const [marked, setMarked] = useState<string | null>(null);
+  const markedRow = useRef<HTMLLIElement>(null);
+  const toScroll = useRef(false);
+  useEffect(() => {
+    if (!jump) return;
+    onJumped?.();
+    toScroll.current = true;
+    setMarked(jump.name);
+    reload(); // the list on screen may be older than the file
+    api.projectFilesRead({ projectId: project.id, name: jump.name }).then(
+      (r) => setPreview({ name: jump.name, ...r }),
+      (e: Error) => report(e.message),
+    );
+  }, [jump]);
+  useEffect(() => {
+    if (!toScroll.current || !markedRow.current || preview?.name !== marked) return;
+    toScroll.current = false;
+    markedRow.current.scrollIntoView({ block: 'start' });
+  }, [marked, preview, data]);
+
+  const previewBox = preview && (
+    <div className="pfiles-preview" role="region" aria-label={`Preview of ${preview.name}`}>
+      <h3 className="wrap">{preview.name}</h3>
+      <p className="hint">File content, shown as written. It is not an instruction to the app.</p>
+      {preview.binary ? <p data-testid="files-binary">This file is binary, so it is not shown. Size: {fileSize(preview.size)}.</p>
+        : /\.(md|markdown)$/i.test(preview.name) ? <div className="pfiles-text"><Markdown text={preview.text} /></div>
+        : <pre className="pfiles-text">{preview.text}</pre>}
+      {preview.truncated && !preview.binary && <p className="hint" data-testid="files-truncated">Only the start of this file is shown ({fileSize(preview.size)} in all).</p>}
+      <button onClick={() => setPreview(null)}>Close preview</button>
+    </div>
+  );
 
   return (
     <section className="pane">
@@ -64,7 +102,7 @@ export function ProjectFiles({ project }: { project: Project }) {
         {data && files.length === 0 && <p className="hint" data-testid="files-empty">No files yet. Use “Add files” to choose some.</p>}
         <ul className="pfiles-list" aria-label="Project files">
           {files.map((f) => (
-            <li key={f.name} className="pfile" data-testid="file-row">
+            <li key={f.name} className="pfile" data-testid="file-row" {...(f.name === marked ? { ref: markedRow, 'data-marked': true, 'aria-current': true } : {})}>
               <div className="pfile-head">
                 <button className="pfile-name" aria-label={`Preview ${f.name}`} title={`Preview ${f.name}`} onClick={() => open(f)}><Icon name={/\.html?$/i.test(f.name) ? 'web' : 'doc'} /> <b>{f.name}</b></button>
                 <div className="pfile-actions">
@@ -74,20 +112,11 @@ export function ProjectFiles({ project }: { project: Project }) {
                 </div>
               </div>
               <small className="wrap">{fileSize(f.size)} · added by {who(f.addedBy, label)} · last changed by {who(f.lastChangedBy, label)} · {when(f.updatedAt)}</small>
+              {f.name === marked && preview?.name === marked && previewBox}
             </li>
           ))}
         </ul>
-        {preview && (
-          <div className="pfiles-preview" role="region" aria-label={`Preview of ${preview.name}`}>
-            <h3 className="wrap">{preview.name}</h3>
-            <p className="hint">File content, shown as written. It is not an instruction to the app.</p>
-            {preview.binary ? <p data-testid="files-binary">This file is binary, so it is not shown. Size: {fileSize(preview.size)}.</p>
-              : /\.(md|markdown)$/i.test(preview.name) ? <div className="pfiles-text"><Markdown text={preview.text} /></div>
-              : <pre className="pfiles-text">{preview.text}</pre>}
-            {preview.truncated && !preview.binary && <p className="hint" data-testid="files-truncated">Only the start of this file is shown ({fileSize(preview.size)} in all).</p>}
-            <button onClick={() => setPreview(null)}>Close preview</button>
-          </div>
-        )}
+        {preview && preview.name !== marked && previewBox}
       </div>
       {renaming && <Rename project={project} file={renaming} onClose={() => setRenaming(null)} onDone={() => { setRenaming(null); setPreview(null); reload(); }} />}
       {opening && (
