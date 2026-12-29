@@ -14,6 +14,7 @@ import { projectDeleteTest } from './project-delete';
 import { orgTeamsTest } from './org-teams';
 import { terminalTest } from './terminal';
 import { viewMemoryTest } from './view-memory';
+import { fileLinksTest } from './file-links';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hello-world-e2e-'));
 const repo = path.join(dir, 'sample');
@@ -48,7 +49,7 @@ const filesDir = path.join(dir, 'files-src');
 fs.mkdirSync(filesDir);
 const longName = 'L'.repeat(90) + '.txt';
 fs.writeFileSync(path.join(filesDir, 'good.txt'), 'plain <b>text</b>\n');
-fs.writeFileSync(path.join(filesDir, 'notes.md'), '# Heading\n\nSome **bold** <b>raw</b> ![x](http://example.invalid/x.png)\n');
+fs.writeFileSync(path.join(filesDir, 'notes.md'), '# Heading\n\nSome **bold** <b>raw</b> ![x](http://example.invalid/x.png)\n\n[other](project-file:bin.dat)\n');
 fs.writeFileSync(path.join(filesDir, longName), 'long\n');
 fs.writeFileSync(path.join(filesDir, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
 fs.writeFileSync(path.join(filesDir, '.env'), 'KEY=secret\n');
@@ -1112,6 +1113,7 @@ try {
     });
   });
   await step('project Files tab: add (refusals shown), preview as text and Markdown, rename, remove with confirm, narrow width; none for standalone agents', projectFilesTest);
+  await step('a link to a project file opens the Files page on that file; a missing one says so and stays', () => fileLinksTest(page));
   await step('project Branches settings: locked built-in protected branches, add and remove a protected branch and a merge target, protected names refused as targets, values persist after reload', projectBranchesTest);
   await step('project doc fills the window width and height and never overflows (1600px and 760px)', docScaleTest);
   await step('new project, three ways: a new folder, an existing folder that is not git (confirmed, secrets skipped), an existing repo', newProjectTest);

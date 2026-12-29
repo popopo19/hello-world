@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { groupCount, groupWords } from '../../shared/groups';
 import { labeller, packNames } from '../../shared/agent-label';
 import { CloneSettings } from './clones-field';
@@ -6,7 +6,7 @@ import type { AgentWhere, AppState } from '../../shared/api';
 import type { AgentInstance, AgentTemplate, FolderPick, OrgTeam, Project, TemplateConfig } from '../../shared/types';
 import { api } from '../client';
 import { useRemembered } from '../view-memory';
-import { Dialog, useAction, useOnce } from '../hooks';
+import { Dialog, ErrorContext, useAction, useOnce } from '../hooks';
 import { ConfigFields, useConfigFields } from './config-fields';
 import { blank, loadSetup, type Setup } from './library';
 import { columnText, shownAgent, shownStatus, statusTitle } from '../labels';
@@ -19,7 +19,8 @@ import { Doc } from './doc';
 import { Icon } from './icons';
 import { YoloSwitch } from './yolo';
 import { MemoryTab } from './memory';
-import { ProjectFiles } from './project-files';
+import { ProjectFiles, type FileJump } from './project-files';
+import { ProjectFileContext, shownFileName } from './markdown';
 import { CloneMergeNotice } from './clone-merge';
 import { CreateTeamForm, FolderField, MoveAgent, TeamDeletedNotice, TeamPane, TeamRow, treeOrder, useOrgTeams } from './org-teams';
 import { ReorderRow, ReorderStatus, useReorder, type Reorder } from './reorder';
@@ -39,6 +40,21 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   // The tab of the agent on screen. A jump to an agent starts at Activity (where approvals are), as does choosing another one.
   const [keptTab, setKeptTab] = useRemembered<{ agentId: string; tab: AgentTab } | null>(`tab:${project.id}`, null, focus ? { agentId: focus, tab: 'activity' } : undefined);
   const setSelected = (next: string) => { if (next !== selected) setKeptTab(null); keepSelected(next); };
+  // A link to a project file, in any of this page's Markdown. Not remembered: it is used once.
+  const [fileJump, setFileJump] = useState<FileJump | null>(null);
+  const clicks = useRef(0);
+  const report = useContext(ErrorContext);
+  const openFile = useCallback((name: string) => {
+    const n = ++clicks.current;
+    api.projectFilesList(project.id).then(({ files }) => {
+      if (n !== clicks.current) return;
+      if (!files.some((f) => f.name === name)) { report(`There is no file named “${shownFileName(name)}” in this project. It may have been deleted or renamed.`); return; }
+      report('');
+      setKeptTab(null);
+      keepSelected('files');
+      setFileJump({ name, n });
+    }, (e: Error) => report(e.message));
+  }, [project.id, report]);
   const [adding, setAdding] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<AgentInstance | null>(null);
@@ -138,6 +154,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
   const hasTeams = teams.length > 0;
   const noTeamAgents = reorder.items.filter((a) => !a.teamId);
   return (
+    <ProjectFileContext value={openFile}>
     <main className={terminal ? 'split with-terminal' : 'split'}>
       <section className="list project-col">
         <div className="project-col-head">
@@ -164,7 +181,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
       </section>
       {sel?.startsWith('team:') && !orgTeams ? <section className="pane" /> // the remembered team is still loading
         : teamSel ? <TeamPane key={teamSel.id} team={teamSel} teams={teams} project={project} state={state} onSelectAgent={setSelected} onGone={(skip) => teamGone(teamSel.id, skip)} moveHint={hintTeam === teamSel.id} />
-        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} tab={keptTab?.agentId === agent.id ? keptTab.tab : 'activity'} setTab={(tab) => setKeptTab({ agentId: agent.id, tab })} /> : (
+        : selected === 'calls' ? <Calls project={project} /> : selected === 'todo' ? <Todos project={project} /> : selected === 'files' ? <ProjectFiles project={project} jump={fileJump} onJumped={() => setFileJump(null)} /> : selected === 'doc' ? <Doc project={project} /> : agent ? <AgentPane key={agent.id} agent={agent} project={project} state={state} tab={keptTab?.agentId === agent.id ? keptTab.tab : 'activity'} setTab={(tab) => setKeptTab({ agentId: agent.id, tab })} /> : (
         <section className="pane empty">
           <h2>No agents yet</h2>
           <p>{orgTeams && !hasTeams ? 'Agents work in teams, and this project has none yet. Create a team first, then add agents or a whole starter pack to it.'
@@ -181,6 +198,7 @@ export function Dashboard({ project, state, focus, openLibrary, yolo }: { projec
         onTeamCreated={(t) => { setSelected(`team:${t.id}`); setAdding(false); }}
         onAdded={(a) => { setSelected(a.id); setAdding(false); }} />}
     </main>
+    </ProjectFileContext>
   );
 }
 

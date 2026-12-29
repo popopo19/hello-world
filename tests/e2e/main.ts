@@ -35,6 +35,9 @@ class ScriptedAgent implements RuntimeAdapter {
         '<b>raw</b> ![a chart](https://example.com/x.png) [bad](javascript:alert(1))',
       ].join('\n') };
     }
+    if (task === 'filelinks') {
+      yield { type: 'text', text: 'Files: [the report](project-file:notes.md), [gone](<project-file:no such file.md>), <project-file:bin.dat>, ![pic](project-file:notes.md), [broken](project-file:%E0%A4%A) and [web](https://example.com/).' };
+    }
     if (task === 'wait') await sleep(60_000, null, { signal: this.stop.signal });
     if (task === 'fail') throw new Error('The model is unavailable.');
     if (task === 'answer') { yield { type: 'done', ok: true, output: 'The answer is 42.' }; return; }

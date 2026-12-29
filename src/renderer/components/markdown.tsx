@@ -1,9 +1,30 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './icons';
-import ReactMarkdown, { type Components } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const isWeb = (url?: string) => /^https?:\/\//i.test(url ?? '');
+
+const FILE_SCHEME = 'project-file:';
+/** Opens a project file by its exact name. Without a provider, file links are plain text. */
+export const ProjectFileContext = createContext<((name: string) => void) | null>(null);
+/** A file name as it may be shown: invisible and direction-changing characters cannot disguise it. */
+export const shownFileName = (name: string) => name.replace(/[\p{Cc}\p{Cf}]/gu, '\uFFFD');
+
+/** `project-file:` survives on links only, never on images. Everything else follows the default. */
+const urlTransform: UrlTransform = (url, key, node) => (key === 'href' && node.tagName === 'a' && url.startsWith(FILE_SCHEME) ? url : defaultUrlTransform(url));
+
+function fileName(href: string): string | null {
+  try { return decodeURIComponent(href.slice(FILE_SCHEME.length)) || null; } catch { return null; }
+}
+
+/** Shows the real file name, never the agent's link text, so a link cannot look like one thing and open another. */
+function FileLink({ name }: { name: string }) {
+  const open = useContext(ProjectFileContext);
+  const shown = shownFileName(name);
+  if (!open) return <span>{shown}</span>;
+  return <button type="button" className="file-link" title={shown} onClick={() => open(name)}><Icon name="doc" /><bdi>{shown}</bdi></button>;
+}
 
 type HastNode = { type?: string; value?: string; children?: HastNode[] };
 const textOf = (n: HastNode): string => (n.type === 'text' ? (n.value ?? '') : (n.children ?? []).map(textOf).join(''));
@@ -35,7 +56,11 @@ function CodeBlock({ node, children }: { node?: HastNode; children?: ReactNode }
 
 const components: Components = {
   // Opens in the user's browser. Where it goes is shown, because agents write these. Links to files lead nowhere here.
-  a: ({ href, children }) => (isWeb(href) ? <a href={href} title={href} target="_blank" rel="noreferrer">{children}</a> : <span title={href}>{children}</span>),
+  a: ({ href, children }) => {
+    const file = href?.startsWith(FILE_SCHEME) ? fileName(href) : null;
+    if (file !== null) return <FileLink name={file} />;
+    return isWeb(href) ? <a href={href} title={href} target="_blank" rel="noreferrer">{children}</a> : <span title={href}>{children}</span>;
+  },
   // Never loaded: an image address could carry project data out.
   img: ({ src, alt }) => {
     const url = typeof src === 'string' ? src : undefined;
@@ -50,5 +75,5 @@ const plugins = [remarkGfm];
 
 /** Text written by agents. Raw HTML in it is shown as text. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  return <div className="md"><ReactMarkdown remarkPlugins={plugins} components={components}>{text}</ReactMarkdown></div>;
+  return <div className="md"><ReactMarkdown remarkPlugins={plugins} components={components} urlTransform={urlTransform}>{text}</ReactMarkdown></div>;
 });
