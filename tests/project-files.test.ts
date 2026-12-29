@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { access, parsePermissions } from '../src/core/permissions/capabilities';
 import { AGENT_TOOLS } from '../src/core/mcp/tools';
-import { AGENT_READ_BYTES, BROWSER_CSP_LINE, PROJECT_FILE_LIMITS, sanitiseFileName, withBrowserCsp } from '../src/core/project-files';
+import { AGENT_READ_BYTES, BROWSER_CSP_LINE, PROJECT_FILE_LIMITS, projectFileLink, sanitiseFileName,withBrowserCsp } from '../src/core/project-files';
 import { createHandlers } from '../src/main/handlers';
 import { CAPABILITIES } from '../src/shared/types';
 import { perms, setup, tempDir, withTools } from './helpers';
@@ -283,6 +283,52 @@ describe('project files: rename, remove, read, traversal', () => {
     w.files.add(w.pid, [w.make('a.txt')]);
     const fks = w.app.store.db.prepare(`PRAGMA foreign_key_list(project_files)`).all() as { table: string; on_delete: string }[];
     expect(fks).toEqual([expect.objectContaining({ table: 'projects', on_delete: 'CASCADE' })]);
+  });
+});
+
+describe('project files: links', () => {
+  const href = (link: string) => /\]\(project-file:([^)]*)\)$/.exec(link)![1]!;
+
+  it('encodes the name so that one decode gives it back', () => {
+    expect(projectFileLink('My notes (2).md')).toBe('[My notes (2).md](project-file:My%20notes%20%282%29.md)');
+    for (const name of ["it's (a) 100%!*.txt", '50%20.md', '[draft] a.md', 'résumé 日本 😀.md', 'a#b?c&d.md']) {
+      const h = href(projectFileLink(name));
+      expect(h).not.toMatch(/[\s()*'!#?&]/);
+      expect(decodeURIComponent(h)).toBe(name);
+    }
+    expect(projectFileLink('50%.md')).toContain('(project-file:50%25.md)');
+    expect(projectFileLink('résumé.md')).toContain('(project-file:r%C3%A9sum%C3%A9.md)');
+  });
+
+  it('escapes brackets and backslashes in the label', () => {
+    expect(projectFileLink('[a]\\b.md')).toBe('[\\[a\\]\\\\b.md](project-file:%5Ba%5D%5Cb.md)');
+  });
+
+  it('does not throw on a lone surrogate', () => {
+    expect(decodeURIComponent(href(projectFileLink('a\ud800.md')))).toBe('a\ufffd.md');
+  });
+
+  it('comes back from write_project_file, for the name as stored', async () => {
+    const out: Res[] = [];
+    const w = await world(perms({ write_project_files: 'allow' }), calls([['write_project_file', { name: '../My notes (2).md', content: 'x' }]], out));
+    await w.app.startRun(w.agent.id, 'go').finished;
+    expect(out[0]!.text).toContain('[My notes (2).md](project-file:My%20notes%20%282%29.md)');
+  });
+
+  it('is explained to project agents that may read or write project files, and to no others', async () => {
+    let prompt = '';
+    const loop: Loop = async (c) => { prompt = c.systemPrompt; return 'ok'; };
+    for (const [read, write, told] of [['ask', 'ask', true], ['allow', 'deny', true], ['deny', 'allow', true], ['deny', 'deny', false]] as const) {
+      const w = await world(perms({ read_project_files: read, write_project_files: write }), loop);
+      await w.app.startRun(w.agent.id, 'go').finished;
+      expect(prompt.includes('(project-file:My%20notes%20%282%29.md)'), `${read}/${write}`).toBe(told);
+    }
+    const w = await world(perms({ read_project_files: 'allow', write_project_files: 'allow' }), loop);
+    const solo = (await w.app.addStandalone(w.t.id, 'Solo', 'private', async () => null))!;
+    prompt = '';
+    await w.app.startRun(solo.id, 'go').finished;
+    expect(prompt).toContain('standalone agent');
+    expect(prompt).not.toContain('project-file:');
   });
 });
 

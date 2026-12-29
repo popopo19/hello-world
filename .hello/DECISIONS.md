@@ -757,5 +757,10 @@ A call to another team follows the agent's permission (no prompt if Allow or YOL
 - Limits: 100000 characters, one pending proposal per agent, 5 per run. The audit log has lengths only.
 - Stored in approval_requests as 'permission' and read back by its payload (as questions are).
 
+## Links to project files (user request, 2026-12-28)
+- An agent writes `[any text](project-file:NAME)`; NAME is the exact file name, `encodeURIComponent` plus `( ) * ' !` (`projectFileLink` in `core/project-files.ts`). The window decodes once and shows a button with the file's real name, never the agent's text, which opens that project's Files page at the file.
+- Only that project's files; a link never reaches a web page, a local path or another project. A missing file shows a message and nothing else happens.
+- Project agents are told in their system prompt unless both project-file permissions are Never, and `write_project_file` returns the ready-made link. Standalone agents are not told.
+
 ## Each project's view is remembered (board 9259b780)
 Coming back to a project shows what was left there (selection, agent tab, open clone groups, closed teams, terminal panel). Window memory only (`src/renderer/view-memory.ts`): nothing in settings or the database. An explicit jump wins, and shows the agent's Activity tab.

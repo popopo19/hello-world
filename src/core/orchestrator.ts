@@ -37,7 +37,7 @@ import { buildDocContext } from './context/team-docs';
 import { type BudgetLevel, NEAR_BUDGET, type TeamUsage, orgTeamSpentUsd, orgTeamUsage, projectUsageByTeam, setOrgTeamBudget, setOrgTeamDoc, teamBudgetLevels } from './team-budget';
 import { builtInBranches, parseBranchSettings, pickableBranches } from './branch-settings';
 import { AgentIdentities } from './identity';
-import { ProjectFiles } from './project-files';
+import { ProjectFiles, projectFileLink } from './project-files';
 import { deleteProject as deleteProjectData } from './project-delete';
 import type { ProjectDeleteResult } from '../shared/api';
 import { checkParentFolder, checkProjectFolder, checkTeamLocation, commitEmpty, folderState, initAndCommit, initEmpty, isCommitless, makeFolder, unbornBranch,type LocationRules } from './workspace/new-project';
@@ -1530,6 +1530,10 @@ export class Orchestrator extends EventEmitter<Events> {
       others,
       !standalone && access(p, 'git_commit') !== 'deny' && 'Git data is read-only to run_command, so "git commit", "git merge", "git rebase", "git reset" and "git checkout" of a branch fail there. ' +
       'Use git_commit to commit and update_branch to bring another branch into yours.',
+      !standalone && (access(p, 'read_project_files') !== 'deny' || access(p, 'write_project_files') !== 'deny') &&
+      'When you tell the user about a file in this project\'s project files, link it: the user gets a button that opens it. Write the Markdown link ' +
+      '[any text](project-file:NAME), outside code formatting, where NAME is the exact file name percent-encoded as by encodeURIComponent, with ( ) * \' ! encoded too. ' +
+      `For the file "My notes (2).md": ${projectFileLink('My notes (2).md')}. Only this project's files can be linked, not files in your worktree or elsewhere.`,
       access(p, 'read_extra') !== 'deny' && 'If you need a folder or file outside your own, ask the user with request_access, saying why. Once they approve a path they are not asked about it again.',
       `Permissions granted: ${granted.join(', ') || 'none'}.` +
       (p.commands.length ? ` Commands you may run: ${p.commands.join(' | ')}.` : '') +

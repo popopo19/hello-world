@@ -15,7 +15,7 @@ import { access } from '../permissions/capabilities';
 import { IMAGE_MAX_BYTES, openNoLinks, readVerified } from '../permissions/safe-open';
 import { isGrantSecretName } from '../permissions/secrets';
 import { formatTodos, todoColumn, todoDetails, todoStatus, todoTitle } from '../todos';
-import { AGENT_READ_BYTES } from '../project-files';
+import { AGENT_READ_BYTES, projectFileLink } from '../project-files';
 import { runCommand } from '../sandbox/bwrap';
 import { MAX_REQUEST_CHARS } from '../approver';
 import { describeWebUrl,webFetch, webSearch, type WebDeps } from '../web';
@@ -453,7 +453,7 @@ function createMcp(s: RunServices, inTurn: <T>(fn: () => Promise<T>) => Promise<
     run: async (a) => {
       const r = app.projectFiles.agentWrite(project.id, { id: instance.id, name: label(instance.id) }, a.name, a.content);
       app.changed();
-      return `${r.replaced ? 'Replaced' : 'Created'} ${JSON.stringify(r.name)} (${r.size} bytes).`;
+      return `${r.replaced ? 'Replaced' : 'Created'} ${JSON.stringify(r.name)} (${r.size} bytes). To give the user a button that opens it, put this link in your message: ${projectFileLink(r.name)}`;
     },
   });
 

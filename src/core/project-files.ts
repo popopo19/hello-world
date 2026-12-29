@@ -76,7 +76,16 @@ export function sanitiseFileName(raw: string): string {
   return s;
 }
 
-export type AddResult = { name: string; ok: boolean; reason?: string };
+/**
+ * The Markdown link to a project file that the window shows as a button: [name](project-file:NAME). NAME is percent-encoded, with
+ * the characters encodeURIComponent leaves that Markdown or the window could trip on. A lone surrogate becomes U+FFFD, as on disk.
+ */
+export function projectFileLink(name: string): string {
+  const href = encodeURIComponent(Buffer.from(name, 'utf8').toString('utf8')).replace(/[()*'!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `[${name.replace(/[\\[\]]/g, '\\$&')}](project-file:${href})`;
+}
+
+export type AddResult ={ name: string; ok: boolean; reason?: string };
 export interface FileAuthor { kind: 'user' | 'agent'; agentId?: string; name: string }
 
 /** How core-written text names an agent: given its id and current name, "Team/Name" where the name repeats. */
