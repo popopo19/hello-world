@@ -10,7 +10,8 @@ A desktop app for running several AI coding agents on your projects, while you s
 - **Use hosted or local models.** Local models run through Ollama.
 - **Keep a library of agents** and reuse them across projects, one at a time or as ready-made groups ("starter packs").
 - **Organize agents into teams**, and make copies of an agent to share the work.
-- **Give agents work** by chatting with them or through a task board.
+- **Give agents work** by chatting with them.
+- **Track work on a task board** that agents can read and update, if you let them.
 - **Let agents work together** by asking each other questions and handing over tasks.
 - **Keep work separate.** In a project, each agent has its own git branch and its own copy of the code.
 - **Review and merge** each agent's changes.
@@ -23,7 +24,7 @@ A desktop app for running several AI coding agents on your projects, while you s
 - Agents have no permissions until you give them. When one needs something you haven't decided on, you are asked.
 - Anything you turn off is blocked.
 - Agent commands run in a sandbox.
-- Agents can't write outside their own working folder.
+- Agents can't write outside their own working folder unless you give them write access to another one.
 - If you want fewer questions, you can choose to:
   - always allow certain actions for an agent;
   - let a chosen agent approve other agents' requests;
